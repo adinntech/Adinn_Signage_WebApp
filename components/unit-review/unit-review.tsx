@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CheckCheck, CheckCircle2, ChevronDown, Download, History, Image as ImageIcon, Layers, RotateCcw, Ruler, XCircle } from "lucide-react";
+import { Camera, CalendarDays, CheckCheck, CheckCircle2, ChevronDown, Download, Expand, History, Image as ImageIcon, Layers, MapPin, RotateCcw, Ruler, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState } from "@/components/ui/states";
@@ -49,20 +49,20 @@ export function UnitReview({ w, compact }: { w: UnitWs; compact?: boolean }) {
         return (
           <li key={id} className={cn(!compact && "w-[232px] shrink-0 snap-start @min-[760px]:w-auto")}>
             <div
-              className={cn("h-full rounded-xl border px-3 py-2.5 transition-colors", active ? "border-transparent ring-2" : "border-[#E5E7EB] bg-white hover:border-[#D1D5DB]")}
-              style={active ? { ["--tw-ring-color" as string]: `${RED}66`, background: "#FFF7F7" } : undefined}
+              className={cn("h-full rounded-xl border-2 px-3.5 py-3 transition-colors", active ? "" : "border-[#E5E7EB] bg-white hover:border-[#D1D5DB]")}
+              style={active ? { borderColor: `${RED}AA`, background: "#FFF5F5" } : undefined}
             >
-              <button type="button" onClick={() => setSel(id)} className="flex h-full min-h-[72px] w-full flex-col gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2" aria-current={active} title={unitTitle(x.board, x.unit)}>
+              <button type="button" onClick={() => setSel(id)} className="relative flex h-full min-h-[72px] w-full flex-col gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2" aria-current={active} title={unitTitle(x.board, x.unit)}>
                 {/* Unit id + status, then the media line (wraps, never clipped), then version and stage decisions. */}
                 <span className="flex w-full items-start justify-between gap-2">
-                  <span className="min-w-0 text-sm font-semibold leading-5 text-[#111827]">{x.unit.unitId ?? x.unit.key}</span>
+                  <span className="min-w-0 text-base font-bold leading-6 text-[#111827]">{x.unit.unitId ?? x.unit.key}</span>
                   <UnitBadge status={x.unit.status} />
                 </span>
-                <span className="line-clamp-2 break-words text-xs leading-4 text-[#6B7280]">
+                <span className="line-clamp-2 break-words text-sm leading-5 text-[#4B5563]">
                   {x.board.name}{x.board.sideType ? ` · ${x.board.sideType === "DOUBLE" ? "Double side" : "Single side"}` : ""}
                 </span>
                 <span className="mt-auto flex flex-wrap items-center gap-1">
-                  <span className="rounded-full bg-[#F3F4F6] px-1.5 py-0.5 text-[10px] font-bold text-[#374151]">{x.unit.currentVersion ? `V${x.unit.currentVersion}` : "Not submitted"}</span>
+                  <span className="rounded-md bg-[#F3F4F6] px-1.5 py-0.5 text-[11px] font-bold text-[#374151]">{x.unit.currentVersion ? `V${x.unit.currentVersion}` : "Not submitted"}</span>
                   <ReviewerInfo unit={x.unit} compact className="basis-full" />
                 </span>
               </button>
@@ -85,8 +85,11 @@ export function UnitReview({ w, compact }: { w: UnitWs; compact?: boolean }) {
       {compact ? list : (
         // Sized by its own width (drawer or full page), not the window.
         <div className="@container">
-          <div className="grid gap-3 @min-[760px]:grid-cols-[240px_minmax(0,1fr)] @min-[760px]:gap-4">
-            <div className="min-w-0 @min-[760px]:max-h-[65vh] @min-[760px]:overflow-y-auto @min-[760px]:p-1">{list}</div>
+          <div className="grid gap-3 @min-[760px]:grid-cols-[300px_minmax(0,1fr)] @min-[760px]:gap-4">
+            <div className="min-w-0 rounded-2xl bg-[#F7F8FA] p-2 @min-[760px]:p-2.5">
+              <h3 className="px-1.5 pb-2 pt-1 text-base font-bold text-[#111827]">Units ({units.length})</h3>
+              <div className="@min-[760px]:max-h-[65vh] @min-[760px]:overflow-y-auto @min-[760px]:p-0.5">{list}</div>
+            </div>
             <UnitDetail key={`${current.board.key}/${current.unit.key}`} w={w} board={current.board} unit={current.unit} actions={actions(current)} />
           </div>
         </div>
@@ -107,26 +110,30 @@ function UnitDetail({ w, board, unit, actions }: { w: UnitWs; board: ReviewBoard
     { key: "versions", label: `Versions (${unit.versions.length})`, icon: History },
   ];
   return (
-    <section className="min-w-0 rounded-xl border border-[#EEF0F3] p-3 sm:p-4" aria-label={unitTitle(board, unit)}>
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-base font-semibold text-[#111827]">{unitTitle(board, unit)}</h3>
-        <UnitBadge status={unit.status} />
-        {unit.currentVersion > 0 && <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 text-[11px] font-semibold">V{unit.currentVersion}</span>}
-        <span className="ml-auto">{actions}</span>
+    <section className="min-w-0 rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm sm:p-4" aria-label={unitTitle(board, unit)}>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1 border-l-4 pl-3" style={{ borderColor: RED }}>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-xl font-bold text-[#111827]">{board.name} – {unit.unitId ?? unit.key ?? `Unit ${unit.unitNo}`}</h3>
+            <UnitBadge status={unit.status} />
+            {unit.currentVersion > 0 && <span className="rounded-md bg-[#F3F4F6] px-2 py-0.5 text-[11px] font-bold">V{unit.currentVersion}</span>}
+          </div>
+          <ReviewerInfo unit={unit} className="mt-1.5 text-sm" />
+        </div>
+        {actions && <span className="shrink-0">{actions}</span>}
       </div>
-      <ReviewerInfo unit={unit} className="mt-1.5 text-xs" />
-      <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto border-b border-[#EEF0F3]">
+      <div role="tablist" className="mt-4 flex gap-2 overflow-x-auto border-b border-[#EEF0F3]">
         {tabs.map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)} className={cn("relative flex h-10 shrink-0 items-center gap-1.5 px-3 text-sm font-medium", tab === t.key ? "text-[#111827]" : "text-[#6B7280] hover:text-[#111827]")}>
-            <t.icon className="size-4" aria-hidden />{t.label}
-            {tab === t.key && <span className="absolute inset-x-1 -bottom-px h-0.5 rounded-full" style={{ background: RED }} />}
+          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)} className={cn("relative flex h-11 shrink-0 items-center gap-2 px-4 text-[15px] font-semibold", tab === t.key ? "" : "text-[#4B5563] hover:text-[#111827]")} style={tab === t.key ? { color: RED } : undefined}>
+            <t.icon className="size-5" aria-hidden />{t.label}
+            {tab === t.key && <span className="absolute inset-x-1 -bottom-px h-[3px] rounded-full" style={{ background: RED }} />}
           </button>
         ))}
       </div>
-      <div className="pt-3">
+      <div className="pt-4">
         {tab === "photos" && <Photos w={w} unit={unit} onZoom={setZoom} />}
         {tab === "measure" && <Measure unit={unit} />}
-        {tab === "versions" && <Versions w={w} unit={unit} />}
+        {tab === "versions" && <Versions w={w} unit={unit} onZoom={setZoom} />}
       </div>
       {zoom && <Lightbox w={w} unit={unit} p={zoom} onClose={() => setZoom(null)} />}
     </section>
@@ -148,17 +155,18 @@ function Photos({ w, unit, onZoom }: { w: UnitWs; unit: ReviewUnit; onZoom: (p: 
     const rej = photoRejections(unit, p.id);
     const isNew = v?.changed.photos.includes(p.id) && (v?.version ?? 1) > 1;
     return (
-      <figure key={p.id} className="overflow-hidden rounded-xl border border-[#EEF0F3] bg-white">
+      <figure key={p.id} className="overflow-hidden rounded-xl border border-[#EEF0F3] bg-white p-1.5 shadow-sm">
         <button type="button" onClick={() => onZoom(p)} className="relative block w-full" aria-label={`Open ${label}`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
-          {p.url ? <img src={p.editedUrl ?? p.url} alt={label} loading="lazy" className="aspect-[4/3] w-full object-cover" /> : <span className="grid aspect-[4/3] place-items-center bg-[#F3F4F6] text-xs text-[#9CA3AF]">No preview</span>}
+          {p.url ? <img src={p.editedUrl ?? p.url} alt={label} loading="lazy" className="aspect-[4/3] w-full rounded-lg object-cover" /> : <span className="grid aspect-[4/3] place-items-center rounded-lg bg-[#F3F4F6] text-xs text-[#9CA3AF]">No preview</span>}
+          <span className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-md bg-black/45 text-white" aria-hidden><Expand className="size-4" /></span>
           {isNew && <span className="absolute left-1.5 top-1.5 rounded bg-[#16A34A] px-1.5 text-[10px] font-bold text-white">NEW V{v!.version}</span>}
         </button>
-        <figcaption className="space-y-0.5 p-2">
-          <span className="inline-block rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-white" style={{ background: RED }}>{label}</span>
-          <p className="text-[11px] text-[#6B7280]">{fmtAt(p.capturedAt)}{p.version ? ` · V${p.version}` : ""}</p>
-          <p className="truncate text-[11px] text-[#6B7280]">{p.lat != null && p.lng != null ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}${p.gpsAccuracy != null ? ` ±${Math.round(p.gpsAccuracy)}m` : ""}` : "No GPS"}</p>
-          {rej.map((r, i) => <p key={i} className="rounded bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] text-[#991B1B]">V{r.version} {r.stage}: {r.reason}</p>)}
+        <figcaption className="space-y-1 px-1 pb-1 pt-2">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-[#111827]"><Camera className="size-4 shrink-0" style={{ color: RED }} aria-hidden /><span className="truncate">{label}</span></p>
+          <p className="flex items-center gap-1.5 text-xs text-[#4B5563]"><CalendarDays className="size-3.5 shrink-0" aria-hidden />{fmtAt(p.capturedAt)}{p.version ? ` · V${p.version}` : ""}</p>
+          <p className="flex items-center gap-1.5 truncate text-xs text-[#4B5563]"><MapPin className="size-3.5 shrink-0" aria-hidden />{p.lat != null && p.lng != null ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}${p.gpsAccuracy != null ? ` ±${Math.round(p.gpsAccuracy)}m` : ""}` : "No GPS"}</p>
+          {rej.map((r, i) => <p key={i} className="rounded-md bg-[#FEF2F2] px-2 py-1 text-[11px] text-[#B91C1C]">V{r.version} {r.stage}: {r.reason}</p>)}
         </figcaption>
       </figure>
     );
@@ -226,7 +234,7 @@ function Measure({ unit }: { unit: ReviewUnit }) {
 const VERB: Record<string, string> = { APPROVED: "Approved", REJECTED: "Rejected", REVERTED: "Reverted" };
 const MODE_LABEL: Record<string, string> = { PHOTO: "Photos", MEASUREMENT: "Measurement & Q&A", BOTH: "Photos and Measurement & Q&A" };
 
-function Versions({ w, unit }: { w: UnitWs; unit: ReviewUnit }) {
+function Versions({ w, unit, onZoom }: { w: UnitWs; unit: ReviewUnit; onZoom: (p: WsPhoto) => void }) {
   const [open, setOpen] = useState<number | null>(unit.currentVersion);
   const name = (id: string | null) => (id ? catLabel(w, unit.photos.find((p) => p.id === id)?.category ?? "Photo") : "Photo");
   return (
@@ -271,7 +279,41 @@ function Versions({ w, unit }: { w: UnitWs; unit: ReviewUnit }) {
                       {r.items.length > 0 && (
                         <div className="mt-1">
                           <p className="text-xs font-medium text-[#374151]">Selected corrections:</p>
-                          <ul className="mt-1 space-y-1">{r.items.map((i, k) => <li key={k} className="rounded-md bg-white px-2 py-1 text-xs text-[#991B1B]"><b>{i.kind === "PHOTO" ? name(i.ref) : `Measurement (${i.field === "both" ? "width & height" : i.field})`}</b> – {i.reason}{i.fixedInVersion ? <span className="text-[#047857]"> · fixed in V{i.fixedInVersion}</span> : null}</li>)}</ul>
+                          {/* Rejected photos as thumbnails, rejected measurement with the values that were sent. */}
+                          <ul className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">{r.items.map((i, k) => {
+                            const ph = i.kind === "PHOTO" ? unit.photos.find((p) => p.id === i.ref) : undefined;
+                            const src = ph ? (ph.editedUrl ?? ph.url) : null;
+                            const fields: string[] = i.field === "both" ? ["width", "height"] : i.field ? [i.field] : [];
+                            return (
+                              <li key={k} className="flex gap-2.5 rounded-lg border border-[#FECACA] bg-white p-2 text-xs">
+                                {i.kind === "PHOTO" ? (
+                                  src ? (
+                                    <button type="button" onClick={() => onZoom(ph!)} className="relative block size-16 shrink-0 overflow-hidden rounded-md ring-2 ring-[#FCA5A5]" aria-label={`Open ${name(i.ref)}`}>
+                                      {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
+                                      <img src={src} alt={name(i.ref)} loading="lazy" className="size-full object-cover" />
+                                      <span className="absolute inset-x-0 bottom-0 bg-[#DC2626] text-center text-[9px] font-bold text-white">REJECTED</span>
+                                    </button>
+                                  ) : <span className="grid size-16 shrink-0 place-items-center rounded-md bg-[#FEF2F2] text-[#B91C1C]"><ImageIcon className="size-5" aria-hidden /></span>
+                                ) : (
+                                  <span className="grid size-16 shrink-0 place-items-center rounded-md bg-[#FEF2F2] text-[#B91C1C]"><Ruler className="size-6" aria-hidden /></span>
+                                )}
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <p className="font-semibold text-[#991B1B]">{i.kind === "PHOTO" ? name(i.ref) : "Measurement"}</p>
+                                  {i.kind !== "PHOTO" && (
+                                    <p className="flex flex-wrap gap-1">
+                                      {(["width", "height"] as const).map((f) => (
+                                        <span key={f} className={cn("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold", fields.includes(f) ? "border border-[#DC2626] bg-[#DC2626] text-white" : "border border-[#E5E7EB] bg-[#F9FAFB] text-[#374151]")}>
+                                          {f === "width" ? "W" : "H"} {v.measurement?.[f] ?? "-"} {v.measurement?.unit ?? "FT"}
+                                        </span>
+                                      ))}
+                                    </p>
+                                  )}
+                                  <p className="text-[#B91C1C]"><span className="font-medium text-[#374151]">Reason:</span> {i.reason || "-"}</p>
+                                  {i.fixedInVersion ? <p className="font-medium text-[#047857]">Fixed in V{i.fixedInVersion}</p> : null}
+                                </div>
+                              </li>
+                            );
+                          })}</ul>
                         </div>
                       )}
                       {r.voiceNoteUrl && <audio controls src={r.voiceNoteUrl} className="mt-1 h-8 w-full max-w-xs" />}
@@ -290,7 +332,7 @@ function Versions({ w, unit }: { w: UnitWs; unit: ReviewUnit }) {
   );
 }
 
-function Lightbox({ w, unit, p, onClose }: { w: UnitWs; unit: ReviewUnit; p: WsPhoto; onClose: () => void }) {
+export function Lightbox({ w, unit, p, onClose }: { w: UnitWs; unit: ReviewUnit; p: WsPhoto; onClose: () => void }) {
   const src = p.editedUrl ?? p.url;
   const rej = photoRejections(unit, p.id);
   return (

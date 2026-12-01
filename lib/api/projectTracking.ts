@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { api, apiPage, type PageMeta } from "@/lib/api";
+import { api, apiBlob, apiPage, saveBlob, type PageMeta } from "@/lib/api";
 import { qs } from "./common";
 import type { Decision, RecceStatus } from "./recceReview";
 
@@ -108,3 +108,11 @@ export const useTrackingShops = (projectId: string | null, f: TrackShopFilters, 
 export const useTrackingActivity = (projectId: string | null, page: number, enabled: boolean) =>
   useQuery({ queryKey: [KEY, "tracking", "activity", projectId, page], queryFn: () => apiPage<ActivityEvent>(`${B}/tracking/projects/${projectId}/activity${qs({ page, limit: 20 })}`), enabled: !!projectId && enabled, placeholderData: keepPreviousData });
 
+/** Recce Tracking export: PDF (every shop), Excel / PPT (fully approved shops). Downloads the file the server builds. */
+export type TrackExport = "pdf" | "excel" | "ppt-adinn" | "ppt-lisha";
+export async function downloadTrackingExport(projectId: string, kind: TrackExport, code: string) {
+  const path = kind.startsWith("ppt") ? `ppt${qs({ template: kind.slice(4) })}` : kind;
+  const { blob, fileName } = await apiBlob(`${B}/tracking/projects/${projectId}/export/${path}`);
+  const fallback = kind === "pdf" ? `${code}_Recce_Report.pdf` : kind === "excel" ? `${code}_Approved_Shops.xlsx` : `${code}_${kind === "ppt-adinn" ? "Adinn" : "Lisha"}_Approved_Shops.pptx`;
+  saveBlob(blob, fileName ?? fallback);
+}

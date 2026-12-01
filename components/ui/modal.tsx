@@ -21,7 +21,10 @@ export function Modal({
   persistent,
   headerAction,
   side = "right",
+  icon,
 }: {
+  /** Optional tile before the title (for example a module icon). */
+  icon?: React.ReactNode;
   /** Drawer only: the edge it slides in from. */
   side?: "left" | "right";
   /** A button beside the close icon (for example "History"). */
@@ -78,11 +81,14 @@ export function Modal({
                   transition={{ duration: 0.18 }}
                 >
                   <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                    {icon}
                     <div className="min-w-0">
                       <Dialog.Title className={cn("text-base font-semibold text-primary", titleClassName)}>{title}</Dialog.Title>
                       <Dialog.Description className={cn("mt-0.5 text-sm text-muted-foreground", !description && "sr-only")}>
                         {description ?? title}
                       </Dialog.Description>
+                    </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       {headerAction}

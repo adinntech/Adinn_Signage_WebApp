@@ -10,6 +10,7 @@ import { useApprovalProjects } from "@/lib/api/projectApproval";
 import { useTrackingOverview, useTrackingShops, type TrackingOverview, type TrackMember } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { AllocationTabs } from "./allocation-tabs";
+import { ExportBar } from "./export-bar";
 import { MindMap, type MapOpen } from "./mind-map";
 import { LastActivity, OverallProgress } from "./progress-activity";
 import { ShopsDrawer, type DrawerTarget } from "./shops-drawer";
@@ -130,6 +131,7 @@ export function ProjectTrackingPage() {
       ) : (
         <>
           <ProjectHeader d={d} />
+          <ExportBar projectId={d.project.id} code={d.project.code} />
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
             <Stat icon={Store} color={RED} label="Total Shops" value={d.counts.total} sub={d.counts.notAllocated ? `${d.counts.notAllocated} not allocated` : "All allocated"} />
             <Stat icon={Users} color={VENDOR} label="Vendor Shops" value={d.counts.vendor} sub={`(${d.counts.vendors} Vendors · ${d.counts.percent.vendor}%)`} />
