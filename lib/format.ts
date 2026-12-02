@@ -48,3 +48,11 @@ export const toDateTimeInput = (d = new Date()) => {
   return new Date(d.getTime() - off).toISOString().slice(0, 16);
 };
 export const label = (v: string) => v.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+/**
+ * A photo caption worth printing next to its category label. The phone sends caption = the angle label ("Back view"), so a caption that only repeats
+ * the label (case-insensitive, trimmed), or is empty, gives undefined. An older photo with its own words ("Full Shop Front View") keeps its caption.
+ */
+export const extraCaption = (caption: string | null | undefined, categoryLabel: string): string | undefined => {
+  const text = (caption ?? "").trim();
+  return text && text.toLowerCase() !== categoryLabel.trim().toLowerCase() ? text : undefined;
+};

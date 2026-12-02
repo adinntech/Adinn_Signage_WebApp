@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { useChangeDecision, useDecide, useMarks, useOverride, useReopen, useSendBack, type DecisionInput, type MarkTarget, type WsMark, type WsReview, type Workspace } from "@/lib/api/recceReview";
+import { inAngleOrder, useChangeDecision, useDecide, useMarks, useOverride, useReopen, useSendBack, type DecisionInput, type MarkTarget, type WsMark, type WsReview, type Workspace } from "@/lib/api/recceReview";
 import { markName, myProblems } from "./board-review";
 import { DecisionBadge, STAGE_LABEL, fmtDate } from "./common";
 import { ResubmittedCard } from "./resubmitted";
@@ -164,7 +164,7 @@ export function ReviewPanel({ w, cur }: { w: Workspace; cur: number }) {
           <fieldset>
             <legend className="font-medium">Extra photos needed <span className="text-danger" aria-hidden>*</span></legend>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {w.categories.map((c) => (
+              {inAngleOrder(w.categories).map((c) => (
                 <label key={c.key} className={cn("cursor-pointer rounded-full border px-2.5 py-1 text-xs focus-within:outline-2 focus-within:outline-ring", cats.includes(c.key) ? "border-primary bg-secondary" : "border-border")}>
                   <input type="checkbox" className="sr-only" checked={cats.includes(c.key)} onChange={() => setCats((s) => (s.includes(c.key) ? s.filter((x) => x !== c.key) : [...s, c.key]))} />{c.label}
                 </label>

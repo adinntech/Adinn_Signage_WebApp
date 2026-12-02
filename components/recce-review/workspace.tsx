@@ -14,6 +14,7 @@ import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
+import { extraCaption } from "@/lib/format";
 import {
   useAssignReviewer, useMarks, useRestorePhoto, useReviewers, useSendShopMessage, useShopThread, useStartReview, useTimeline, useWorkspace,
   boardLabel, type WsPhoto, type Workspace,
@@ -168,7 +169,7 @@ const lightboxItem = (p: WsPhoto, w: Workspace) => ({
   id: p.id,
   src: p.editedUrl ?? p.url,
   title: `${label(w, p.category)} · ${w.shop.name ?? w.shop.code}`,
-  subtitle: p.caption || undefined,
+  subtitle: extraCaption(p.caption, label(w, p.category)),
   facts: [
     `Captured: ${fmtDate(p.capturedAt)}`,
     `Uploaded: ${fmtDate(p.uploadedAt)} by ${p.uploadedBy ?? "-"}`,
@@ -207,11 +208,12 @@ function Viewer({ photo, w, onOpen, reject }: { photo: WsPhoto; w: Workspace; on
   const [marked, setMarked] = useState(true);
   const src = marked && photo.editedUrl ? photo.editedUrl : photo.url;
   const rejected = reject.reason !== undefined;
+  const caption = extraCaption(photo.caption, label(w, photo.category));
   return (
     <Card className={`overflow-hidden ${rejected ? "border-danger" : ""}`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-sm">
         <span className="font-medium">{label(w, photo.category)}</span>
-        {photo.caption && <span className="text-muted-foreground">· {photo.caption}</span>}
+        {caption && <span className="text-muted-foreground">· {caption}</span>}
         {rejected && <Badge tone="danger">Rejected</Badge>}
         <div className="ml-auto flex items-center gap-1">
           {reject.enabled && (rejected

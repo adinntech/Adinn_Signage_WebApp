@@ -158,6 +158,11 @@ export interface ShopInstallation {
 }
 /** "GSB-01" for a numbered board; the name for an older line. */
 export const boardLabel = (b: Pick<BoardItem, "name" | "mediaType" | "seq">) => (b.mediaType && b.seq ? `${b.mediaType}-${String(b.seq).padStart(2, "0")}` : b.name);
+/** The seven photos of a board in the order a reviewer expects: Front view, Left angle, Right angle, Back view, Close-up, Long shot, Surroundings. */
+const BOARD_ANGLE_ORDER = ["SHOP_FRONT", "LEFT_SIDE", "RIGHT_SIDE", "BACK_VIEW", "CLOSE_UP", "LONG_SHOT", "SURROUNDINGS"];
+const angleRank = (key: string) => { const i = BOARD_ANGLE_ORDER.indexOf(key); return i < 0 ? BOARD_ANGLE_ORDER.length : i; };
+/** The same categories with the seven board angles first, in that order, then every other category in the order it came. Only reorders: nothing is hidden. */
+export const inAngleOrder = <T extends { key: string }>(cats: T[]): T[] => [...cats].sort((a, b) => angleRank(a.key) - angleRank(b.key));
 export interface Workspace {
   id: string;
   status: RecceStatus;
