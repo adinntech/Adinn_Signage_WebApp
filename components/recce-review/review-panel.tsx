@@ -1,4 +1,5 @@
 "use client";
+import { UnitReview } from "@/components/unit-review/unit-review";
 import { useState } from "react";
 import { Check, ClipboardCheck, Lock, RotateCcw, Send, ShieldX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +51,9 @@ export function ReviewPanel({ w, cur }: { w: Workspace; cur: number }) {
   const version = w.versions.find((v) => v.version === cur);
   const myReview = stage ? version?.reviews.find((r) => r.stage === stage) : undefined;
   const readOnly = cur !== w.currentVersion;
-  const can = w.me.canDecide && !readOnly && !!stage;
+  // Unit-wise shops: each unit is approved / rejected on its own (OPS and CS), so the shop-level decision is not used.
+  const unitMode = !!w.boards?.length;
+  const can = !unitMode && w.me.canDecide && !readOnly && !!stage;
   // My stage already approved this version: it may still change to Rework / More photos / Reject, with a reason (both reviewer logins).
   const canChange = w.me.canChange && !readOnly && !!stage && !can;
   const acting = can || canChange;
@@ -107,6 +110,13 @@ export function ReviewPanel({ w, cur }: { w: Workspace; cur: number }) {
       <StatusCard w={w} cur={cur} />
 
       <ResubmittedCard w={w} cur={cur} />
+
+      {unitMode && (
+        <Card className="p-4 text-sm">
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Units{w.summary ? ` · ${w.summary.approved} of ${w.summary.units} approved` : ""}</p>
+          <UnitReview w={w} compact />
+        </Card>
+      )}
 
       {stage && (acting || (myReview && ["APPROVED", "REJECTED", "REWORK"].includes(myReview.decision))) && (
         <ChecklistCard
@@ -205,7 +215,7 @@ export function ReviewPanel({ w, cur }: { w: Workspace; cur: number }) {
             </>
           )}
         </div>
-      ) : (
+      ) : unitMode ? null : (
         <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
           {readOnly ? "You are looking at an older version. Switch to the current version to decide." : w.me.stage && w.me.openStage && w.me.openStage !== w.me.stage ? `${STAGE_LABEL[w.me.openStage]} has not decided yet. Your decision is already saved.` : w.status === "REWORK_REQUIRED" ? "Waiting for the recce person to resubmit. The checklist opens again with the next version." : w.me.stage ? "Nothing for you to decide right now." : "You can view this submission. Decisions are made by the review teams."}
         </p>

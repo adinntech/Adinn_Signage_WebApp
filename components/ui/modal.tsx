@@ -20,7 +20,13 @@ export function Modal({
   dismissible = true,
   persistent,
   headerAction,
+  side = "right",
+  icon,
 }: {
+  /** Optional tile before the title (for example a module icon). */
+  icon?: React.ReactNode;
+  /** Drawer only: the edge it slides in from. */
+  side?: "left" | "right";
   /** A button beside the close icon (for example "History"). */
   headerAction?: React.ReactNode;
   open: boolean;
@@ -41,6 +47,7 @@ export function Modal({
     if (!dismissible) e.preventDefault();
   };
   const drawer = variant === "drawer";
+  const dx = side === "left" ? -48 : 48;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <AnimatePresence>
@@ -58,7 +65,7 @@ export function Modal({
             <div
               className={cn(
                 "pointer-events-none fixed inset-0 z-50 flex",
-                drawer ? "justify-end" : "items-center justify-center p-4",
+                drawer ? (side === "left" ? "justify-start" : "justify-end") : "items-center justify-center p-4",
               )}
             >
               <Dialog.Content asChild forceMount onEscapeKeyDown={keep} onPointerDownOutside={keep} onInteractOutside={persistent ? (e: Event) => e.preventDefault() : keep}>
@@ -68,17 +75,20 @@ export function Modal({
                     drawer ? "h-full w-full max-w-xl" : "w-full max-w-lg rounded-lg border border-border",
                     className,
                   )}
-                  initial={drawer ? { x: 48, opacity: 0 } : { y: 12, opacity: 0, scale: 0.98 }}
+                  initial={drawer ? { x: dx, opacity: 0 } : { y: 12, opacity: 0, scale: 0.98 }}
                   animate={drawer ? { x: 0, opacity: 1 } : { y: 0, opacity: 1, scale: 1 }}
-                  exit={drawer ? { x: 48, opacity: 0 } : { y: 8, opacity: 0 }}
+                  exit={drawer ? { x: dx, opacity: 0 } : { y: 8, opacity: 0 }}
                   transition={{ duration: 0.18 }}
                 >
                   <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                    {icon}
                     <div className="min-w-0">
                       <Dialog.Title className={cn("text-base font-semibold text-primary", titleClassName)}>{title}</Dialog.Title>
                       <Dialog.Description className={cn("mt-0.5 text-sm text-muted-foreground", !description && "sr-only")}>
                         {description ?? title}
                       </Dialog.Description>
+                    </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       {headerAction}
