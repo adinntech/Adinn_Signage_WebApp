@@ -10,7 +10,7 @@ const REVIEWABLE = ["SUBMITTED", "UNDER_REVIEW"];
 
 export const unitTitle = (b: ReviewBoard, u: ReviewUnit) => `${b.name} · ${u.unitId ?? u.key ?? `Unit ${u.unitNo}`}`;
 export const catLabel = (w: Pick<Workspace, "categories">, key: string) => w.categories.find((c) => c.key === key)?.label ?? key;
-export const allUnits = (w: Pick<Workspace, "boards">) => (w.boards ?? []).flatMap((board) => board.units.map((unit) => ({ board, unit })));
+export const allUnits = (w: Pick<Workspace, "boards">) => (w.boards ?? []).flatMap((board) => (board.units ?? []).map((unit) => ({ board, unit })));
 
 /** My stage's review on the unit's current version. */
 export const myReviewOf = (w: UnitWs, u: ReviewUnit) => (w.me.stage ? u.versions.at(-1)?.reviews.find((r) => r.stage === w.me.stage) : undefined);

@@ -34,7 +34,7 @@ export function ShopPanel({ shop }: { shop: TrackShop }) {
 
 function Facts({ shop, w }: { shop: TrackShop; w?: ApprovalWorkspace }) {
   const toast = useToast();
-  const photos = (w?.boards ?? []).flatMap((b) => b.units.flatMap((u) => u.photos));
+  const photos = (w?.boards ?? []).flatMap((b) => (b.units ?? []).flatMap((u) => u.photos));
   const front: WsPhoto | undefined = photos.find((p) => p.category === "SHOP_FRONT" && p.state === "SUBMITTED") ?? w?.photos.find((p) => p.category === "SHOP_FRONT");
   const gps = photos.find((p) => p.lat != null && p.lng != null) ?? w?.photos.find((p) => p.lat != null && p.lng != null);
   const lat = gps?.lat ?? shop.lat;
@@ -219,7 +219,7 @@ function EventDetail({ w, e }: { w: ApprovalWorkspace; e: TimelineEvent }) {
     : undefined;
   const rejected = new Map((review?.r.items ?? []).filter((i) => i.kind === "PHOTO" && i.ref).map((i) => [i.ref!, i.reason]));
   const measure = (review?.r.items ?? []).filter((i) => i.kind !== "PHOTO");
-  const pool = [...(unit?.unit.photos ?? []), ...(w.boards ?? []).flatMap((b) => b.units.flatMap((u) => u.photos)), ...w.photos];
+  const pool = [...(unit?.unit.photos ?? []), ...(w.boards ?? []).flatMap((b) => (b.units ?? []).flatMap((u) => u.photos)), ...w.photos];
   const ofUnit = (ids: string[]) => ids.map((id) => unit!.unit.photos.find((p) => p.id === id)).filter((p): p is WsPhoto => !!p);
   // The event's own photo; a rejection: that version's photos, rejected ones first; otherwise the unit's current photos.
   const media: WsPhoto[] = e.photo
