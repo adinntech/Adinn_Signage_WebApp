@@ -65,6 +65,8 @@ export interface TrackShop {
   submissionId: string | null;
   siteCode: string;
   shopName: string | null;
+  /** The dealer of the shop (shown on the shop tabs). */
+  dealerName?: string | null;
   location: string | null;
   district: string | null;
   address: string | null;

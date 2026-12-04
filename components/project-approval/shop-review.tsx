@@ -43,7 +43,8 @@ export function ShopApprovalDetail({ projectId, siteId }: { projectId: string; s
 function ShopReview({ w, projectId }: { w: ApprovalWorkspace; projectId: string }) {
   const toast = useToast();
   // Unit-wise shops are decided unit by unit (Unit Review tab); the shop-level buttons and item decisions are not used for them.
-  const unitMode = !!w.boards?.length;
+  // Shops are decided as a whole now (one approval is enough); the unit view is kept only for records that hold unit data.
+  const unitMode: boolean = false;
   const [tab, setTab] = useState<TabKey>(unitMode ? "units" : "overview");
   const [compare, setCompare] = useState(false);
   const [rejectItem, setRejectItem] = useState<{ kind: "PHOTO" | "MEASUREMENT"; ref: string; title: string; reason?: string } | null>(null);

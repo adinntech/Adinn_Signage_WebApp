@@ -2,7 +2,7 @@ import type { ReviewBoard, ReviewUnit, UnitReviewEntry, UnitStatus, Workspace } 
 import { cn } from "@/lib/utils";
 
 /** What the unit review needs from a review workspace (Recce Review and Project Approval both send it). */
-export type UnitWs = Pick<Workspace, "id" | "status" | "me" | "project" | "categories" | "boards" | "unitPhotoCategories"> & {
+export type UnitWs = Pick<Workspace, "id" | "status" | "me" | "project" | "categories" | "unitBoards" | "unitPhotoCategories"> & {
   checklist: { key: string; label: string; required?: boolean }[];
 };
 
@@ -10,7 +10,7 @@ const REVIEWABLE = ["SUBMITTED", "UNDER_REVIEW"];
 
 export const unitTitle = (b: ReviewBoard, u: ReviewUnit) => `${b.name} · ${u.unitId ?? u.key ?? `Unit ${u.unitNo}`}`;
 export const catLabel = (w: Pick<Workspace, "categories">, key: string) => w.categories.find((c) => c.key === key)?.label ?? key;
-export const allUnits = (w: Pick<Workspace, "boards">) => (w.boards ?? []).flatMap((board) => (board.units ?? []).map((unit) => ({ board, unit })));
+export const allUnits = (w: Pick<Workspace, "unitBoards">) => (w.unitBoards ?? []).flatMap((board) => (board.units ?? []).map((unit) => ({ board, unit })));
 
 /** My stage's review on the unit's current version. */
 export const myReviewOf = (w: UnitWs, u: ReviewUnit) => (w.me.stage ? u.versions.at(-1)?.reviews.find((r) => r.stage === w.me.stage) : undefined);

@@ -85,10 +85,10 @@ export function ShopsDrawer({ projectId, target, onClose }: { projectId: string;
                       onClick={() => setPicked(s.siteId)}
                       className={cn("flex h-9 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-left text-sm transition-colors", active ? "border-transparent text-white shadow-md" : "border-[#E5E7EB] bg-white text-[#111827] shadow-sm hover:bg-[#F9FAFB]")}
                       style={active ? { background: RED } : undefined}
-                      title={`${s.shopName ?? s.siteCode} · ${STATUS[s.status].label}`}
+                      title={`${s.dealerName || s.shopName || s.siteCode} · #${s.siteCode} · ${STATUS[s.status].label}`}
                     >
                       <span className="size-2 rounded-full" style={{ background: active ? "#fff" : STATUS[s.status].color }} aria-hidden />
-                      <span className="max-w-44 truncate font-medium">{s.shopName ?? s.siteCode}</span>
+                      <span className="max-w-44 truncate font-medium">{s.dealerName || s.shopName || s.siteCode}</span>
                     </button>
                   );
                 })}

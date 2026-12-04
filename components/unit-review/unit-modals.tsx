@@ -345,7 +345,7 @@ const mmss = (ms: number) => { const s = Math.min(60, Math.floor(ms / 1000)); re
  * Optional voice note recorded in the browser: Start, Pause, Resume, Stop. At most 60 s of recorded audio (paused time does not
  * count); it stops by itself at the limit. The microphone is released on stop and when the modal closes.
  */
-function VoiceNote({ blob, onChange }: { blob: Blob | null; onChange: (b: Blob | null) => void }) {
+export function VoiceNote({ blob, onChange }: { blob: Blob | null; onChange: (b: Blob | null) => void }) {
   const toast = useToast();
   const rec = useRef<MediaRecorder | null>(null);
   const tick = useRef<ReturnType<typeof setInterval> | null>(null);

@@ -1,9 +1,9 @@
 # Recce Tracking – Business Flow Reference
 
 Page: **`/recce-tracking`** (old link `/project-tracking` redirects here). Used by **Client Servicing (CS)** and **Operations (OPS)**; Super Admin also has access.
-Purpose: pick one project, see how its shops are allocated (vendors / in-house staff), follow every shop's recce, review each board unit (approve / reject / revert) and download reports.
+Purpose: pick one project, see how its shops are allocated (vendors / in-house staff), follow every shop's recce, review each shop (mark photos / board details / checklist items, approve, send back) and download reports.
 
-This file describes the flow **as the code works today**. Each rule names the file and function to change, so a business change can be made in one place.
+This file describes the flow **as the code works today** (updated 2026-12-04). Each rule names the file and function to change, so a business change can be made in one place.
 
 ---
 
@@ -12,63 +12,63 @@ This file describes the flow **as the code works today**. Each rule names the fi
 ```
 Operations allocates shops            Site.channel = VENDOR (+ vendor) or IN_HOUSE (+ assignedTo staff)
         │
-Field login (vendor / staff, mobile)  starts the visit → photos, measurement, answers, installation feasibility
+Field login (vendor / staff, phone)   per board (GSB-01, GSB-02 …): 7 photos, size, quantity, installation, site answers,
+        │                             2D drawing + 3D preview; shop installation feasibility
+Submit V1                             the shop version waits for OPS and CS (both PENDING)
         │
-Submit V1                             every board unit gets Version 1, with OPS and CS reviews PENDING
+Review (CS or OPS, on the shop)       reviewers MARK photos / board details (media type, quantity, size) / checklist items
+        │                             as Approved, Rejected or Rework (a remark per item for Rejected / Rework)
         │
-Review (CS or OPS, per unit)          ONE approval is enough → unit APPROVED (the other stage becomes "Not needed")
-        │                 └─ Reject → unit REWORK (photos / measurement + reasons, optional voice note)
-        │                                  │
-        │                 Field login fixes only that unit → Submit V2 → review again
+        ├─ Approve                    ONE approval is enough → shop APPROVED (the other stage becomes "Not needed")
         │
-All units approved                    shop = APPROVED ("Completed")
+        └─ Send back (Rework)         every Rejected / Rework mark becomes a rework item → shop REWORK_REQUIRED
+                 │                    the phone shows each rejected photo / board field / checklist section with its remark
+                 │
+        Field login fixes and resubmits → V2 → review again
         │
-Revert (optional)                     an approved unit can be sent back later (reason required) → REWORK again
+Change decision (optional)            the stage that approved may later change to Rework / Reject (reason required); old answer kept in history
         │
-Export                                PDF (all shops) · Excel / PPT (fully approved shops only)
+Export                                PDF (all shops) · Excel / PPT (approved shops only) · photos only, no 2D / 3D
 ```
 
 Key ideas:
 - **One shop = one Site** (allocation) **+ one recce submission** (`reccesubmissions`, one document per shop).
-- A shop has **boards** (media items, e.g. "GSP Board"); each board has **units** (quantity 2 = `SS-01`, `SS-02`; double side = `DS-01`).
-- **Every unit is reviewed on its own.** Unit 1 can be approved while Unit 2 goes back for rework.
-- The **shop status is rolled up from its units** (never set by hand).
+- A shop has **boards** (one physical board each, numbered `GSB-01`, `ACP-02` from media type + seq).
+- **The shop is reviewed as a whole**, per version. Marks point at single photos / board fields / checklist items; the decision (Approve / Send back / Reject) is for the shop.
 
 ---
 
 ## 2. Statuses
 
-### 2.1 Unit status (one board unit)
-
-| Status | Shown as | Meaning |
-|---|---|---|
-| `DRAFT` | Not submitted | Field person still working, never submitted |
-| `SUBMITTED` | Yet to Review | New version waiting, nobody decided yet |
-| `UNDER_REVIEW` | Under review | A stage has started deciding |
-| `APPROVED` | Approved | CS **or** OPS approved the current version |
-| `REWORK` | Rework | Rejected or reverted; waits for the next version |
-| `REJECTED` | Rejected | Final rejection (Admin override only) |
-
-### 2.2 Review decision (per unit version, per stage OPS / CS)
+### 2.1 Stage decision (per shop version, per stage OPS / CS)
 
 | Decision | Shown as | Meaning |
 |---|---|---|
 | `PENDING` | Pending | Waiting for this stage |
 | `APPROVED` | Approved | This stage approved |
-| `REJECTED` | Rejected | This stage rejected (rework opened) |
+| `REWORK` | Rework | This stage sent the shop back (rework items opened) |
+| `REJECTED` | Rejected | This stage rejected the whole shop |
 | `VOID` | Not needed | The other stage already decided |
-| `REVERTED` | Reverted | Approval taken back later (the approval stays in history) |
 
-### 2.3 Shop status (rolled up from its units)
+### 2.2 Mark (per version, per stage, per thing)
 
-| Shop status (`reccesubmissions.status`) | Rule |
+| Decision | Meaning |
+|---|---|
+| `APPROVED` | Fine (also used to undo a Rejected / Rework mark) |
+| `REJECTED` / `REWORK` | Needs a fix; a remark is mandatory. Becomes a rework item when the stage sends back (`sent: true`) |
+
+Things that can be marked: a **photo**, a **board field** (`MEDIA_TYPE`, `QUANTITY`, `SIZE`), a **checklist item** (shown on the phone in its section: SHOP, PHOTOS, BOARDS, INSTALLATION).
+
+### 2.3 Shop status (`reccesubmissions.status`)
+
+| Status | Rule (`overallOutcome`) |
 |---|---|
 | `IN_PROGRESS` | Started, not submitted (or reopened) |
-| `SUBMITTED` | Some unit waiting, nobody decided this round |
-| `UNDER_REVIEW` | Some unit waiting, a decision already made this round |
-| `APPROVED` | **Every** submitted unit is approved |
-| `REWORK_REQUIRED` | No unit waiting and at least one unit in rework |
-| `REJECTED` | No unit waiting, units rejected (override) |
+| `SUBMITTED` | Waiting, nobody opened it yet |
+| `UNDER_REVIEW` | A stage opened it / is deciding |
+| `APPROVED` | **Any one stage approved** and no stage sent it back |
+| `REWORK_REQUIRED` | A stage sent it back (Rework) |
+| `REJECTED` | A stage rejected the whole shop |
 
 ### 2.4 Tracking status (what this page shows per shop)
 
@@ -85,7 +85,7 @@ Key ideas:
 **Summary buckets** (cards, mind map, donut; each shop counted once):
 - **Completed** = `COMPLETED`
 - **Rejected** = `REWORK` + `REJECTED`
-- **Yet to Complete** = everything else (not allocated, not started, in progress, yet to review)
+- **Yet to Complete** = everything else
 
 ---
 
@@ -93,17 +93,17 @@ Key ideas:
 
 | Rule | Detail | Where |
 |---|---|---|
-| Who reviews | CS stage = `CLIENT_SERVICING`; OPS stage = `OPERATIONS`, `RECCE_COORDINATOR`. Each decides only their own stage. | backend `common.stageOf` |
-| Who sees a project | OPS: projects in their scope; CS: projects they created or whose order is assigned to them; Admin / Management: all | backend `common.reviewProjectFilter` |
-| One approval is enough | First stage to approve completes the unit; the other stage's pending review becomes `VOID` | backend `units.unitOutcome` |
-| Approve needs checklist | Every required checklist item for the stage must be ticked (configured in Recce config) | backend `units.applyUnitDecisions`, web `ApproveUnitsModal` |
-| Reject needs a reason | Pick photos and / or measurement (width, height or both), a reason for each; or write a comment (min 5 chars) | backend `units.applyUnitDecisions`, web `RejectUnitModal` |
-| Voice note | Optional, max 60 s, only on your own rejection / revert, once | backend `units.addUnitVoiceNote`, web `VoiceNote` |
-| Revert | Any CS / OPS reviewer can take back an approved unit; reason required (Incorrectly reviewed, Incorrectly approved, Photo verification issue, Measurement verification issue, Client requirement mismatch, Other) | backend `units.applyUnitDecisions` (`REVERT`), web `REVERT_REASONS` in `unit-modals.tsx`, `canRevert` |
-| Version check | A decision must name the unit's current version; a newer version means "reload" | backend `units.applyUnitDecisions` |
-| Review started | Opening a `SUBMITTED` shop as the open stage moves it to `UNDER_REVIEW` | backend `review.markReviewStarted`, web `shop-panel.tsx` |
+| Who reviews | CS stage = `CLIENT_SERVICING`; OPS stage = `OPERATIONS`, `RECCE_COORDINATOR`. Each decides and marks only their own stage. | backend `common.stageOf`, `review.assertStageRights` |
+| Who sees a project | Operations: every project; CS: projects they created or whose order is assigned to them; Admin / Management: all | backend `common.reviewProjectFilter` |
+| One approval is enough | First stage to approve completes the shop; the other stage's pending review becomes `VOID` | backend `review.overallOutcome`, `review.decide` |
+| Approve needs | Every required checklist item ticked, and no unsent Rejected / Rework mark of my stage | backend `review.decide`, web `ReviewPanel` |
+| Mark remark | Rejected / Rework mark needs a remark (min 3 chars) per item | backend `marks.marksBody`, web `BoardReview`, `ReviewPanel` |
+| Send back | Selected checklist items + all unsent marks → one rework request (photo → `REPLACE_PHOTO`, size → `FIX_MEASUREMENT`, quantity → `FIX_QUANTITY`, media type → `FIX_MEDIA_TYPE`, checklist → `OTHER` with section + label) | backend `review.decide` (`REWORK`), `marks.itemsFromMarks`, web `useSendBack` |
+| Reject whole shop | Overall reason, no item needed | backend `review.decide` (`REJECT`) |
+| Change decision | The stage that approved may change to Rework / Reject / More photos while with the review teams or after approval; reason required; old answer kept in `reviews.history` | backend `review.changeDecision`, web `ReviewPanel` |
+| Review started | Opening a `SUBMITTED` shop as a stage that can decide moves it to `UNDER_REVIEW` | backend `review.markReviewStarted`, web `shop-panel.tsx` |
 | Closed project | Completed / cancelled / loss projects cannot be reviewed | backend `common.assertProjectOpen` |
-| Notifications | Field person told when the round ends in rework or approval; all stages told on final approval | backend `review.afterDecision`, `review.notifyFinalApproval` |
+| Notifications | Marks tell the other team at once; the field person is told when the stage sends back; final approval tells both teams | backend `review.notifyMarks`, `review.afterDecision`, `review.notifyFinalApproval` |
 
 ---
 
@@ -113,34 +113,42 @@ Key ideas:
 |---|---|---|---|
 | Project picker | Projects the user may review (search by code / client) | `GET /recce-review/approval/projects` | `tracking-page.tsx` (`useApprovalProjects`) |
 | Shop finder | Search shop, vendor or staff in the project; opens the shop | tracking shops `q` filter | `tracking-page.tsx` |
-| Project header | Name, requirement badge (ASO / Shop Details / Signage), code, client, district, shop count, date range (start → last submit), state | overview `project` | `ProjectHeader` in `tracking-page.tsx` |
+| Project header | Name, requirement badge, code, client, district, shop count, date range, state | overview `project` | `ProjectHeader` in `tracking-page.tsx` |
 | Export bar | Download PDF, Excel, PPT (Adinn / Lisha) | see §6 | `export-bar.tsx` |
-| 6 KPI cards | Total Shops (+ not allocated), Vendor Shops (+ vendor count, %), In-house Shops (+ staff count, %), Completed, Yet to Complete, Rejected | overview `counts` (§2.4 buckets) | `Stat` in `tracking-page.tsx` |
-| Tab: Recce Mind Map | Vendors left, project centre, in-house staff right; each member chip with completed / assigned; click member → their shops | overview `vendors`, `staff`, `branches` | `mind-map.tsx` |
-| ↳ Overall Progress | Donut: completed / yet to complete / rejected | overview `counts` | `progress-activity.tsx` |
-| ↳ Last Activity | Latest 6 events; View All = paginated drawer; click → shop | overview `activity`, tracking activity API | `progress-activity.tsx` |
-| Tab: Allocation List | Allocation / Vendor / Staff summary tables (assigned, completed, yet to complete, rejected) | overview `vendors`, `staff` | `allocation-tabs.tsx` |
-| Tab: Shop Details | All shops: search, filters (channel, vendor, staff, status, CS approval, district), pagination | tracking shops API | `shops-table.tsx` |
+| 6 KPI cards | Total, Vendor, In-house, Completed, Yet to Complete, Rejected | overview `counts` (§2.4 buckets) | `Stat` in `tracking-page.tsx` |
+| Tab: Recce Mind Map | Vendors left, project centre, staff right; click member → their shops | overview `vendors`, `staff`, `branches` | `mind-map.tsx` |
+| ↳ Overall Progress / Last Activity | Donut; latest 6 events (View All = paginated) | overview `counts`, `activity` | `progress-activity.tsx` |
+| Tab: Allocation List | Allocation / Vendor / Staff summary tables | overview `vendors`, `staff` | `allocation-tabs.tsx` |
+| Tab: Shop Details | All shops: search, filters, pagination | tracking shops API | `shops-table.tsx` |
 | Tab: Approvals | Same table, preset to Yet to Review + CS Pending | tracking shops API (`status=SUBMITTED`, `approval=PENDING`) | `shops-table.tsx` (`preset`) |
-| Shops drawer | A member's shops as pills (or one shop), stats (Assigned / Completed / Pending / Rejected), "‹ n of m ›" pager | tracking shops API (member filter) | `shops-drawer.tsx` |
+| Shops drawer | A member's shops as pills, stats, pager | tracking shops API | `shops-drawer.tsx` |
 | Shop panel | Tabs: Shop Information, Units & Photos, Activity | review workspace `GET /recce-review/submissions/:id` | `shop-panel.tsx` |
-| ↳ Units & Photos | Unit list (status, decision chips) + unit detail: Photos, Measurement & Q&A, Versions; Approve / Reject / Revert | workspace `boards` | `unit-review/unit-review.tsx`, `unit-modals.tsx`, `unit-shared.tsx` |
-| ↳ Activity | Shop timeline list + detail (which photos / measurement were rejected, open photo) | `GET /recce-review/submissions/:id/activity` | `shop-panel.tsx` (`Timeline`, `EventDetail`) |
+| ↳ Shop Information | Shop facts (front photo, team, status, address, GPS) + **Boards**: number, media type / code, size, quantity, side, installation, site answers, **2D Drawing / 3D Preview** (click to open) | workspace `photos`, `boards` | `shop-panel.tsx` (`Facts`, `BoardCards`) |
+| ↳ Units & Photos | Old unit screen look. Left: one card per board (GSB-01, status, V no., what CS / OPS said, who and when). Right: the selected board with **Photos** (tick photos), **Measurement & Q&A** (tick media type / quantity / size; side, installation, answers, 2D / 3D) and **Versions** (board-wise history: details, photos, marks and stage decisions of every version). No checkboxes on the photo cards. Header buttons open the older unit modals (`shop-modals.tsx`): **Reject** = Photo / Measurement / Both; photos picked inside the modal, reason per photo, Width / Height / Width & height with its own reason, optional comment and voice note (record, pause, resume, stop, play). Saved as REJECTED marks (photo, or board SIZE with "Width: ...") + my stage REWORK with `rejectMode`; the voice note goes to `reviews[].voiceNote` (`POST /recce-review/submissions/:id/voice-note`). **Approve** = checklist modal (all required items ticked) → my stage APPROVE of the whole shop (one stage is enough). **Send back (n)** shows only when marks from another screen are unsent. | workspace `versions`, `photos`, `marks`, `reviews`, `boards` | `shop-panel.tsx`, `board-units.tsx` |
+| ↳ Activity | Shop timeline list + detail: photos sent back (with reasons), board details / checklist items sent back (with section and remark), remarks | `GET /recce-review/submissions/:id/activity`, workspace `reworks`, `marks` | `shop-panel.tsx` (`Timeline`, `EventDetail`) |
 
 Colours: page accent red `#D92D20`, vendor purple `#7C3AED`, in-house blue `#2563EB` (`components/project-tracking/ui.tsx`).
 
 ---
 
-## 5. Data sources
+## 5. Data sources (`reccesubmissions`, one document per shop)
 
-| Data | Collection | Notes |
-|---|---|---|
-| Allocation (who does the shop) | `sites` | `channel` (VENDOR / IN_HOUSE), `vendor`, `assignedTo`, `allocatedAt`, `assignedToAt`. Recce Tracking always shows these live values. |
-| Recce work | `reccesubmissions` | One per shop. `status`, `currentVersion`, `mediaItems[] → units[]` (each unit: `photos`, `versions`, `reviews`, `reworks`). The top-level `photos / versions / reviews / reworks` are the field app's working copy (mobile still sends the flat format). |
-| Timeline | `auditlogs` | `entity: RecceSubmission`, `action` = event type, `meta.visibility` (ALL / REVIEW / ADMIN). Draft saves and "review started" are hidden in the project feed. |
-| Configuration | `recceconfigs` | Stages, checklist, SLA hours, unit photo categories (7), unit questions. |
+| Field | Holds |
+|---|---|
+| `mediaItems[]` | The boards: `mediaKey`, `name`, `mediaType`, `seq` (GSB-01), `mediaCode`, `quantity`, `sideType`, `installationType`, `answers` (site questions) |
+| `photos[]` | Every picture, each with `mediaKey` (its board), `category`, `state`, GPS, uploader. Categories include the 7 board photos (labels "Front view", "Left angle", "Right angle", "Back view", "Close-up", "Long shot", "Surroundings") and the generated `DRAWING_2D` / `VIEW_3D` (no GPS check, not counted in `maxPhotos`) |
+| `versions[]` | Immutable snapshot per submit: photo ids, boards, installation, notes, stages |
+| `reviews[]` | One per (version, stage): decision, reviewer, checklist, comment, `history` (earlier answers after a change) |
+| `marks[]` | One per (version, stage, thing): decision, reason, `sent`, `history` |
+| `reworks[]` | What was sent back: items with `type` (`REPLACE_PHOTO`, `ADDITIONAL_PHOTO`, `FIX_MEASUREMENT`, `FIX_QUANTITY`, `FIX_MEDIA_TYPE`, `OTHER`), `photo`, `rejected`, `section`, `label`, `note`, resolved state |
+| `boardDetails` | Phone-only per-board detail (hidden from normal reads) |
+| `mediaItems[].units[]`, `summary`, `itemReviews` | Older unit-wise record (still filled on submit; not used by this page) |
 
-> Note: The Operations project page "Final plan" table shows the **cost plan legs**. If someone re-allocates shops later (Allocate), that table can differ from Recce Tracking, which shows the **actual Site allocation**.
+Other collections: `sites` (allocation: `channel`, `vendor`, `assignedTo`), `auditlogs` (timeline), `recceconfigs` (stages, checklist, SLA, `maxPhotos` 100).
+
+The workspace API sends: `boards` (each board with its `photos`, `drawing2d`, `view3d`), `shopPhotos`, `versions`, `photos`, `reviews`, `marks`, `reworks`, `checklist`, `me` (`canDecide`, `canChange`, `canMark`), and `unitBoards` (older unit view).
+
+> Note: The Operations project page "Final plan" table shows the cost plan legs. After a manual re-allocation it can differ from Recce Tracking, which shows the actual Site allocation.
 
 ---
 
@@ -148,15 +156,15 @@ Colours: page accent red `#D92D20`, vendor purple `#7C3AED`, in-house blue `#256
 
 | Export | Which shops | Content | Backend |
 |---|---|---|---|
-| PDF | **All** shops | Cover with counts, one section per shop, each unit with its **front photo** (`SHOP_FRONT`), size, installation, version, last decision, Q&A; page numbers | `exportPdf` |
-| Excel | **Fully approved** shops (every unit approved) | One row per unit, 19 columns (project, client, shop, address, team, media, board ID, side, quantity, width, height, …) | `exportExcel` |
-| PPT – Adinn | Fully approved shops | Cover slides, a district slide per district, a slide per unit (front photo, "media – W” × H”", shop name), closing slide | `exportPpt(…, 'adinn')` |
-| PPT – Lisha | Fully approved shops | Slide per shop and per unit with the front photo and team | `exportPpt(…, 'lisha')` |
+| PDF | **All** shops | Cover with counts, one section per shop, each **board** with its front photo (`SHOP_FRONT` of that board), size, quantity, installation, version, the shop's last decision, site answers | `exportPdf` |
+| Excel | **Approved** shops (shop status `APPROVED`) | One row per board | `exportExcel` |
+| PPT – Adinn | Approved shops | District slides + one slide per board (front photo, "media – W” × H”") | `exportPpt(…, 'adinn')` |
+| PPT – Lisha | Approved shops | Slide per shop and per board with the front photo | `exportPpt(…, 'lisha')` |
 
-- Sizes in PPT are **inches** (FT × 12).
-- Templates: backend `refer_template/` (slides are copied and filled).
-- No approved shop → error "No fully approved shops…".
-- File names: `<code>_Recce_Report.pdf`, `<code>_Approved_Shops.xlsx`, `<code>_Adinn|Lisha_Approved_Shops.pptx`.
+- **Photos only**: 2D drawings and 3D previews are never exported.
+- Board state in the PDF: Approved (shop approved), Rework (the board's photos / fields were sent back), Yet to Review, Rejected.
+- Sizes in PPT are inches (FT × 12). Templates: backend `refer_template/`.
+- All rows come from `export.collect`.
 
 ---
 
@@ -168,19 +176,20 @@ Base: `/api/v1/recce-review`. Tracking routes allow `OPERATIONS`, `RECCE_COORDIN
 |---|---|---|---|
 | GET `/tracking/projects/:projectId` | Header, counts, mind map, last 6 activities | `tracking.trackingOverview` | `useTrackingOverview` |
 | GET `/tracking/projects/:projectId/shops` | Shops with filters + pagination | `tracking.trackingShops` | `useTrackingShops` |
-| GET `/tracking/projects/:projectId/activity` | Project activity (audit log + allocations), paginated | `tracking.trackingActivity` | `useTrackingActivity` |
-| GET `/tracking/projects/:projectId/export/pdf` | PDF report | `export.exportPdf` | `downloadTrackingExport` |
-| GET `/tracking/projects/:projectId/export/excel` | Excel | `export.exportExcel` | `downloadTrackingExport` |
-| GET `/tracking/projects/:projectId/export/ppt?template=adinn\|lisha` | PPT | `export.exportPpt` | `downloadTrackingExport` |
-| GET `/submissions/:id` | Shop workspace (units, photos, versions, decisions) | `review.workspace` | `useApprovalWorkspace` |
+| GET `/tracking/projects/:projectId/activity` | Project activity, paginated | `tracking.trackingActivity` | `useTrackingActivity` |
+| GET `/tracking/projects/:projectId/export/pdf\|excel\|ppt?template=adinn\|lisha` | Downloads | `export.exportPdf` / `exportExcel` / `exportPpt` | `downloadTrackingExport` |
+| GET `/submissions/:id` | Shop workspace | `review.workspace` | `useApprovalWorkspace` |
 | POST `/submissions/:id/start` | Mark review started | `review.markReviewStarted` | `useStartReview` |
-| POST `/submissions/:id/units/decision` | Approve / Reject / Revert units | `units.decideUnits` | `useDecideUnits` |
-| POST `/submissions/:id/units/voice-note` | Voice note on my rejection / revert | `units.addUnitVoiceNote` | `useAddUnitVoiceNote` |
+| POST `/submissions/:id/marks` | Mark photos / board fields / checklist items | `review.applyMarks` | `useMarks` |
+| POST `/submissions/:id/decision` | Approve / Rework / Reject / More photos | `review.decide` | `useDecide`, `useSendBack` |
+| POST `/submissions/:id/change-decision` | Change an approval | `review.changeDecision` | `useChangeDecision`, `useSendBack` |
 | GET `/submissions/:id/activity` | Shop timeline | `review.reviewTimeline` | `useTimeline` |
 | GET `/approval/projects` | Project picker list | `approval.approvalProjects` | `useApprovalProjects` |
 
+Phone (field) API used by the recce person: `GET /recce/shops/:siteId` (boards with photos, 2D / 3D, open rework items with `rejected`, `section`, `label`), `PUT /recce/shops/:siteId/boards/:mediaKey/renders/:kind` (2D / 3D upload).
+
 Web API files: `lib/api/projectTracking.ts`, `lib/api/projectApproval.ts`, `lib/api/recceReview.ts`.
-Backend files: `Adinn_Signage_Backend/src/modules/recce-review/recceReview.*.ts` (`tracking`, `units`, `review`, `export`, `approval`, `common`, `model`, `routes`).
+Backend files: `Adinn_Signage_Backend/src/modules/recce-review/recceReview.*.ts` (`tracking`, `review`, `marks`, `boards`, `export`, `approval`, `field`, `common`, `model`, `routes`).
 
 ---
 
@@ -188,26 +197,27 @@ Backend files: `Adinn_Signage_Backend/src/modules/recce-review/recceReview.*.ts`
 
 | I want to… | Backend | Frontend |
 |---|---|---|
-| Require **both** CS and OPS to approve | `units.unitOutcome` (approve only when every stage of the version approved) and `units.rollUp` | Texts that say "Not needed" (`DECISION_LOOK` in `unit-shared.tsx`) |
-| Allow only CS (or only OPS) to review | Recce config `stages`; `common.stageOf` | `canDecide` in `unit-shared.tsx` |
+| Require **both** CS and OPS to approve | `review.overallOutcome` (APPROVED only when every stage approved) and the VOID step in `review.decide`; then run `scripts/recalc-recce-approvals.ts` | "Not needed" text in `review-panel.tsx` |
+| Allow only CS (or only OPS) to review | Recce config `stages`; `common.stageOf` | — |
 | Change what counts as Completed / Rejected / Yet to Complete | `tracking.trackStatus`, `tracking.bucketOf` | Labels in `STATUS` (`project-tracking/ui.tsx`) |
-| Add a new shop status | `model.RECCE_STATUSES`, `units.rollUp`, `tracking.trackStatus` | `TrackStatus` type (`lib/api/projectTracking.ts`), `STATUS` (`ui.tsx`) |
+| Add a new shop status | `model.RECCE_STATUSES`, `review.overallOutcome`, `tracking.trackStatus` | `TrackStatus` type, `STATUS` (`ui.tsx`) |
 | Change KPI cards | `tracking.trackingOverview` (`counts`) | `Stat` list in `tracking-page.tsx` |
-| Change revert / reject reasons | — | `REVERT_REASONS` (`unit-modals.tsx`), `PHOTO_REASONS`, `MEASUREMENT_REASONS` (`project-approval/review-parts`) |
-| Make the voice note required or longer | `units.addUnitVoiceNote` | `VoiceNote` (`unit-modals.tsx`, 60 s limit) |
-| Change checklist items | Recce config (Admin) / `model` defaults | `ApproveUnitsModal` reads the config |
-| Change which shops go into Excel / PPT | `export.collect` (approved rule) | Button titles in `export-bar.tsx` |
-| Change PDF / PPT layout or photo | `export.exportPdf`, `export.exportPpt` (`fillTemplate`), templates in `refer_template/` | — |
-| Change shop filters | `tracking.trackingShopsQuery`, `tracking.trackingShops` | `shops-table.tsx`, `TrackShopFilters` |
-| Change who may open the page | `trackers` in `recceReview.routes.ts` | Menu / route roles (`lib/nav.ts`, `roles/roles.ts`) |
+| Change what can be marked (e.g. add "position") | `model.BOARD_FIELDS`, `BOARD_FIELD_ITEM`, `marks.marksBody` | `BoardField` type, `board-review.tsx` |
+| Change checklist items / their phone section | Recce config (Admin); `model.CHECK_RULE` | `ReviewPanel` reads the config |
+| Change the mark remark rule | `marks.marksBody` (min length) | `MIN_ITEM_REMARK` in `review-panel.tsx` |
+| Change which shops go into Excel / PPT | `export.collect` (`approved`) | Button titles in `export-bar.tsx` |
+| Change PDF / PPT layout or photo | `export.exportPdf`, `export.exportPpt`, templates in `refer_template/` | — |
+| Show / hide 2D / 3D | — (they come in `boards[].drawing2d` / `view3d`) | `BoardCards` in `shop-panel.tsx`, `Measure` in `board-units.tsx` |
+| Change shop filters | `tracking.trackingShopsQuery`, `tracking.trackingShops` | `shops-table.tsx` |
+| Change who may open the page | `trackers` in `recceReview.routes.ts` | `lib/nav.ts`, `roles/roles.ts` |
 | Hide / show events in Activity | `tracking.HIDDEN`, `common.EVENT_LABEL` | `EVENT_LOOK` in `shop-panel.tsx` |
 
-After a backend change to the approval rule, run `npx tsx scripts/recalc-recce-approvals.ts --apply` (re-applies the rule to shops under review) and restart the backend.
+After changing the approval rule, run `npx tsx scripts/recalc-recce-approvals.ts` (dry run) then `--apply`, and restart the backend.
 
 ---
 
 ## 9. Open items
 
-- The mobile app still sends the flat format (top-level photos / lines); the backend merges it into units. A unit-only API for mobile is planned.
+- The unit-wise record (`mediaItems[].units`) is still filled on every submit but is not used by Recce Tracking, Recce Review or the exports.
 - Allocation shown here (Site) can differ from the Operations cost plan after a manual re-allocation.
-- Dev data: `scripts/seed-recce-review-demo.ts` (DEMO-RECCE-001…005), `scripts/seed-project-tracking-demo.ts` (DEMO-TRACK-001).
+- Only the stage that approved can change its decision; the stage that became "Not needed" cannot act on that version.

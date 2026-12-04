@@ -1,42 +1,54 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CircleX, Clock, Copy, Expand, ExternalLink, History, Image as ImageIcon, Info, Layers, MapPin, MessageSquareText, Mic, RotateCcw, Ruler, Send, Store, UserRound } from "lucide-react";
+import { Box, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CircleX, Clock, Copy, Expand, ExternalLink, History, Image as ImageIcon, Info, Layers, ListChecks, MapPin, MessageSquareText, Mic, RotateCcw, Send, Store, UserRound } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { Modal } from "@/components/ui/modal";
-import { Lightbox, UnitReview } from "@/components/unit-review/unit-review";
-import { allUnits, catLabel, fmtIst, personName, ReviewerInfo, UnitBadge, unitTitle } from "@/components/unit-review/unit-shared";
-import { useApprovalWorkspace, type ApprovalWorkspace } from "@/lib/api/projectApproval";
+import { markName } from "@/components/recce-review/board-review";
+import { BoardUnits, RenderTile } from "./board-units";
+import { catLabel, fmtIst, personName } from "@/components/unit-review/unit-shared";
+import { useApprovalWorkspace } from "@/lib/api/projectApproval";
 import type { TrackShop } from "@/lib/api/projectTracking";
-import { useStartReview, useTimeline, type TimelineEvent, type WsPhoto } from "@/lib/api/recceReview";
+import { boardLabel, useStartReview, useTimeline, type TimelineEvent, type Workspace, type WsBoard, type WsPhoto, type WsRework } from "@/lib/api/recceReview";
 import { cn } from "@/lib/utils";
 import { fmtAt, RED, StatusBadge } from "./ui";
 
 type Tab = "info" | "units" | "activity";
 
-/** Selected shop: Shop Information, unit-wise review (photos, measurement, Q&A, versions, approve / reject) and the activity timeline. */
+/** The phone's generated pictures of a board (2D drawing, 3D preview): shown with the board, never as site photos. */
+const RENDERS = ["DRAWING_2D", "VIEW_3D"];
+const isRender = (category: string) => RENDERS.includes(category);
+const human = (s: string) => s.replace(/[_-]+/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+const answerText = (v: unknown) => (v === true ? "Yes" : v === false ? "No" : Array.isArray(v) ? v.join(", ") : String(v));
+const boardOf = (w: Workspace, mediaKey: string | null | undefined) => { const b = w.mediaItems.find((m) => m.key === mediaKey); return b ? boardLabel(b) : ""; };
+
+/**
+ * Selected shop: Shop Information (with every board, its details and its 2D / 3D pictures), the shop review (the same board review and
+ * decision panel as Recce Review: mark photos / board details / checklist items, Approve, send back, change decision) and the activity.
+ */
 export function ShopPanel({ shop }: { shop: TrackShop }) {
   const ws = useApprovalWorkspace(shop.version > 0 ? shop.submissionId : null);
   if (shop.version === 0) {
     return (
       <div className="space-y-4 pb-4">
         <Facts shop={shop} />
-        <EmptyState icon={Store} title={shop.status === "IN_PROGRESS" ? "Recce in progress" : "Recce not started yet"} description="Units, photos, measurements and answers appear here once the shop is submitted." />
+        <EmptyState icon={Store} title={shop.status === "IN_PROGRESS" ? "Recce in progress" : "Recce not started yet"} description="Boards, photos, measurements and answers appear here once the shop is submitted." />
       </div>
     );
   }
   if (ws.isPending) return <div className="space-y-3 pb-4"><Skeleton className="h-10" /><Skeleton className="h-64" /></div>;
   if (ws.isError) return <ErrorState error={ws.error} onRetry={() => ws.refetch()} title="Could not load this shop" />;
-  return <Loaded w={ws.data} shop={shop} />;
+  // Same endpoint and data as the Recce Review workspace.
+  return <Loaded w={ws.data as unknown as Workspace} shop={shop} />;
 }
 
-function Facts({ shop, w }: { shop: TrackShop; w?: ApprovalWorkspace }) {
+function Facts({ shop, w }: { shop: TrackShop; w?: Workspace }) {
   const toast = useToast();
-  const photos = (w?.boards ?? []).flatMap((b) => (b.units ?? []).flatMap((u) => u.photos));
-  const front: WsPhoto | undefined = photos.find((p) => p.category === "SHOP_FRONT" && p.state === "SUBMITTED") ?? w?.photos.find((p) => p.category === "SHOP_FRONT");
-  const gps = photos.find((p) => p.lat != null && p.lng != null) ?? w?.photos.find((p) => p.lat != null && p.lng != null);
+  const photos = (w?.photos ?? []).filter((p) => !isRender(p.category));
+  const front: WsPhoto | undefined = photos.find((p) => p.category === "SHOP_FRONT" && p.state === "SUBMITTED") ?? photos.find((p) => p.category === "SHOP_FRONT");
+  const gps = photos.find((p) => p.lat != null && p.lng != null);
   const lat = gps?.lat ?? shop.lat;
   const lng = gps?.lng ?? shop.lng;
   const copy = () => {
@@ -53,32 +65,32 @@ function Facts({ shop, w }: { shop: TrackShop; w?: ApprovalWorkspace }) {
       )}
       <dl className="grid gap-x-8 gap-y-4 text-sm lg:grid-cols-2">
         <div className="space-y-4 lg:border-r lg:border-[#EEF0F3] lg:pr-6">
-        <Fact icon={Store} label="Shop" value={shop.shopName ?? "-"} sub={`Shop ID ${shop.siteCode}${w?.project.client ? ` · ${w.project.client}` : ""}`} />
-        <Fact icon={UserRound} label="Assigned to" value={shop.team ?? "-"} sub={shop.channel === "VENDOR" ? `Vendor · allocated ${fmtAt(shop.allocatedAt)}` : shop.channel === "IN_HOUSE" ? `In-house · allocated ${fmtAt(shop.allocatedAt)}` : "Not allocated"} />
-        <div className="flex gap-3">
-          <CalendarClock className="mt-0.5 size-5 shrink-0" style={{ color: RED }} aria-hidden />
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={shop.status} />
-            {shop.submittedAt && <span className="text-xs text-[#6B7280]">Last submitted {fmtAt(shop.submittedAt)}</span>}
+          <Fact icon={Store} label="Shop" value={shop.shopName ?? "-"} sub={`Shop ID ${shop.siteCode}${w?.project.client ? ` · ${w.project.client}` : ""}`} />
+          <Fact icon={UserRound} label="Assigned to" value={shop.team ?? "-"} sub={shop.channel === "VENDOR" ? `Vendor · allocated ${fmtAt(shop.allocatedAt)}` : shop.channel === "IN_HOUSE" ? `In-house · allocated ${fmtAt(shop.allocatedAt)}` : "Not allocated"} />
+          <div className="flex gap-3">
+            <CalendarClock className="mt-0.5 size-5 shrink-0" style={{ color: RED }} aria-hidden />
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={shop.status} />
+              {shop.submittedAt && <span className="text-xs text-[#6B7280]">Last submitted {fmtAt(shop.submittedAt)}</span>}
+            </div>
           </div>
-        </div>
         </div>
         <div className="space-y-4">
-        <Fact icon={MapPin} label="Location" value={w?.shop.address || shop.address || shop.location || "-"} sub={shop.district ?? undefined} />
-        <div className="flex min-w-0 gap-3">
-          <MapPin className="mt-0.5 size-5 shrink-0" style={{ color: RED }} aria-hidden />
-          <div className="min-w-0">
-            <dt className="text-xs text-[#6B7280]">GPS {gps ? "(from photos)" : "(shop location)"}</dt>
-            {lat != null && lng != null ? (
-              <dd className="flex flex-wrap items-center gap-2 font-medium text-[#111827]">
-                <span className="text-base font-semibold tabular-nums">{lat.toFixed(6)}, {lng.toFixed(6)}</span>
-                <button type="button" onClick={copy} className="rounded p-0.5 text-[#6B7280] hover:bg-[#F3F4F6]" aria-label="Copy GPS coordinates"><Copy className="size-3.5" /></button>
-                <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-[#2563EB] hover:underline">Maps<ExternalLink className="size-3.5" aria-hidden /></a>
-              </dd>
-            ) : <dd className="text-[#6B7280]">Not available</dd>}
-            {gps && <dd className="text-xs text-[#6B7280]">Captured {fmtAt(gps.capturedAt)}{gps.gpsAccuracy != null ? ` · ±${Math.round(gps.gpsAccuracy)} m` : ""}</dd>}
+          <Fact icon={MapPin} label="Location" value={w?.shop.address || shop.address || shop.location || "-"} sub={shop.district ?? undefined} />
+          <div className="flex min-w-0 gap-3">
+            <MapPin className="mt-0.5 size-5 shrink-0" style={{ color: RED }} aria-hidden />
+            <div className="min-w-0">
+              <dt className="text-xs text-[#6B7280]">GPS {gps ? "(from photos)" : "(shop location)"}</dt>
+              {lat != null && lng != null ? (
+                <dd className="flex flex-wrap items-center gap-2 font-medium text-[#111827]">
+                  <span className="text-base font-semibold tabular-nums">{lat.toFixed(6)}, {lng.toFixed(6)}</span>
+                  <button type="button" onClick={copy} className="rounded p-0.5 text-[#6B7280] hover:bg-[#F3F4F6]" aria-label="Copy GPS coordinates"><Copy className="size-3.5" /></button>
+                  <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-[#2563EB] hover:underline">Maps<ExternalLink className="size-3.5" aria-hidden /></a>
+                </dd>
+              ) : <dd className="text-[#6B7280]">Not available</dd>}
+              {gps && <dd className="text-xs text-[#6B7280]">Captured {fmtAt(gps.capturedAt)}{gps.gpsAccuracy != null ? ` · ±${Math.round(gps.gpsAccuracy)} m` : ""}</dd>}
+            </div>
           </div>
-        </div>
         </div>
       </dl>
     </div>
@@ -98,19 +110,20 @@ function Fact({ icon: Icon, label, value, sub }: { icon: typeof MapPin; label: s
   );
 }
 
-function Loaded({ w, shop }: { w: ApprovalWorkspace; shop: TrackShop }) {
-  const units = allUnits(w);
-  const [tab, setTab] = useState<Tab>(units.length ? "units" : "info");
+function Loaded({ w, shop }: { w: Workspace; shop: TrackShop }) {
+  const [tab, setTab] = useState<Tab>("units");
+  const [zoom, setZoom] = useState<WsPhoto | null>(null);
   const start = useStartReview(w.id);
-  // Opening a submission that waits for my stage marks the review as started (same rule as Project Approval).
+  // Opening a submission that waits for my stage marks the review as started (same rule as Recce Review).
   useEffect(() => {
-    if (w.me.openStage && w.me.openStage === w.me.stage && w.status === "SUBMITTED") start.mutate();
+    if (w.me.canDecide && w.status === "SUBMITTED") start.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [w.id, w.status, w.me.openStage]);
-  const s = w.summary;
+  }, [w.id, w.status, w.me.canDecide]);
+  const version = w.versions.find((v) => v.version === w.currentVersion);
+  const boards = w.boards ?? [];
   const tabs: { key: Tab; label: string; icon: typeof Info }[] = [
     { key: "info", label: "Shop Information", icon: Info },
-    { key: "units", label: `Units & Photos (${units.length})`, icon: Layers },
+    { key: "units", label: `Units & Photos (${version?.mediaItems.length ?? boards.length})`, icon: Layers },
     { key: "activity", label: "Activity", icon: History },
   ];
   return (
@@ -130,44 +143,98 @@ function Loaded({ w, shop }: { w: ApprovalWorkspace; shop: TrackShop }) {
         {tab === "info" && (
           <div className="space-y-4">
             <Facts shop={shop} w={w} />
-            <section className="overflow-hidden rounded-2xl border border-[#EEF0F3]">
-              <h3 className="flex items-center gap-2.5 bg-gradient-to-r from-[#FEF2F2] via-[#FFF7F7] to-white px-4 py-2.5 text-sm font-bold text-[#111827]"><Layers className="size-4" style={{ color: RED }} aria-hidden />Units{s ? ` · ${s.approved} of ${s.units} approved` : ""}</h3>
-              <ul className="divide-y divide-[#F3F4F6] px-4">
-                {units.map(({ board, unit }) => (
-                  <li key={`${board.key}-${unit.key}`} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2 text-sm">
-                    <span className="min-w-0 flex-1 text-sm font-semibold text-[#111827]">{unitTitle(board, unit)}{unit.currentVersion ? <span className="ml-1.5 text-xs font-normal text-[#6B7280]">V{unit.currentVersion}</span> : null}</span>
-                    <ReviewerInfo unit={unit} compact className="basis-full sm:basis-auto" />
-                    <UnitBadge status={unit.status} />
-                  </li>
-                ))}
-                {!units.length && <li className="py-3 text-xs text-[#6B7280]">No unit record yet.</li>}
-              </ul>
-              <button type="button" onClick={() => setTab("units")} className="mx-4 mb-3 mt-1 inline-flex items-center gap-1 text-xs font-semibold hover:underline" style={{ color: RED }}>Open unit review<ArrowRight className="size-3.5" aria-hidden /></button>
-            </section>
+            <BoardCards boards={boards} onOpen={setZoom} />
           </div>
         )}
-        {tab === "units" && <UnitReview w={w} />}
-        {tab === "activity" && <Timeline w={w} />}
+        {tab === "units" && (version
+          ? <BoardUnits w={w} version={version} onZoom={setZoom} />
+          : <EmptyState title="This version was not found" />)}
+        {tab === "activity" && <Timeline w={w} onZoom={setZoom} />}
       </div>
+      {zoom && <PhotoModal w={w} p={zoom} onClose={() => setZoom(null)} />}
     </div>
   );
 }
 
+/* ------------------------------------------------ boards: details and 2D / 3D pictures ------------------------------------------------ */
+
+/** Every board as the phone sent it: number, media type, size, quantity, side, installation, site answers and its 2D / 3D pictures. */
+function BoardCards({ boards, onOpen }: { boards: WsBoard[]; onOpen: (p: WsPhoto) => void }) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-[#EEF0F3]">
+      <h3 className="flex items-center gap-2.5 bg-gradient-to-r from-[#FEF2F2] via-[#FFF7F7] to-white px-4 py-2.5 text-sm font-bold text-[#111827]"><Layers className="size-4" style={{ color: RED }} aria-hidden />Boards ({boards.length})</h3>
+      {!boards.length ? <p className="px-4 py-3 text-xs text-[#6B7280]">No boards recorded yet.</p> : (
+        <div className="@container p-3">
+          <div className="grid gap-3 @min-[640px]:grid-cols-2">
+            {boards.map((b) => {
+              const answers = Object.entries(b.answers ?? {}).filter(([, v]) => v !== null && v !== "");
+              const chips = [
+                b.width && b.height ? `${b.width} × ${b.height} ${b.unit ?? "FT"}` : "Size not measured",
+                `Qty ${b.quantity ?? 1}`,
+                b.sided ? (b.sided === "DOUBLE" ? "Double side" : "Single side") : null,
+                b.installationType ? human(b.installationType) : null,
+              ].filter(Boolean) as string[];
+              return (
+                <article key={b.key} className="rounded-xl border border-[#EEF0F3] bg-white p-3 shadow-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p className="text-sm font-bold text-[#111827]">{b.label ?? boardLabel(b)}</p>
+                    <p className="text-xs text-[#6B7280]">{b.name}{b.mediaCode ? ` · ${b.mediaCode}` : ""} · {b.photoCount} photo{b.photoCount === 1 ? "" : "s"}</p>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">{chips.map((c) => <span key={c} className="rounded-md bg-[#F3F4F6] px-2 py-0.5 text-[11px] font-semibold text-[#374151]">{c}</span>)}</div>
+                  {answers.length > 0 && (
+                    <dl className="mt-2 grid gap-x-3 gap-y-1 text-xs @min-[640px]:grid-cols-1">
+                      {answers.map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="text-[#6B7280]">{human(k)}:</dt><dd className="font-medium text-[#111827]">{answerText(v)}</dd></div>)}
+                    </dl>
+                  )}
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <RenderTile label="2D Drawing" p={b.drawing2d} onOpen={onOpen} />
+                    <RenderTile label="3D Preview" p={b.view3d} onOpen={onOpen} />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PhotoModal({ w, p, onClose }: { w: Workspace; p: WsPhoto; onClose: () => void }) {
+  const board = boardOf(w, p.mediaKey);
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} className="max-w-4xl" title={`${catLabel(w, p.category)}${board ? ` · ${board}` : ""}`} description={p.capturedAt ? `Captured ${fmtIst(p.capturedAt)}` : undefined}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
+      {p.url ? <img src={p.editedUrl ?? p.url} alt={catLabel(w, p.category)} className="max-h-[70vh] w-full rounded-lg bg-[#111827] object-contain" /> : <p className="text-sm text-[#6B7280]">No preview</p>}
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------ activity ------------------------------------------------ */
+
 /** Icon, colour and decision chip per activity type (display only). */
 const EVENT_LOOK = (type: string): { Icon: typeof Info; color: string; bg: string; chip?: string } => {
-  if (/REVERT/.test(type)) return { Icon: RotateCcw, color: "#C2410C", bg: "#FFF7ED", chip: "Reverted" };
-  if (/REJECT|REWORK_REQUESTED/.test(type)) return { Icon: CircleX, color: "#DC2626", bg: "#FEF2F2", chip: "Rejected" };
+  if (/REVERT|CHANGED/.test(type)) return { Icon: RotateCcw, color: "#C2410C", bg: "#FFF7ED", chip: "Changed" };
+  if (/REJECT|REWORK_REQUESTED|ADDITIONAL/.test(type)) return { Icon: CircleX, color: "#DC2626", bg: "#FEF2F2", chip: "Sent back" };
   if (/APPROV/.test(type)) return { Icon: CircleCheck, color: "#16A34A", bg: "#F0FDF4", chip: "Approved" };
+  if (/MARK/.test(type)) return { Icon: ListChecks, color: "#B45309", bg: "#FFFBEB", chip: "Marked" };
   if (/VOICE/.test(type)) return { Icon: Mic, color: "#9333EA", bg: "#FAF5FF" };
-  if (/PHOTO/.test(type)) return { Icon: ImageIcon, color: "#2563EB", bg: "#EFF6FF" };
+  if (/PHOTO|RENDER/.test(type)) return { Icon: ImageIcon, color: "#2563EB", bg: "#EFF6FF" };
   if (/VISIT|ASSIGN/.test(type)) return { Icon: MapPin, color: "#2563EB", bg: "#EFF6FF" };
   if (/SUBMI/.test(type)) return { Icon: Send, color: "#2563EB", bg: "#EFF6FF" };
   if (/COMMENT/.test(type)) return { Icon: MessageSquareText, color: "#0D9488", bg: "#F0FDFA" };
   return { Icon: History, color: "#64748B", bg: "#F1F5F9" };
 };
-const subOf = (e: TimelineEvent) => [e.mediaKey, e.version ? `shop submit #${e.version}` : null].filter(Boolean).join(" · ") || e.actor;
+const subOf = (e: TimelineEvent) => [e.mediaKey, e.version ? `Version V${e.version}` : null].filter(Boolean).join(" · ") || e.actor;
+/** A rework item without a photo, in words: "GSB-01 · Quantity", or the checklist item's label. */
+const ITEM_WORD: Record<string, string> = { FIX_MEASUREMENT: "Size", FIX_QUANTITY: "Quantity", FIX_MEDIA_TYPE: "Media type", ADDITIONAL_PHOTO: "More photos", OTHER: "Other" };
+const itemName = (w: Workspace, i: WsRework["items"][number]) => {
+  const what = i.label || (i.type === "ADDITIONAL_PHOTO" && i.categoryLabel ? `More photos: ${i.categoryLabel}` : ITEM_WORD[i.type] ?? human(i.type));
+  const board = boardOf(w, i.mediaKey);
+  return board && !i.label ? `${board} · ${what}` : what;
+};
 
-function Timeline({ w }: { w: ApprovalWorkspace }) {
+function Timeline({ w, onZoom }: { w: Workspace; onZoom: (p: WsPhoto) => void }) {
   const tl = useTimeline(w.id, {});
   const events = useMemo(() => [...(tl.data ?? [])].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()), [tl.data]);
   const [sel, setSel] = useState<string | null>(null);
@@ -199,36 +266,32 @@ function Timeline({ w }: { w: ApprovalWorkspace }) {
             );
           })}
         </ol>
-        <EventDetail key={cur.id} w={w} e={cur} />
+        <EventDetail key={cur.id} w={w} e={cur} onZoom={onZoom} />
       </div>
     </div>
   );
 }
 
-function EventDetail({ w, e }: { w: ApprovalWorkspace; e: TimelineEvent }) {
+/**
+ * One event in detail. For a send-back / decision change / marking: what was sent back, from the rework request of that version closest
+ * in time (each photo with its reason, each board detail or checklist item with its remark), or the version's Rejected / Rework marks.
+ */
+function EventDetail({ w, e, onZoom }: { w: Workspace; e: TimelineEvent; onZoom: (p: WsPhoto) => void }) {
   const look = EVENT_LOOK(e.type);
-  const [zoom, setZoom] = useState<WsPhoto | null>(null);
-  const units = allUnits(w);
-  const unit = units.find(({ board, unit: u }) => e.mediaKey && (`${board.key}/${u.key}` === e.mediaKey || u.key === e.mediaKey || u.unitId === e.mediaKey));
-  // For a rejection / revert: the unit's review entry this event recorded (closest decision time), so the photos and the
-  // measurement it sent back can be marked.
-  const review = unit && /REJECT|REVERT/.test(e.type)
-    ? unit.unit.versions
-        .flatMap((v) => v.reviews.filter((r) => (r.decision === "REJECTED" || r.decision === "REVERTED") && r.decidedAt).map((r) => ({ r, v })))
-        .sort((a, b) => Math.abs(+new Date(a.r.decidedAt!) - +new Date(e.at)) - Math.abs(+new Date(b.r.decidedAt!) - +new Date(e.at)))[0]
-    : undefined;
-  const rejected = new Map((review?.r.items ?? []).filter((i) => i.kind === "PHOTO" && i.ref).map((i) => [i.ref!, i.reason]));
-  const measure = (review?.r.items ?? []).filter((i) => i.kind !== "PHOTO");
-  const pool = [...(unit?.unit.photos ?? []), ...(w.boards ?? []).flatMap((b) => (b.units ?? []).flatMap((u) => u.photos)), ...w.photos];
-  const ofUnit = (ids: string[]) => ids.map((id) => unit!.unit.photos.find((p) => p.id === id)).filter((p): p is WsPhoto => !!p);
-  // The event's own photo; a rejection: that version's photos, rejected ones first; otherwise the unit's current photos.
+  const v = e.version ? w.versions.find((x) => x.version === e.version) : undefined;
+  const vn = v?.version ?? 0;
+  const isBack = !!v && /REJECT|REWORK|ADDITIONAL|MARK|CHANGED/.test(e.type);
+  const rw = isBack ? w.reworks.filter((r) => r.versionNo === vn).sort((a, b) => Math.abs(+new Date(a.requestedAt) - +new Date(e.at)) - Math.abs(+new Date(b.requestedAt) - +new Date(e.at)))[0] : undefined;
+  const marks = isBack && !rw ? w.marks.filter((m) => m.versionNo === vn && (m.decision === "REJECTED" || m.decision === "REWORK")) : [];
+  const rejected = new Map<string, string>();
+  for (const i of rw?.items ?? []) if (i.photo) rejected.set(i.photo, i.note);
+  for (const m of marks) if (m.kind === "PHOTO" && m.photo) rejected.set(m.photo, m.reason);
+  const details = rw ? rw.items.filter((i) => !i.photo).map((i) => ({ key: i.id, text: itemName(w, i), reason: i.note, section: i.section ?? null }))
+    : marks.filter((m) => m.kind !== "PHOTO").map((m) => ({ key: m.id, text: markName(w, m), reason: m.reason, section: null as string | null }));
+  const site = (p: WsPhoto | undefined): p is WsPhoto => !!p && !isRender(p.category);
   const media: WsPhoto[] = e.photo
-    ? pool.filter((p, i, a) => p.id === e.photo && a.findIndex((x) => x.id === p.id) === i)
-    : review ? ofUnit(review.v.photos).sort((a, b) => Number(rejected.has(b.id)) - Number(rejected.has(a.id)))
-    : unit ? ofUnit(unit.unit.versions.at(-1)?.photos ?? []).slice(0, 6) : [];
-  const owner = (p: WsPhoto) => (unit?.unit.photos.some((x) => x.id === p.id) ? unit.unit : units.find((x) => x.unit.photos.some((y) => y.id === p.id))?.unit);
-  const zoomUnit = zoom ? owner(zoom) : undefined;
-  const m = review?.v.measurement;
+    ? w.photos.filter((p) => p.id === e.photo)
+    : v ? v.photoIds.map((id) => w.photos.find((p) => p.id === id)).filter(site).sort((a, b) => Number(rejected.has(b.id)) - Number(rejected.has(a.id))).slice(0, isBack ? 30 : 6) : [];
   const at = e.at ? new Date(e.at) : null;
   return (
     <section className="h-fit min-w-0 rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm" aria-label={e.label}>
@@ -245,51 +308,51 @@ function EventDetail({ w, e }: { w: ApprovalWorkspace; e: TimelineEvent }) {
         {at && <span className="inline-flex items-center gap-2"><CalendarDays className="size-4 text-[#6B7280]" aria-hidden />{at.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}</span>}
         {at && <span className="inline-flex items-center gap-2"><Clock className="size-4 text-[#6B7280]" aria-hidden />{at.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true }).toUpperCase()}</span>}
       </div>
-      {review && (rejected.size > 0 || measure.length > 0) && (
+      {isBack && (rejected.size > 0 || details.length > 0) && (
         <div className="mt-4 flex flex-wrap gap-2">
-          {rejected.size > 0 && <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-2.5 py-1 text-xs font-bold text-white"><ImageIcon className="size-3.5" aria-hidden />{rejected.size} of {review.v.photos.length} photos rejected</span>}
-          {measure.length > 0 && <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-2.5 py-1 text-xs font-bold text-white"><Ruler className="size-3.5" aria-hidden />Measurement rejected</span>}
-          <span className="inline-flex items-center rounded-lg bg-[#F3F4F6] px-2.5 py-1 text-xs font-semibold text-[#374151]">Version V{review.v.version}</span>
+          {rejected.size > 0 && <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-2.5 py-1 text-xs font-bold text-white"><ImageIcon className="size-3.5" aria-hidden />{rejected.size} photo{rejected.size === 1 ? "" : "s"} sent back</span>}
+          {details.length > 0 && <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-2.5 py-1 text-xs font-bold text-white"><Box className="size-3.5" aria-hidden />{details.length} board / checklist item{details.length === 1 ? "" : "s"}</span>}
+          <span className="inline-flex items-center rounded-lg bg-[#F3F4F6] px-2.5 py-1 text-xs font-semibold text-[#374151]">Version V{vn}</span>
+          {rw && <span className="inline-flex items-center rounded-lg bg-[#F3F4F6] px-2.5 py-1 text-xs font-semibold text-[#374151]">{rw.stageLabel} · {rw.status === "OPEN" ? "Waiting for the recce person" : "Resubmitted"}</span>}
         </div>
       )}
       <div className="mt-4 rounded-xl bg-[#F7F8FA] px-4 py-3">
         <p className="flex items-center gap-2 text-sm font-semibold text-[#111827]"><MessageSquareText className="size-4 text-[#6B7280]" aria-hidden />Remarks</p>
-        <p className={cn("mt-1 text-sm", /REJECT|REVERT/.test(e.type) && e.reason ? "text-[#B91C1C]" : "text-[#374151]")}>{review?.r.comment || e.reason || "-"}</p>
+        <p className={cn("mt-1 whitespace-pre-line text-sm", isBack ? "text-[#B91C1C]" : "text-[#374151]")}>{rw?.instructions || e.reason || "-"}</p>
         {e.changes.length > 0 && (
           <ul className="mt-2 space-y-0.5 text-xs text-[#4B5563]">{e.changes.map((c, i) => <li key={i}><span className="font-medium">{c.field}:</span> {String(c.oldValue ?? "-")} → {String(c.newValue ?? "-")}</li>)}</ul>
         )}
       </div>
-      {measure.length > 0 && (
+      {details.length > 0 && (
         <div className="mt-4 rounded-xl border border-[#FECACA] bg-[#FFF5F5] px-4 py-3">
-          <p className="flex items-center gap-2 text-sm font-semibold text-[#991B1B]"><Ruler className="size-4" aria-hidden />Rejected measurement</p>
-          {measure.map((i, k) => {
-            const fields: string[] = i.field === "both" ? ["width", "height"] : i.field ? [i.field] : [];
-            return (
-              <div key={k} className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                {(["width", "height"] as const).map((f) => (
-                  <span key={f} className={cn("rounded-md border px-2 py-0.5 font-bold", fields.includes(f) ? "border-[#DC2626] bg-[#DC2626] text-white" : "border-[#E5E7EB] bg-white text-[#374151]")}>{f === "width" ? "W" : "H"} {m?.[f] ?? "-"} {m?.unit ?? "FT"}</span>
-                ))}
-                <span className="text-[#B91C1C]"><span className="font-medium text-[#374151]">Reason:</span> {i.reason || "-"}</span>
-              </div>
-            );
-          })}
+          <p className="flex items-center gap-2 text-sm font-semibold text-[#991B1B]"><Box className="size-4" aria-hidden />Board details and checklist sent back</p>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            {details.map((d) => (
+              <li key={d.key} className="flex flex-wrap items-center gap-2">
+                <span className="rounded-md bg-[#DC2626] px-2 py-0.5 font-bold text-white">{d.text}</span>
+                {d.section && <span className="rounded-md border border-[#FECACA] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#991B1B]">{human(d.section)}</span>}
+                <span className="text-[#B91C1C]"><span className="font-medium text-[#374151]">Reason:</span> {d.reason || "-"}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {media.length > 0 && (
         <div className="mt-4">
-          <p className="flex items-center gap-2 text-sm font-semibold text-[#111827]"><ImageIcon className="size-4 text-[#6B7280]" aria-hidden />{review ? `Photos of V${review.v.version} (${media.length})` : `Related Media (${media.length})`}</p>
+          <p className="flex items-center gap-2 text-sm font-semibold text-[#111827]"><ImageIcon className="size-4 text-[#6B7280]" aria-hidden />{isBack ? `Photos of V${vn} (${media.length})` : `Related Media (${media.length})`}</p>
           <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {media.map((p) => {
               const why = rejected.get(p.id);
               const bad = why !== undefined;
+              const board = boardOf(w, p.mediaKey);
               return (
-                <figure key={p.id} className={cn("overflow-hidden rounded-xl border bg-white", bad ? "border-[#DC2626] ring-2 ring-[#FCA5A5]" : "border-[#EEF0F3]", review && !bad && "opacity-70")}>
-                  <button type="button" onClick={() => setZoom(p)} className="relative block w-full" aria-label={`Open ${catLabel(w, p.category)}`}>
+                <figure key={p.id} className={cn("overflow-hidden rounded-xl border bg-white", bad ? "border-[#DC2626] ring-2 ring-[#FCA5A5]" : "border-[#EEF0F3]", isBack && rejected.size > 0 && !bad && "opacity-70")}>
+                  <button type="button" onClick={() => onZoom(p)} className="relative block w-full" aria-label={`Open ${catLabel(w, p.category)}`}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
                     {p.url ? <img src={p.editedUrl ?? p.url} alt={catLabel(w, p.category)} loading="lazy" className="aspect-[4/3] w-full object-cover" /> : <span className="grid aspect-[4/3] place-items-center bg-[#F3F4F6] text-xs text-[#9CA3AF]">No preview</span>}
                     <span className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-md bg-black/45 text-white" aria-hidden><Expand className="size-4" /></span>
-                    {bad && <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-md bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-bold text-white"><CircleX className="size-3" aria-hidden />REJECTED</span>}
-                    <span className="absolute bottom-1.5 left-1.5 max-w-[90%] truncate rounded-md bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white">{catLabel(w, p.category)}</span>
+                    {bad && <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-md bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-bold text-white"><CircleX className="size-3" aria-hidden />SENT BACK</span>}
+                    <span className="absolute bottom-1.5 left-1.5 max-w-[90%] truncate rounded-md bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white">{catLabel(w, p.category)}{board ? ` · ${board}` : ""}</span>
                   </button>
                   {bad && <figcaption className="bg-[#FEF2F2] px-2 py-1.5 text-[11px] text-[#B91C1C]"><span className="font-semibold">Reason:</span> {why || "-"}</figcaption>}
                 </figure>
@@ -298,14 +361,6 @@ function EventDetail({ w, e }: { w: ApprovalWorkspace; e: TimelineEvent }) {
           </div>
         </div>
       )}
-      {zoom && (zoomUnit ? (
-        <Lightbox w={w} unit={zoomUnit} p={zoom} onClose={() => setZoom(null)} />
-      ) : (
-        <Modal open onOpenChange={(o) => !o && setZoom(null)} className="max-w-4xl" title={catLabel(w, zoom.category)}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
-          {zoom.url ? <img src={zoom.editedUrl ?? zoom.url} alt={catLabel(w, zoom.category)} className="max-h-[70vh] w-full rounded-lg bg-[#111827] object-contain" /> : <p className="text-sm text-[#6B7280]">No preview</p>}
-        </Modal>
-      ))}
     </section>
   );
 }

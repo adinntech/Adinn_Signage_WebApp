@@ -160,6 +160,8 @@ export interface ShopInstallation {
   ladderRequired: string; scaffoldingRequired: string; craneRequired: string; hydraRequired: string; manualInstallationPossible: string; electricalAccess: string;
   installationHeightFt: number | null; accessRestrictions: string[]; obstruction: string; roadsideConstraints: string; safetyNotes: string; additionalEquipment: string[]; notes: string;
 }
+/** One board as the review workspace sends it: the board details, its site photos and its generated pictures (2D drawing, 3D preview; never site photos). */
+export type WsBoard = BoardItem & { label?: string; photos: WsPhoto[]; photoCount: number; drawing2d: WsPhoto | null; view3d: WsPhoto | null };
 /** "GSB-01" for a numbered board; the name for an older line. */
 export const boardLabel = (b: Pick<BoardItem, "name" | "mediaType" | "seq">) => (b.mediaType && b.seq ? `${b.mediaType}-${String(b.seq).padStart(2, "0")}` : b.name);
 /** The seven photos of a board in the order a reviewer expects: Front view, Left angle, Right angle, Back view, Close-up, Long shot, Surroundings. */
@@ -264,8 +266,12 @@ export interface UnitSummary {
 }
 
 export interface Workspace {
-  /** Unit-wise review record; empty for shops not yet moved to units. */
-  boards?: ReviewBoard[];
+  /** Every board with its live photos, its 2D drawing and 3D preview inside it (the phone's per-board view). */
+  boards?: WsBoard[];
+  /** Photos that belong to no board. */
+  shopPhotos?: WsPhoto[];
+  /** Unit-wise record (older unit review screens only; the shop is decided as a whole). */
+  unitBoards?: ReviewBoard[];
   summary?: UnitSummary | null;
   unitPhotoCategories?: string[];
   id: string;
@@ -447,6 +453,19 @@ export function useAddUnitVoiceNote(id: string) {
       fd.append("versionNo", String(versionNo));
       fd.append("file", blob, `voice-note.${blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm"}`);
       return api<{ attached: boolean }>(`${B}/submissions/${id}/units/voice-note`, { method: "POST", body: fd });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [KEY] }),
+  });
+}
+/** Shop review (Recce Tracking): the reviewer's voice note on their own stage's send-back of that version (after it is saved). */
+export function useAddReviewVoiceNote(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ versionNo, blob }: { versionNo: number; blob: Blob }) => {
+      const fd = new FormData();
+      fd.append("versionNo", String(versionNo));
+      fd.append("file", blob, `voice-note.${blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm"}`);
+      return api<{ attached: boolean }>(`${B}/submissions/${id}/voice-note`, { method: "POST", body: fd });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: [KEY] }),
   });
