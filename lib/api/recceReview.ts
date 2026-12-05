@@ -119,7 +119,7 @@ export interface WsRework {
   instructions: string;
   requestedBy: string | null;
   requestedAt: string;
-  items: { id: string; type: string; category: string | null; categoryLabel: string | null; mediaKey: string; photo: string | null; note: string; rejected?: boolean; /** a reworked checklist item: the phone section it shows in, and its label (note = the remark of that item) */ section?: string | null; label?: string; resolved: boolean; resolvedInVersion: number | null }[];
+  items: { id: string; type: string; category: string | null; categoryLabel: string | null; mediaKey: string; /** set when the item is about ONE unit of the board */ unitKey?: string | null; photo: string | null; note: string; rejected?: boolean; /** a reworked checklist item: the phone section it shows in, and its label (note = the remark of that item) */ section?: string | null; label?: string; resolved: boolean; resolvedInVersion: number | null }[];
 }
 /** What a reviewer marked on one photo or one board detail. One per (version, stage, thing); an earlier answer moves into `history`. A reason is mandatory for REJECTED / REWORK. */
 export type MarkDecision = "APPROVED" | "REJECTED" | "REWORK";
@@ -132,6 +132,8 @@ export interface WsMark {
   kind: "PHOTO" | "BOARD" | "CHECK";
   photo: string | null;
   mediaKey: string;
+  /** Set when the mark is about ONE unit of the board (only SIZE can be marked per unit). */
+  unitKey?: string | null;
   field: BoardField | null;
   /** The checklist item (key and label) of a CHECK mark. */
   check: string | null;
@@ -145,7 +147,7 @@ export interface WsMark {
   history: { decision: string | null; reason: string; reviewer: string | null; at: string | null; changedAt: string | null }[];
 }
 /** One thing to mark: a photo, a board detail or a checklist item. `reason` is the remark of THIS item (each selected item has its own). */
-export type MarkTarget = ({ kind: "PHOTO"; photo: string } | { kind: "BOARD"; mediaKey: string; field: BoardField } | { kind: "CHECK"; key: string }) & { reason?: string };
+export type MarkTarget = ({ kind: "PHOTO"; photo: string } | { kind: "BOARD"; mediaKey: string; unitKey?: string; field: BoardField } | { kind: "CHECK"; key: string }) & { reason?: string };
 export interface MarksInput { stage: ReviewStage; versionNo: number; decision: MarkDecision; reason: string; targets: MarkTarget[] }
 
 /** One physical board of a shop. `key` is its permanent id (a photo's `mediaKey` points at it). `mediaType` + `seq` make its number ("GSB-01"); boards made before numbers existed have neither. */
@@ -154,14 +156,23 @@ export interface BoardItem {
   /** SINGLE / DOUBLE, EXISTING / PROPOSED, where the board sits, and the installation requirement of THIS board (catalog installation code + the answers to its site questions, by question key). */
   sided?: string | null; condition?: string | null; position?: string | null; installationNotes?: string | null; mediaCode?: string | null;
   installationType?: string | null; answers?: Record<string, string | number | boolean> | null;
+  /** The pieces of this board (quantity 2 = two), each with its OWN size, installation, answers and notes. Absent on boards made before units were sent. */
+  units?: BoardUnit[] | null;
 }
+/** One unit of a board of quantity 2 or more. `key` is the phone's unit id; a photo's `unitKey` and the unit's 2D / 3D pictures point at it. */
+export interface BoardUnit {
+  key?: string | null; unitNo: number; width?: number | null; height?: number | null; unit?: string | null; installationType?: string | null; notes?: string | null;
+  answers?: { key?: string | null; question?: string | null; answer?: string | null }[] | null;
+}
+/** A unit as the review workspace sends it (`boards[].units[]`): its own photos, 2D drawing and 3D preview. */
+export type WsBoardUnit = BoardUnit & { label?: string; photos: WsPhoto[]; photoCount: number; drawing2d: WsPhoto | null; view3d: WsPhoto | null };
 /** The shop-level installation feasibility the recce person answered (YES / NO / NOT_ASSESSED; a missing answer is NOT_ASSESSED, never NO). */
 export interface ShopInstallation {
   ladderRequired: string; scaffoldingRequired: string; craneRequired: string; hydraRequired: string; manualInstallationPossible: string; electricalAccess: string;
   installationHeightFt: number | null; accessRestrictions: string[]; obstruction: string; roadsideConstraints: string; safetyNotes: string; additionalEquipment: string[]; notes: string;
 }
 /** One board as the review workspace sends it: the board details, its site photos and its generated pictures (2D drawing, 3D preview; never site photos). */
-export type WsBoard = BoardItem & { label?: string; photos: WsPhoto[]; photoCount: number; drawing2d: WsPhoto | null; view3d: WsPhoto | null };
+export type WsBoard = Omit<BoardItem, "units"> & { label?: string; photos: WsPhoto[]; photoCount: number; drawing2d: WsPhoto | null; view3d: WsPhoto | null; units?: WsBoardUnit[] };
 /** "GSB-01" for a numbered board; the name for an older line. */
 export const boardLabel = (b: Pick<BoardItem, "name" | "mediaType" | "seq">) => (b.mediaType && b.seq ? `${b.mediaType}-${String(b.seq).padStart(2, "0")}` : b.name);
 /** The seven photos of a board in the order a reviewer expects: Front view, Left angle, Right angle, Back view, Close-up, Long shot, Surroundings. */

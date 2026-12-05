@@ -110,6 +110,12 @@ export const useTrackingShops = (projectId: string | null, f: TrackShopFilters, 
 export const useTrackingActivity = (projectId: string | null, page: number, enabled: boolean) =>
   useQuery({ queryKey: [KEY, "tracking", "activity", projectId, page], queryFn: () => apiPage<ActivityEvent>(`${B}/tracking/projects/${projectId}/activity${qs({ page, limit: 20 })}`), enabled: !!projectId && enabled, placeholderData: keepPreviousData });
 
+/** The report PDF of ONE unit of a board (its own size, installation, answers and front photo). `unitKey` empty = a board without units. */
+export async function downloadUnitReport(projectId: string, projectCode: string, ref: { siteId: string; boardKey: string; unitKey: string | null }) {
+  const { blob, fileName } = await apiBlob(`${B}/tracking/projects/${projectId}/export/unit-pdf${qs({ siteId: ref.siteId, boardKey: ref.boardKey, unitKey: ref.unitKey ?? "" })}`);
+  saveBlob(blob, fileName ?? `${projectCode}_${ref.boardKey}_Report.pdf`);
+}
+
 /** Recce Tracking export: PDF (every shop), Excel / PPT (fully approved shops). Downloads the file the server builds. */
 export type TrackExport = "pdf" | "excel" | "ppt-adinn" | "ppt-lisha";
 export async function downloadTrackingExport(projectId: string, kind: TrackExport, code: string) {
