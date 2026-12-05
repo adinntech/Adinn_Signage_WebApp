@@ -10,7 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { VoiceNote } from "@/components/unit-review/unit-modals";
 import { catLabel } from "@/components/unit-review/unit-shared";
 import { errorMessage } from "@/lib/api";
-import { useAddReviewVoiceNote, useDecide, useSendBack, type BoardItem, type MarkTarget, type Workspace, type WsPhoto } from "@/lib/api/recceReview";
+import { useAddReviewVoiceNote, useDecide, useMarks, useSendBack, type BoardItem, type MarkTarget, type Workspace, type WsPhoto } from "@/lib/api/recceReview";
 import { cn } from "@/lib/utils";
 import { fmtAt } from "./ui";
 
@@ -22,25 +22,40 @@ import { fmtAt } from "./ui";
 
 const STAGE = { CS: "Client Servicing", OPS: "Operations" } as const;
 
-export function ShopApproveModal({ w, title, onClose }: { w: Workspace; title: string; onClose: () => void }) {
+/**
+ * Approve one board: every photo and detail of it is marked Approved for my stage. When it is the last board not approved yet
+ * (`remaining` empty), the checklist is filled and my stage approves the shop too (one approval is enough).
+ */
+export function ShopApproveModal({ w, title, targets, remaining, onClose }: { w: Workspace; title: string; targets: MarkTarget[]; remaining: string[]; onClose: () => void }) {
   const toast = useToast();
   const decide = useDecide(w.id);
+  const mark = useMarks(w.id);
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const [comment, setComment] = useState("");
   const [touched, setTouched] = useState(false);
-  const required = w.checklist.filter((c) => (c as { required?: boolean }).required !== false);
+  const [busy, setBusy] = useState(false);
+  const last = remaining.length === 0;
+  const required = last ? w.checklist.filter((c) => (c as { required?: boolean }).required !== false) : [];
   const missing = required.filter((c) => !checks[c.key]);
-  const busy = decide.isPending;
 
-  const submit = () => {
+  const submit = async () => {
     const stage = w.me.stage;
     if (busy || !stage) return;
     setTouched(true);
     if (missing.length) return;
-    decide.mutate(
-      { stage, decision: "APPROVE", versionNo: w.currentVersion, comment: comment.trim(), checklist: w.checklist.map((c) => ({ key: c.key, passed: !!checks[c.key] })), items: [] },
-      { onSuccess: () => { toast("Shop approved"); onClose(); }, onError: (e) => toast(errorMessage(e), "error") },
-    );
+    setBusy(true);
+    try {
+      if (targets.length) await mark.mutateAsync({ stage, versionNo: w.currentVersion, decision: "APPROVED", reason: comment.trim().slice(0, 500), targets });
+      if (last) {
+        await decide.mutateAsync({ stage, decision: "APPROVE", versionNo: w.currentVersion, comment: comment.trim(), checklist: w.checklist.map((c) => ({ key: c.key, passed: !!checks[c.key] })), items: [] });
+        toast("Last board approved. Shop approved");
+      } else toast(`${title} approved`);
+      onClose();
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -50,26 +65,32 @@ export function ShopApproveModal({ w, title, onClose }: { w: Workspace; title: s
       onOpenChange={(o) => !o && !busy && onClose()}
       className="max-w-2xl"
       title={`Approve ${title}`}
-      description={`${w.me.stage ? STAGE[w.me.stage] : ""} approval · Version ${w.currentVersion}. One approval (Client Servicing or Operations) completes the shop with all its boards.`}
-      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button className="bg-[#16A34A] text-white hover:bg-[#15803D]" loading={busy} disabled={missing.length > 0} onClick={submit}>Approve</Button></>}
+      description={`${w.me.stage ? STAGE[w.me.stage] : ""} approval · Version ${w.currentVersion}. ${last ? "This is the last board: approving it approves the shop (one approval, Client Servicing or Operations, is enough)." : "Only this board is approved. The shop is approved with its last board."}`}
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button className="bg-[#16A34A] text-white hover:bg-[#15803D]" loading={busy} disabled={missing.length > 0} onClick={() => void submit()}>{last ? "Approve board & shop" : "Approve board"}</Button></>}
     >
-      <fieldset disabled={busy}>
-        <legend className="mb-2 flex w-full items-center justify-between text-sm font-medium">
-          <span>Checklist <span className="text-danger">*</span></span>
-          <span className="text-xs font-normal text-[#6B7280]">{required.length - missing.length} of {required.length} done</span>
-        </legend>
-        <div className="grid gap-1.5 sm:grid-cols-2">
-          {w.checklist.map((c) => (
-            <label key={c.key} className="flex items-center gap-2 rounded-md border border-[#EEF2F7] px-2.5 py-2 text-sm">
-              <input type="checkbox" className="size-4 accent-[#16A34A]" checked={!!checks[c.key]} onChange={(e) => setChecks((s) => ({ ...s, [c.key]: e.target.checked }))} />
-              {c.label}{(c as { required?: boolean }).required === false && <span className="text-xs text-muted-foreground">(optional)</span>}
-            </label>
-          ))}
-        </div>
-        <button type="button" className="mt-2 text-xs font-semibold text-[#2563EB] hover:underline" onClick={() => setChecks(Object.fromEntries(w.checklist.map((c) => [c.key, true])))}>Select all</button>
-        {touched && missing.length > 0 && <p className="mt-1 text-xs font-medium text-danger" role="alert">Tick: {missing.map((x) => x.label).join(", ")}</p>}
-      </fieldset>
-      <label className="mt-4 block text-sm font-medium">Remarks (optional)<Textarea rows={2} value={comment} disabled={busy} onChange={(e) => setComment(e.target.value)} maxLength={1500} className="mt-1.5" /></label>
+      <p className="mb-3 rounded-lg bg-[#F0FDF4] px-3 py-2 text-sm text-[#166534]">
+        All {targets.length} photo{targets.length === 1 ? "" : "s"} and detail{targets.length === 1 ? "" : "s"} of this board will be approved.
+        {!last && <span className="block text-xs text-[#4B5563]">Still to approve: {remaining.join(", ")}</span>}
+      </p>
+      {last && (
+        <fieldset disabled={busy}>
+          <legend className="mb-2 flex w-full items-center justify-between text-sm font-medium">
+            <span>Checklist <span className="text-danger">*</span></span>
+            <span className="text-xs font-normal text-[#6B7280]">{required.length - missing.length} of {required.length} done</span>
+          </legend>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {w.checklist.map((c) => (
+              <label key={c.key} className="flex items-center gap-2 rounded-md border border-[#EEF2F7] px-2.5 py-2 text-sm">
+                <input type="checkbox" className="size-4 accent-[#16A34A]" checked={!!checks[c.key]} onChange={(e) => setChecks((s) => ({ ...s, [c.key]: e.target.checked }))} />
+                {c.label}{(c as { required?: boolean }).required === false && <span className="text-xs text-muted-foreground">(optional)</span>}
+              </label>
+            ))}
+          </div>
+          <button type="button" className="mt-2 text-xs font-semibold text-[#2563EB] hover:underline" onClick={() => setChecks(Object.fromEntries(w.checklist.map((c) => [c.key, true])))}>Select all</button>
+          {touched && missing.length > 0 && <p className="mt-1 text-xs font-medium text-danger" role="alert">Tick: {missing.map((x) => x.label).join(", ")}</p>}
+        </fieldset>
+      )}
+      <label className="mt-4 block text-sm font-medium">Remarks (optional)<Textarea rows={2} value={comment} disabled={busy} onChange={(e) => setComment(e.target.value)} maxLength={500} className="mt-1.5" /></label>
     </Modal>
   );
 }

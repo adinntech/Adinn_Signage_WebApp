@@ -46,13 +46,27 @@ function unitsOf(w: Workspace, v: WsVersion): Unit[] {
 /** A mark that is about this board in this version (one of its photos, or one of its details). */
 const onUnit = (m: WsMark, u: Unit, ids: Set<string>) => (m.kind === "PHOTO" ? !!m.photo && ids.has(m.photo) : m.kind === "BOARD" && !!u.board && m.mediaKey === u.board.key);
 
-/** One status per board, from the shop review and the marks on this board (same rule as the export). */
+const BOARD_FIELDS = ["MEDIA_TYPE", "QUANTITY", "SIZE"] as const;
+/** Everything of one board that is approved one by one: its live photos and (a real board) its media type, quantity and size. */
+const targetsOfUnit = (u: Unit): MarkTarget[] => [
+  ...u.photos.filter((p) => p.state === "SUBMITTED").map((p): MarkTarget => ({ kind: "PHOTO", photo: p.id })),
+  ...(u.board ? BOARD_FIELDS.map((field): MarkTarget => ({ kind: "BOARD", mediaKey: u.board!.key, field })) : []),
+];
+/** A board is approved when a stage approved every photo and detail of it (Approved marks, or the stage approved the whole shop) and nothing on it is sent back. */
+function boardApproved(w: Workspace, v: WsVersion, u: Unit): boolean {
+  const ts = targetsOfUnit(u);
+  if (!ts.length || flaggedIn(w, v, u.board, u.photos.filter((p) => p.state === "SUBMITTED")) > 0) return false;
+  return ts.every((t) => v.stages.some((s) => stageAnswer(w, v, s, t).decision === "APPROVED"));
+}
+
+/** One status per board, from the shop review and the marks on this board. Boards are approved one by one; the shop is approved with the last one. */
 function statusOf(w: Workspace, v: WsVersion, u: Unit, anyFlagged: boolean): UnitStatus {
   if (w.status === "APPROVED") return "APPROVED";
   if (w.status === "REJECTED") return "REJECTED";
   const flagged = flaggedIn(w, v, u.board, u.photos.filter((p) => p.state === "SUBMITTED")) > 0;
-  if (w.status === "REWORK_REQUIRED") return flagged || !anyFlagged ? "REWORK" : "APPROVED";
   if (flagged) return "REWORK";
+  if (boardApproved(w, v, u)) return "APPROVED";
+  if (w.status === "REWORK_REQUIRED") return anyFlagged ? "UNDER_REVIEW" : "REWORK";
   if (w.status === "UNDER_REVIEW") return "UNDER_REVIEW";
   if (w.status === "SUBMITTED") return "SUBMITTED";
   return "DRAFT";
@@ -65,8 +79,14 @@ function saidOf(w: Workspace, v: WsVersion, u: Unit): Said[] {
   const out: Said[] = [];
   for (const r of v.reviews) {
     const bad = w.marks.filter((m) => m.versionNo === v.version && m.stage === r.stage && m.decision !== "APPROVED" && onUnit(m, u, ids));
-    if (bad.length) out.push({ stage: r.stage, decision: bad.some((m) => m.decision === "REJECTED") ? "REJECTED" : "REWORK", who: bad[0]!.reviewer, at: bad[0]!.at });
-    else if (r.decision === "APPROVED" || r.decision === "REJECTED") out.push({ stage: r.stage, decision: r.decision, who: r.reviewer, at: r.decidedAt });
+    if (bad.length) { out.push({ stage: r.stage, decision: bad.some((m) => m.decision === "REJECTED") ? "REJECTED" : "REWORK", who: bad[0]!.reviewer, at: bad[0]!.at }); continue; }
+    // This stage approved the board itself (an Approved mark on every photo and detail).
+    const ts = targetsOfUnit(u);
+    const ok = w.marks.filter((m) => m.versionNo === v.version && m.stage === r.stage && m.decision === "APPROVED" && onUnit(m, u, ids));
+    if (r.decision !== "APPROVED" && ts.length > 0 && ts.every((t) => stageAnswer(w, v, r.stage, t).decision === "APPROVED") && ok.length) {
+      const lastOk = [...ok].sort((a, b) => new Date(b.at ?? 0).getTime() - new Date(a.at ?? 0).getTime())[0]!;
+      out.push({ stage: r.stage, decision: "APPROVED", who: lastOk.reviewer, at: lastOk.at });
+    } else if (r.decision === "APPROVED" || r.decision === "REJECTED") out.push({ stage: r.stage, decision: r.decision, who: r.reviewer, at: r.decidedAt });
   }
   return out;
 }
@@ -133,7 +153,7 @@ export function BoardUnits({ w, version, onZoom }: { w: Workspace; version: WsVe
             })}
           </ul>
         </div>
-        <UnitDetail key={current.key} w={w} version={version} unit={current} status={statusOf(w, version, current, anyFlagged)} onZoom={onZoom} />
+        <UnitDetail key={current.key} w={w} version={version} unit={current} units={units} status={statusOf(w, version, current, anyFlagged)} onZoom={onZoom} />
       </div>
     </div>
   );
@@ -141,7 +161,7 @@ export function BoardUnits({ w, version, onZoom }: { w: Workspace; version: WsVe
 
 type Tab = "photos" | "measure" | "versions";
 
-function UnitDetail({ w, version, unit, status, onZoom }: { w: Workspace; version: WsVersion; unit: Unit; status: UnitStatus; onZoom: (p: WsPhoto) => void }) {
+function UnitDetail({ w, version, unit, units, status, onZoom }: { w: Workspace; version: WsVersion; unit: Unit; units: Unit[]; status: UnitStatus; onZoom: (p: WsPhoto) => void }) {
   const [tab, setTab] = useState<Tab>("photos");
   const said = saidOf(w, version, unit);
   const versions = w.versions.filter((v) => (v.mediaItems ?? []).some((b) => b.key === unit.key) || v.photoIds.some((id) => w.photos.find((p) => p.id === id)?.mediaKey === unit.key) || (unit.key === LOOSE && v.version === version.version));
@@ -169,7 +189,7 @@ function UnitDetail({ w, version, unit, status, onZoom }: { w: Workspace; versio
             </p>
           ))}
         </div>
-        <ShopActions w={w} unit={unit} title={title} />
+        <ShopActions w={w} version={version} unit={unit} units={units} title={title} />
       </div>
 
       <div role="tablist" className="mt-4 flex gap-2 overflow-x-auto border-b border-[#EEF0F3]">
@@ -362,8 +382,12 @@ function Versions({ w, unit, versions, onZoom }: { w: Workspace; unit: Unit; ver
   );
 }
 
-/** The shop decision of my stage (Recce Review), in the older unit modals: Rework (this board's photos / measurement, sent back for correction) and Approve (checklist; one stage is enough). */
-function ShopActions({ w, unit, title }: { w: Workspace; unit: Unit; title: string }) {
+/**
+ * My stage's actions on one board, in the older unit modals. Rework: this board's photos / measurement go back for correction.
+ * Approve: this board only (Approved marks on its photos and details); approving the LAST board that is not approved yet also approves
+ * the shop (checklist, one stage is enough).
+ */
+function ShopActions({ w, version, unit, units, title }: { w: Workspace; version: WsVersion; unit: Unit; units: Unit[]; title: string }) {
   const sendBack = useSendBack(w.id);
   const toast = useToast();
   const [open, setOpen] = useState<null | "approve" | "reject">(null);
@@ -373,6 +397,8 @@ function ShopActions({ w, unit, title }: { w: Workspace; unit: Unit; title: stri
   if (!stage || (!can && !canChange)) return null;
   // Marks saved earlier (for example on the Recce Review screen) and not sent yet: send them, or the shop cannot be approved.
   const problems = myProblems(w, w.currentVersion);
+  const approved = boardApproved(w, version, unit);
+  const remaining = units.filter((x) => x.key !== unit.key && !boardApproved(w, version, x)).map((x) => x.label);
   const back = () => {
     const comment = problems.map((m) => `${markName(w, m)}${m.reason ? `: ${m.reason}` : ""}`).join("; ").slice(0, 2000);
     sendBack.mutate({ marks: null, decision: { stage, decision: "REWORK", versionNo: w.currentVersion, comment, checklist: [], items: [] }, change: canChange }, { onSuccess: () => toast("Sent back to the recce person"), onError: (e) => toast(errorMessage(e), "error") });
@@ -384,12 +410,12 @@ function ShopActions({ w, unit, title }: { w: Workspace; unit: Unit; title: stri
         <Button size="sm" variant="outline" className="border-[#FDE68A] text-[#B45309] hover:bg-[#FFFBEB]" loading={sendBack.isPending} onClick={back} title="Items already marked and not sent yet"><Send className="size-3.5" aria-hidden /> Send back ({problems.length})</Button>
       )}
       <Button size="sm" variant="outline" className="border-[#FDE68A] text-[#B45309] hover:bg-[#FFFBEB]" onClick={() => setOpen("reject")}><RotateCcw className="size-3.5" aria-hidden /> Rework</Button>
-      {can && (
-        <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" disabled={problems.length > 0} onClick={() => setOpen("approve")} title={problems.length ? "Send back the marked items first" : "One approval (CS or OPS) completes the shop"}>
+      {can && !approved && (
+        <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" disabled={problems.length > 0} onClick={() => setOpen("approve")} title={problems.length ? "Send back the marked items first" : remaining.length ? "Approve this board" : "Last board: approves the shop"}>
           <CircleCheck className="size-3.5" aria-hidden /> Approve
         </Button>
       )}
-      {open === "approve" && <ShopApproveModal w={w} title={w.shop.name ?? "this shop"} onClose={() => setOpen(null)} />}
+      {open === "approve" && <ShopApproveModal w={w} title={title} targets={targetsOfUnit(unit)} remaining={remaining} onClose={() => setOpen(null)} />}
       {open === "reject" && <ShopRejectModal w={w} board={unit.board} title={title} photos={unit.photos} change={canChange} onClose={() => setOpen(null)} />}
     </div>
   );
