@@ -559,9 +559,12 @@ function CodesStep({ r, locked, onSaved }: { r: RecceState; locked: boolean; onS
   // New client: the Client ID the list was searched with (Find in Zoho).
   const [lookupId, setLookupId] = useState(!fromZoho && clientIdOk ? clientId.trim() : "");
   // Saved codes without a stored Zoho snapshot (saved before it was kept): the estimate is read once to show its details.
-  const estimates = useRecceZohoEstimates(r.orderId, fromZoho ? undefined : lookupId || undefined, (locked && r.codes ? !r.codes.estimate : true) && (fromZoho || !!lookupId));
+  // Zoho switched off (ZOHO_API_ENABLED not true): the codes are typed by hand and Zoho is not asked.
+  const manual = r.zohoLive === false;
+  const estimates = useRecceZohoEstimates(r.orderId, fromZoho ? undefined : lookupId || undefined, !manual && (locked && r.codes ? !r.codes.estimate : true) && (fromZoho || !!lookupId));
   const [project, setProject] = useStepDraft(`${key}:project`, r.codes?.projectCode ?? "");
   const [estimateId, setEstimateId] = useStepDraft(`${key}:estimate`, "");
+  const [manualEst, setManualEst] = useStepDraft(`${key}:est-code`, r.codes?.estimationCode ?? "");
   const [query, setQuery] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Get Reply: the reply is matched with the Zoho estimates once they load (never over a choice already made, never
@@ -669,6 +672,10 @@ function CodesStep({ r, locked, onSaved }: { r: RecceState; locked: boolean; onS
     null;
 
   const pickProject = (o: SearchOption) => {
+    if (manual) {
+      setProject(o.value);
+      return;
+    }
     const rows = byCode.get(o.value) ?? [];
     if (!rows.some(usable)) {
       toast(`${o.value}: ${codeNote(rows)}`, "error");
@@ -700,7 +707,28 @@ function CodesStep({ r, locked, onSaved }: { r: RecceState; locked: boolean; onS
     detectedCode: r.codeReply.detectedCode ?? past.find((h) => h.detectedCode)?.detectedCode,
     estimates: r.codeReply.estimates?.length ? r.codeReply.estimates : past.find((h) => h.estimates?.length)?.estimates,
   };
+  const manualCode = project.trim();
+  const manualEstCode = manualEst.trim().toUpperCase();
+  const submitManual = async () => {
+    const e: Record<string, string> = {};
+    if (!fromZoho && !clientIdOk) e.clientId = "Enter the Client ID created in Zoho (2-20 letters, digits or -)";
+    if (!/^\d{8}$/.test(manualCode)) e.projectCode = "Project code must be exactly 8 digits";
+    if (!/^EST-\d{6}$/.test(manualEstCode)) e.estimationCode = "Estimation code must be EST- and 6 digits, e.g. EST-323343";
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    try {
+      await save.mutateAsync({ projectCode: manualCode, estimationCode: manualEstCode, clientId: fromZoho ? undefined : clientId.trim() });
+      toast("Project and estimation codes saved");
+      clearStepDraft(key);
+      onSaved();
+    } catch (err) {
+      const fe = fieldErrorsOf(err);
+      if (Object.keys(fe).length) setErrors(fe);
+      toast(errorMessage(err), "error");
+    }
+  };
   const submit = async () => {
+    if (manual) return submitManual();
     const e: Record<string, string> = {};
     if (!fromZoho && !clientIdOk) e.clientId = "Enter the Client ID created in Zoho (2-20 letters, digits or -)";
     else if (!fromZoho && clientId.trim() !== lookupId) e.clientId = "Click Find in Zoho for this Client ID";
@@ -719,8 +747,9 @@ function CodesStep({ r, locked, onSaved }: { r: RecceState; locked: boolean; onS
       toast(errorMessage(err), "error");
     }
   };
-  const changed =
-    !!estimate &&
+  const changed = manual
+    ? !!manualCode && !!manualEstCode && (manualCode !== (r.codes?.projectCode ?? "") || manualEstCode !== (r.codes?.estimationCode ?? "") || (!fromZoho && clientId.trim() !== (r.codes?.clientId ?? "")))
+    : !!estimate &&
     (estimate.projectCode !== (r.codes?.projectCode ?? "") || estimate.estimationCode !== (r.codes?.estimationCode ?? "") || (!fromZoho && clientId.trim() !== (r.codes?.clientId ?? "")));
   const searching = fromZoho || !!lookupId;
   const emptyText = estimates.data && !estimates.data.items.length ? `No estimates in Zoho for Client ID ${estimates.data.clientId ?? "-"}` : "No matching project code";
@@ -778,12 +807,48 @@ function CodesStep({ r, locked, onSaved }: { r: RecceState; locked: boolean; onS
                   }
                 }}
               />
-              <Button variant="outline" onClick={find} loading={estimates.isFetching && !!lookupId} className="shrink-0">
-                <Search className="size-4" aria-hidden /> Find in Zoho
-              </Button>
+              {!manual && (
+                <Button variant="outline" onClick={find} loading={estimates.isFetching && !!lookupId} className="shrink-0">
+                  <Search className="size-4" aria-hidden /> Find in Zoho
+                </Button>
+              )}
             </div>
           </Field>
         )}
+        {manual && (
+          <>
+            <Field label="Project Code" htmlFor="recce-project-code" required error={errors.projectCode} hint="8 digits, from the project code reply">
+              <Input
+                id="recce-project-code"
+                className="font-mono tracking-wider"
+                inputMode="numeric"
+                maxLength={8}
+                placeholder="e.g. 20261205"
+                value={project}
+                aria-invalid={!!errors.projectCode}
+                onChange={(e) => {
+                  setProject(e.target.value.replace(/\D/g, ""));
+                  setErrors((x) => ({ ...x, projectCode: "" }));
+                }}
+              />
+            </Field>
+            <Field label="Estimation Code" htmlFor="recce-est-code" required error={errors.estimationCode} hint="EST- and 6 digits">
+              <Input
+                id="recce-est-code"
+                className="font-mono tracking-wider"
+                maxLength={10}
+                placeholder="e.g. EST-323343"
+                value={manualEst}
+                aria-invalid={!!errors.estimationCode}
+                onChange={(e) => {
+                  setManualEst(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""));
+                  setErrors((x) => ({ ...x, estimationCode: "" }));
+                }}
+              />
+            </Field>
+          </>
+        )}
+        {!manual && (<>
         <Field label="Project Code" htmlFor="recce-project-code" required error={errors.projectCode} hint="From Zoho estimates (reference number)">
           <SearchSelect
             id="recce-project-code"
@@ -828,7 +893,13 @@ function CodesStep({ r, locked, onSaved }: { r: RecceState; locked: boolean; onS
             ))}
           </Select>
         </Field>
+        </>)}
       </div>
+      {manual && (
+        <p role="status" className="flex items-center gap-1.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+          <CircleAlert className="size-4 shrink-0" aria-hidden /> Zoho is switched off, so enter the project code and estimation code by hand.
+        </p>
+      )}
       {estimates.isError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2 text-sm text-danger">
           <span className="flex items-center gap-1.5">
@@ -914,8 +985,9 @@ export function CodesView({ r, estimate, loading }: { r: RecceState; estimate?: 
     <section className="overflow-hidden rounded-xl border bg-surface shadow-sm" style={{ borderColor: `${TEAL}40` }} aria-label="Project and estimation codes">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:px-5" style={{ borderColor: `${TEAL}30`, background: ASSIGN_META.RECCE.soft }}>
         <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <BadgeCheck className="size-4" style={{ color: TEAL }} aria-hidden /> Codes from Zoho estimate
+          <BadgeCheck className="size-4" style={{ color: TEAL }} aria-hidden /> {est || loading ? "Codes from Zoho estimate" : "Project & estimation codes"}
         </span>
+        {!est && !loading && <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">Entered manually</span>}
         {est?.status && <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize", statusTone(est.status))}>{est.status}</span>}
       </header>
       <dl className="grid sm:grid-cols-3">

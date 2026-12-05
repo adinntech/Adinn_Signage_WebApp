@@ -63,6 +63,8 @@ export interface RecceState {
   clientType?: "NEW" | "EXISTING";
   /** Client ID in Zoho: Existing clients have it from Zoho (read-only); New clients type it at Project Code. */
   zohoClientId?: { value: string | null; fromZoho: boolean };
+  /** Zoho switched on: codes are chosen from Zoho estimates. false: Zoho is off, the codes are typed by hand. */
+  zohoLive?: boolean;
   /** Sent automatically with every request email (besides the client details and contacts in the message). */
   /** documents: chat files and (SO) Additional Documents (`so`), one copy of each. */
   /** rateCard: the PDF of the Rate Card version included in this flow (none when skipped). */
@@ -172,7 +174,7 @@ export function useRecceZohoEstimates(id: string, clientId: string | undefined, 
 }
 
 export const useSaveRecceCodes = (id: string) =>
-  useRecceMutation(id, (body: { projectCode: string; estimationCode: string; zohoEstimateId: string; clientId?: string }) => api<RecceState>(`/sales/orders/${id}/recce/codes`, { method: "PUT", body: JSON.stringify(body) }));
+  useRecceMutation(id, (body: { projectCode: string; estimationCode: string; zohoEstimateId?: string; clientId?: string }) => api<RecceState>(`/sales/orders/${id}/recce/codes`, { method: "PUT", body: JSON.stringify(body) }));
 
 /** Creates the operations project, assigns it and completes the lead. */
 export const useAssignRecce = (id: string) =>
