@@ -157,7 +157,7 @@ The workspace API sends: `boards` (each board with its `photos`, `drawing2d`, `v
 | Export | Which shops | Content | Backend |
 |---|---|---|---|
 | PDF | **All** shops | Cover with counts, one section per shop, each **board** with its front photo (`SHOP_FRONT` of that board), size, quantity, installation, version, the shop's last decision, site answers | `exportPdf` |
-| Excel | **Approved** shops (shop status `APPROVED`) | One row per board | `exportExcel` |
+| Excel | **Approved** shops (shop status `APPROVED`) | One row per board, with Sq.ft, Rate / Sq.ft, Amount and a TOTAL row | `exportExcel` |
 | PPT – Adinn | Approved shops | District slides + one slide per board (front photo, "media – W” × H”") | `exportPpt(…, 'adinn')` |
 | PPT – Lisha | Approved shops | Slide per shop and per board with the front photo | `exportPpt(…, 'lisha')` |
 
@@ -165,6 +165,17 @@ The workspace API sends: `boards` (each board with its `photos`, `drawing2d`, `v
 - Board state in the PDF: Approved (shop approved), Rework (the board's photos / fields were sent back), Yet to Review, Rejected.
 - Sizes in PPT are inches (FT × 12). Templates: backend `refer_template/`.
 - All rows come from `export.collect`.
+- File names use the project name, e.g. `AGNI STEELS PRIVATE LIMITED - 20261117ORD#3.xlsx`.
+
+### Excel amount (media rates)
+
+- Rates come from **/rate-cards** (collection `rateitems`). "Sync from Media Catalog" adds one row per active media type and side: `SELECTABLE` gives a Single side row and a Double side row, `SINGLE` / `DOUBLE` give one row. New rows have no rate ("Not set") until someone types it.
+- A media rate row stores `mediaCode` and `side`. Its name and unit come from the catalog. Only the rate and specifications can be edited.
+- Each board is matched by its `mediaCode` + `sided` (no side = single). Older boards without a media code are matched by the media short name.
+- Sq.ft = width × height (converted to feet) × quantity. Amount = Sq.ft × rate. Single and double side each have their own rate, so the Sq.ft is not doubled.
+- A board without a rate shows "Not set" and no amount. The TOTAL row counts those boards.
+- Quotations use the same rows. "Not set" rows are hidden from the quotation pickers.
+- The PDF and PPT show no amounts.
 
 ---
 

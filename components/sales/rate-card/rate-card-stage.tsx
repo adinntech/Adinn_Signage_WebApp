@@ -234,14 +234,14 @@ function Editor({ data, orderId, withEmail, step }: { data: QuotationState; orde
   // Rate Card step, new rate card: every master rate (Rate Card Management) is loaded once as the starting lines, as
   // the form's defaults. A saved rate card keeps its own lines and rates (never reloaded from the master).
   // Seeded from a fresh read (not an older cached list), so the latest master prices are used.
-  const master = useRateItems({ limit: 500 }, !!step && !data.latest);
+  const master = useRateItems({ limit: 500, priced: true }, !!step && !data.latest);
   const seeded = useRef(false);
   useEffect(() => {
     if (!step || data.latest || seeded.current || !master.data || !master.isFetchedAfterMount || form.getValues("items").length) return;
     seeded.current = true;
     reset({
       ...form.getValues(),
-      items: master.data.data.map((r) => ({ masterItemId: r._id, particulars: r.particulars, specifications: r.specifications ?? "", unit: r.unit, masterRate: r.rate, quotedRate: r.rate, overrideReason: "" })),
+      items: master.data.data.map((r) => ({ masterItemId: r._id, particulars: r.particulars, specifications: r.specifications ?? "", unit: r.unit, masterRate: r.rate ?? 0, quotedRate: r.rate ?? 0, overrideReason: "" })),
     });
   }, [step, data.latest, master.data, master.isFetchedAfterMount, form, reset]);
 
@@ -282,7 +282,7 @@ function Editor({ data, orderId, withEmail, step }: { data: QuotationState; orde
   );
 
   const addFromMaster = (items: RateItem[]) => {
-    for (const r of items) append({ masterItemId: r._id, particulars: r.particulars, specifications: r.specifications ?? "", unit: r.unit, masterRate: r.rate, quotedRate: r.rate, overrideReason: "" });
+    for (const r of items) append({ masterItemId: r._id, particulars: r.particulars, specifications: r.specifications ?? "", unit: r.unit, masterRate: r.rate ?? 0, quotedRate: r.rate ?? 0, overrideReason: "" });
     toast(`${items.length} item${items.length === 1 ? "" : "s"} copied from the master rate card`);
   };
 

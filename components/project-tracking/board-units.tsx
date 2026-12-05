@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, Camera, CircleCheck, Expand, Hash, History, Image as ImageIcon, MapPin, Mic, RotateCcw, Ruler, Send } from "lucide-react";
+import { CalendarDays, Camera, ChevronDown, CircleCheck, Expand, Hash, History, Image as ImageIcon, MapPin, Mic, RotateCcw, Ruler, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
@@ -324,6 +324,10 @@ function Measure({ w, version, board, onZoom }: { w: Workspace; version: WsVersi
 
 /** Board-wise history: every version of this board with its details, its photos, what each stage marked on it and each stage's decision. */
 function Versions({ w, unit, versions, onZoom }: { w: Workspace; unit: Unit; versions: WsVersion[]; onZoom: (p: WsPhoto) => void }) {
+  // Accordion: the latest version starts open, older ones closed; each header opens / closes its version.
+  const latest = versions.at(-1)?.version;
+  const [open, setOpen] = useState<Set<number>>(() => new Set(latest != null ? [latest] : []));
+  const toggle = (n: number) => setOpen((s) => { const x = new Set(s); if (x.has(n)) x.delete(n); else x.add(n); return x; });
   if (!versions.length) return <EmptyState icon={History} title="No versions yet" />;
   return (
     <ol className="space-y-3">
@@ -334,13 +338,18 @@ function Versions({ w, unit, versions, onZoom }: { w: Workspace; unit: Unit; ver
         const vu: Unit = { ...unit, board: b ?? unit.board, photos };
         const marks = w.marks.filter((m) => m.versionNo === v.version && onUnit(m, vu, ids));
         const flagged = new Set(marks.filter((m) => m.decision !== "APPROVED" && m.photo).map((m) => m.photo as string));
+        const isOpen = open.has(v.version);
         return (
-          <li key={v.version} className="rounded-xl border border-[#EEF0F3] p-3">
-            <div className="flex flex-wrap items-center gap-2">
+          <li key={v.version} className="rounded-xl border border-[#EEF0F3]">
+            <button type="button" onClick={() => toggle(v.version)} aria-expanded={isOpen} aria-controls={`ver-${unit.key}-${v.version}`} className="flex w-full flex-wrap items-center gap-2 rounded-xl p-3 text-left hover:bg-[#F9FAFB] focus-visible:outline-2 focus-visible:outline-ring">
               <span className="rounded-md bg-[#111827] px-2 py-0.5 text-xs font-bold text-white">V{v.version}</span>
               <span className="text-sm text-[#4B5563]">Submitted {fmtAt(v.submittedAt)}{v.submittedBy ? ` by ${personName(v.submittedBy)}` : ""}</span>
               {v.version === w.currentVersion && <span className="rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[11px] font-bold text-[#1D4ED8]">Current</span>}
-            </div>
+              {!isOpen && photos.length > 0 && <span className="text-xs text-[#9CA3AF]">{photos.length} photo{photos.length === 1 ? "" : "s"}</span>}
+              <ChevronDown className={cn("ml-auto size-4 text-[#6B7280] transition-transform", isOpen && "rotate-180")} aria-hidden />
+            </button>
+            {isOpen && (
+            <div id={`ver-${unit.key}-${v.version}`} className="px-3 pb-3">
             {b && <p className="mt-2 text-sm text-[#374151]"><span className="font-semibold">{b.name}</span> · Qty {b.quantity ?? 1} · {sizeText(b)}</p>}
             <ul className="mt-2 flex flex-wrap gap-2 text-xs">
               {v.reviews.map((r) => (
@@ -375,6 +384,8 @@ function Versions({ w, unit, versions, onZoom }: { w: Workspace; unit: Unit; ver
                 ))}
               </div>
             ) : <p className="mt-2 text-xs text-[#9CA3AF]">No photos of this board in V{v.version}.</p>}
+            </div>
+            )}
           </li>
         );
       })}

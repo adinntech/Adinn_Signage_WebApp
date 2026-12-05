@@ -12,7 +12,11 @@ export interface RateItem {
   particulars: string;
   specifications?: string;
   unit: RateUnit;
-  rate: number;
+  /** null = a media rate row whose rate is not set yet. */
+  rate: number | null;
+  /** Media rate row (made by Sync from Media Catalog): the catalog media code and the board side it prices. */
+  mediaCode?: string | null;
+  side?: "SINGLE" | "DOUBLE" | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -28,6 +32,10 @@ export interface RateItemParams {
   q?: string;
   sort?: string;
   unit?: string;
+  /** media = media rate rows, notset = media rows without a rate. */
+  kind?: "" | "media" | "notset";
+  /** Quotation pickers: only items that have a rate. */
+  priced?: boolean;
 }
 
 export function useRateItems(params: RateItemParams, enabled = true) {
@@ -46,6 +54,15 @@ export function useSaveRateItem() {
       id
         ? api<RateItem>(`/rate-items/${id}`, { method: "PATCH", body: JSON.stringify(body) })
         : api<RateItem>("/rate-items", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["rate-items"] }),
+  });
+}
+
+/** Sync from Media Catalog: adds the missing media type + side rows (rate not set) and renames rows of renamed media. */
+export function useSyncMediaRates() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<{ created: number; renamed: number }>("/rate-items/sync-media", { method: "POST" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["rate-items"] }),
   });
 }

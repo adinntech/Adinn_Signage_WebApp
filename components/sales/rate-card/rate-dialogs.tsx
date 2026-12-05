@@ -17,7 +17,7 @@ export function CopyFromMasterDialog({ open, onOpenChange, existingIds, onAdd }:
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Record<string, RateItem>>({});
   const dq = useDebounced(q);
-  const list = useRateItems({ q: dq, limit: 100, sort: "particulars" }, open);
+  const list = useRateItems({ q: dq, limit: 100, sort: "particulars", priced: true }, open);
   const rows = list.data?.data ?? [];
   const count = Object.keys(picked).length;
   const toggle = (r: RateItem) => setPicked((p) => (p[r._id] ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== r._id)) : { ...p, [r._id]: r }));
@@ -81,7 +81,7 @@ export function CopyFromMasterDialog({ open, onOpenChange, existingIds, onAdd }:
                     <span className="block truncate text-xs text-muted-foreground">{r.specifications || "-"}</span>
                   </span>
                   <span className="text-xs text-muted-foreground">{RATE_UNITS[r.unit]}</span>
-                  <span className="w-24 text-right font-semibold">{formatCurrency(r.rate)}</span>
+                  <span className="w-24 text-right font-semibold">{formatCurrency(r.rate ?? 0)}</span>
                   {already && <Badge>Added</Badge>}
                 </button>
               </li>
@@ -131,7 +131,7 @@ export function CompareRatesDialog({ open, onOpenChange, items }: { open: boolea
                     </td>
                     <td className="px-3 py-2.5 text-right">{base != null ? formatCurrency(base) : "-"}</td>
                     <td className="px-3 py-2.5 text-right">
-                      {now ? formatCurrency(now.rate) : it.masterItemId ? <span className="text-xs text-muted-foreground">Archived</span> : "-"}
+                      {now ? formatCurrency(now.rate ?? 0) : it.masterItemId ? <span className="text-xs text-muted-foreground">Archived</span> : "-"}
                       {now && base != null && now.rate !== base && <span className="block text-xs text-warning">Master changed</span>}
                     </td>
                     <td className="px-3 py-2.5 text-right font-semibold">{formatCurrency(Number(it.quotedRate) || 0)}</td>
