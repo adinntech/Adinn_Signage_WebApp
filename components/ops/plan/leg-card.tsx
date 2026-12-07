@@ -9,7 +9,7 @@ import type { Channel, CostRates, LegInput, LegLinks, PlanLeg, RouteInfo } from 
 import type { Vendor } from "@/lib/api/vendors";
 import { cn } from "@/lib/utils";
 
-export const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+export const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const hm = (m: number | null) => (m == null ? "" : m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`);
 
 function Row({ label, value, strong, hint }: { label: string; value: string; strong?: boolean; hint?: string }) {

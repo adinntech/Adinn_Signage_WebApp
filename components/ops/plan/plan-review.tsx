@@ -49,7 +49,7 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
   const { plan, totals } = view;
   const legs = plan.legs;
   const open = legs.filter((l) => !l.channel);
-  const canPlan = can("sites:write") && !closed && plan.clientDecision !== "ACCEPTED";
+  const canPlan = can("sites:write") && !closed;
   // Assigning stays open after the client accepts the cost: acceptance only locks editing of the plan.
   const canAssign = can("sites:write") && !closed;
   const canDecide = can("finance:manage") && plan.status === "APPROVAL_PENDING";

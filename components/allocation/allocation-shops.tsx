@@ -14,7 +14,7 @@ import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { useDebounced } from "@/hooks/use-debounced";
 import { errorMessage, fieldErrorsOf } from "@/lib/api";
-import { useAllocationShops, useAssign, useGeocodeSite, useSetCoords, type AllocShop, type AllocationOverview } from "@/lib/api/allocation";
+import { useAllocationShops, useAssign, useGeocodeSite, useInhouseLogins, useSetCoords, type AllocShop, type AllocationOverview } from "@/lib/api/allocation";
 import { useActiveVendors } from "@/lib/api/vendors";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +32,8 @@ export function AllocationShops({ projectId, overview, canEdit }: { projectId: s
   const vendors = useActiveVendors(canEdit);
   // Only vendors whose cost (rate per shop) is entered can be given shops; an active vendor without a cost is not offered.
   const costedVendors = (vendors.data ?? []).filter((v) => !!v.ratePerShop);
+  // In-house recce logins, so some of the selected shops can be given to one named person (or moved from one to another).
+  const inHouseLogins = useInhouseLogins(projectId, canEdit).data ?? [];
   const assign = useAssign(projectId);
   const setCoords = useSetCoords(projectId);
   const geocodeSite = useGeocodeSite(projectId);
@@ -44,12 +46,13 @@ export function AllocationShops({ projectId, overview, canEdit }: { projectId: s
   const allOnPage = rows.length > 0 && rows.every((r) => picked.has(r._id));
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  const run = (channel: "VENDOR" | "IN_HOUSE" | "NONE", vendorId?: string) =>
-    assign.mutate({ siteIds: [...picked], channel, ...(vendorId ? { vendorId } : {}) }, {
-      onSuccess: (r) => { toast(`${(r as { affected: number }).affected} shop(s) updated`); setPicked(new Set()); },
+  const run = (channel: "VENDOR" | "IN_HOUSE" | "NONE", vendorId?: string, assigneeId?: string) =>
+    assign.mutate({ siteIds: [...picked], channel, ...(vendorId ? { vendorId } : {}), ...(assigneeId ? { assigneeId } : {}) }, {
+      onSuccess: (r) => { toast(`${(r as { affected: number }).affected} shop(s) updated`); setPicked(new Set()); setTarget(""); },
       onError: (e) => toast(errorMessage(e), "error"),
     });
-  const doAssign = () => (target === "IN_HOUSE" ? run("IN_HOUSE") : target ? run("VENDOR", target) : undefined);
+  // "IN_HOUSE" = the team in general; "login:<id>" = one named in-house recce login; anything else is a vendor id.
+  const doAssign = () => (target === "IN_HOUSE" ? run("IN_HOUSE") : target.startsWith("login:") ? run("IN_HOUSE", undefined, target.slice(6)) : target ? run("VENDOR", target) : undefined);
 
   function savePos() {
     const lat = Number(pos.lat), lng = Number(pos.lng);
@@ -81,7 +84,7 @@ export function AllocationShops({ projectId, overview, canEdit }: { projectId: s
       {canEdit && picked.size > 0 && (
         <div role="region" aria-label="Allocate selected shops" className="flex flex-wrap items-center gap-2 rounded-xl border border-royal/30 bg-[#e8f0ff] p-3">
           <span className="text-sm font-semibold text-navy">{picked.size} selected</span>
-          <div className="w-60"><Select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Allocate to"><option value="">Allocate to…</option><option value="IN_HOUSE">In-house team</option>{costedVendors.map((v) => <option key={v._id} value={v._id}>{v.name} ({v.code})</option>)}</Select></div>
+          <div className="w-60"><Select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Allocate to"><option value="">Allocate to…</option><option value="IN_HOUSE">In-house team</option>{inHouseLogins.length > 0 && <optgroup label="In-house recce logins">{inHouseLogins.map((u) => <option key={u.id} value={`login:${u.id}`}>In-house · {u.name}</option>)}</optgroup>}<optgroup label="Vendors">{costedVendors.map((v) => <option key={v._id} value={v._id}>{v.name} ({v.code})</option>)}</optgroup></Select></div>
           <Button className="bg-royal hover:bg-royal/90" disabled={!target} loading={assign.isPending} onClick={doAssign}><Users className="size-4" aria-hidden /> Allocate</Button>
           <Button variant="outline" onClick={() => run("NONE")}><UserMinus className="size-4" aria-hidden /> Remove allocation</Button>
           <Button variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>
@@ -115,7 +118,7 @@ export function AllocationShops({ projectId, overview, canEdit }: { projectId: s
                       {s.lat != null ? <span className="text-xs text-finance">Placed</span> : <span className="text-xs text-approval">No position</span>}
                       {canEdit && <Button size="icon" variant="ghost" className="ml-1 size-7" aria-label={`Set map position for ${nameOf(s)}`} onClick={() => { setPos({ lat: s.lat != null ? String(s.lat) : "", lng: s.lng != null ? String(s.lng) : "" }); setPosErr({}); setLocate(s); }}><MapPin className="size-4" aria-hidden /></Button>}
                     </td>
-                    <td className="px-3 py-2">{s.channel === "VENDOR" ? <Badge tone="info">{s.vendorName ?? "Vendor"}</Badge> : s.channel === "IN_HOUSE" ? <Badge tone="success">In-house</Badge> : <span className="text-xs text-muted-foreground">Not allocated</span>}</td>
+                    <td className="px-3 py-2">{s.channel === "VENDOR" ? <Badge tone="info">{s.vendorName ?? "Vendor"}</Badge> : s.channel === "IN_HOUSE" ? <Badge tone="success">{s.assigneeName ? `In-house · ${s.assigneeName}` : "In-house"}</Badge> : <span className="text-xs text-muted-foreground">Not allocated</span>}</td>
                   </tr>
                 ))}
               </tbody>
