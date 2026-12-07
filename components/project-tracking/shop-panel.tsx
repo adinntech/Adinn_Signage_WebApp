@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import { Modal } from "@/components/ui/modal";
 import { markName } from "@/components/recce-review/board-review";
 import { BoardUnits, RenderTile } from "./board-units";
-import { catLabel, fmtIst, personName } from "@/components/unit-review/unit-shared";
+import { allUnits, catLabel, fmtIst, personName } from "@/components/unit-review/unit-shared";
 import { useApprovalWorkspace } from "@/lib/api/projectApproval";
 import type { TrackShop } from "@/lib/api/projectTracking";
 import { boardLabel, useStartReview, useTimeline, type TimelineEvent, type Workspace, type WsBoard, type WsPhoto, type WsRework } from "@/lib/api/recceReview";
@@ -123,7 +123,7 @@ function Loaded({ w, shop }: { w: Workspace; shop: TrackShop }) {
   const boards = w.boards ?? [];
   const tabs: { key: Tab; label: string; icon: typeof Info }[] = [
     { key: "info", label: "Shop Information", icon: Info },
-    { key: "units", label: `Units & Photos (${version?.mediaItems.length ?? boards.length})`, icon: Layers },
+    { key: "units", label: `Units & Photos (${allUnits(w).length || (version?.mediaItems.length ?? boards.length)})`, icon: Layers },
     { key: "activity", label: "Activity", icon: History },
   ];
   return (

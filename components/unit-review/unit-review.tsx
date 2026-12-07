@@ -16,8 +16,9 @@ const RED = "#D92D20";
 /**
  * Unit-wise review: every board unit (quantity) with its own photos, measurement, answers, versions and OPS / CS decisions.
  * `compact` (Recce Review side panel): the unit list with decisions and actions only.
+ * `oneByOne` (Recce Tracking): no "Approve all" bar, every unit is approved on its own. `rejectLabel`: the reject button's word ("Rework").
  */
-export function UnitReview({ w, compact }: { w: UnitWs; compact?: boolean }) {
+export function UnitReview({ w, compact, oneByOne, rejectLabel = "Reject" }: { w: UnitWs; compact?: boolean; oneByOne?: boolean; rejectLabel?: string }) {
   const units = allUnits(w);
   const [sel, setSel] = useState<string | null>(null);
   const [approve, setApprove] = useState<UnitRef[] | null>(null);
@@ -30,7 +31,7 @@ export function UnitReview({ w, compact }: { w: UnitWs; compact?: boolean }) {
   const actions = (x: UnitRef, small?: boolean) =>
     canDecide(w, x.unit) ? (
       <div className="flex gap-1.5">
-        <Button size="sm" variant="outline" className={cn("border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2]", small && "h-7 px-2 text-xs")} onClick={() => setReject({ ref: x })}><XCircle className="size-3.5" aria-hidden /> Reject</Button>
+        <Button size="sm" variant="outline" className={cn("border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2]", small && "h-7 px-2 text-xs")} onClick={() => setReject({ ref: x })}><XCircle className="size-3.5" aria-hidden /> {rejectLabel}</Button>
         <Button size="sm" className={cn("bg-[#16A34A] text-white hover:bg-[#15803D]", small && "h-7 px-2 text-xs")} onClick={() => setApprove([x])}><CheckCircle2 className="size-3.5" aria-hidden /> Approve</Button>
       </div>
     ) : canRevert(w, x.unit) ? (
@@ -76,7 +77,7 @@ export function UnitReview({ w, compact }: { w: UnitWs; compact?: boolean }) {
 
   return (
     <div>
-      {mine.length > 1 && (
+      {!oneByOne && mine.length > 1 && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F0FDF4] px-3 py-2 text-sm">
           <span className="text-[#166534]">{mine.length} units are waiting for your decision.</span>
           <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" onClick={() => setApprove(mine)}><CheckCheck className="size-4" aria-hidden /> Approve all {mine.length}</Button>

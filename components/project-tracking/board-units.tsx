@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { flaggedIn, markName, myProblems, stageAnswer } from "@/components/recce-review/board-review";
-import { catLabel, personName, UnitBadge } from "@/components/unit-review/unit-shared";
+import { UnitReview } from "@/components/unit-review/unit-review";
+import { allUnits, catLabel, personName, UnitBadge } from "@/components/unit-review/unit-shared";
 import { errorMessage } from "@/lib/api";
 import { boardLabel, useSendBack, type BoardField, type BoardItem, type MarkDecision, type MarkTarget, type ReviewStage, type UnitStatus, type Workspace, type WsBoard, type WsMark, type WsPhoto, type WsVersion } from "@/lib/api/recceReview";
 import { cn } from "@/lib/utils";
@@ -107,7 +108,14 @@ export function RenderTile({ label, p, onOpen }: { label: string; p: WsPhoto | n
   );
 }
 
+/** Shops with a unit record (quantity 2 = two units): each unit is its own card with its own photos, measurement, Q&A, versions and Approve / Rework. */
 export function BoardUnits({ w, version, onZoom }: { w: Workspace; version: WsVersion; onZoom: (p: WsPhoto) => void }) {
+  if (allUnits(w).length) return <UnitReview w={w} oneByOne rejectLabel="Rework" />;
+  return <OlderBoardUnits w={w} version={version} onZoom={onZoom} />;
+}
+
+/** Older shops with no unit record: one card per board, decided with the shop-level marks. */
+function OlderBoardUnits({ w, version, onZoom }: { w: Workspace; version: WsVersion; onZoom: (p: WsPhoto) => void }) {
   const units = useMemo(() => unitsOf(w, version), [w, version]);
   const [sel, setSel] = useState<string | null>(null);
   if (!units.length) return <EmptyState icon={ImageIcon} title="No boards or photos in this version" />;

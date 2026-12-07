@@ -142,7 +142,7 @@ Colours: page accent red `#D92D20`, vendor purple `#7C3AED`, in-house blue `#256
 | `marks[]` | One per (version, stage, thing): decision, reason, `sent`, `history` |
 | `reworks[]` | What was sent back: items with `type` (`REPLACE_PHOTO`, `ADDITIONAL_PHOTO`, `FIX_MEASUREMENT`, `FIX_QUANTITY`, `FIX_MEDIA_TYPE`, `OTHER`), `photo`, `rejected`, `section`, `label`, `note`, resolved state |
 | `boardDetails` | Phone-only per-board detail (hidden from normal reads) |
-| `mediaItems[].units[]`, `summary`, `itemReviews` | Older unit-wise record (still filled on submit; not used by this page) |
+| `mediaItems[].units[]`, `summary`, `itemReviews` | Unit-wise record: Units & Photos shows one card per unit from it (`unitBoards` in the workspace) |
 
 Other collections: `sites` (allocation: `channel`, `vendor`, `assignedTo`), `auditlogs` (timeline), `recceconfigs` (stages, checklist, SLA, `maxPhotos` 100).
 
@@ -229,6 +229,7 @@ After changing the approval rule, run `npx tsx scripts/recalc-recce-approvals.ts
 
 ## 9. Open items
 
-- The unit-wise record (`mediaItems[].units`) is still filled on every submit but is not used by Recce Tracking, Recce Review or the exports.
+- Units & Photos (2026-12-07): a shop with a unit record shows one card per unit (GSB quantity 2 = SS-01 and SS-02). Each card has its own Photos, Measurement & Q&A and Versions, and its own Approve / Rework (`POST /recce-review/submissions/:id/units/decision`). Units are approved one by one (no "Approve all"); an approved unit can be reverted with a reason. The shop status rolls up from its units on the server. It reuses `UnitReview` (`components/unit-review`) with `oneByOne` and `rejectLabel="Rework"`. Shops with no unit record keep the older board-wise screen and shop-level buttons.
+- Recce Review and the exports still do not use the unit-wise record.
 - Allocation shown here (Site) can differ from the Operations cost plan after a manual re-allocation.
 - Only the stage that approved can change its decision; the stage that became "Not needed" cannot act on that version.
