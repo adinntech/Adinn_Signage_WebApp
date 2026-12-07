@@ -156,13 +156,30 @@ function Photos({ w, unit, onZoom }: { w: UnitWs; unit: ReviewUnit; onZoom: (p: 
     const rej = photoRejections(unit, p.id);
     const isNew = v?.changed.photos.includes(p.id) && (v?.version ?? 1) > 1;
     return (
-      <figure key={p.id} className="overflow-hidden rounded-xl border border-[#EEF0F3] bg-white p-1.5 shadow-sm">
+      // A marked photo (Original + Drawing) takes two grid cells, so each image is as large as a normal photo tile.
+      <figure key={p.id} className={cn("overflow-hidden rounded-xl border border-[#EEF0F3] bg-white p-1.5 shadow-sm", p.url && p.editedUrl && "col-span-2")}>
+        {p.url && p.editedUrl ? (
+          // A marked photo has two images: the Original Photo (no drawings) and the Drawing Photo (all markings). Both are shown;
+          // each opens the viewer (the Original is opened without its drawing link so the viewer shows the original).
+          <div className="relative grid grid-cols-2 gap-1.5">
+            {([["Original", { ...p, editedUrl: null }], ["Drawing", p]] as const).map(([kind, view]) => (
+              <button key={kind} type="button" onClick={() => onZoom(view)} className="relative block w-full" aria-label={`Open ${label} ${kind} photo`}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
+                <img src={kind === "Original" ? p.url! : p.editedUrl!} alt={`${label} ${kind}`} loading="lazy" className="aspect-[4/3] w-full rounded-lg object-cover" />
+                <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/65 px-2 py-0.5 text-xs font-semibold text-white">{kind === "Original" ? "Original Photo" : "Drawing Photo"}</span>
+                <span className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-md bg-black/45 text-white" aria-hidden><Expand className="size-4" /></span>
+              </button>
+            ))}
+            {isNew && <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-[#16A34A] px-1.5 text-[10px] font-bold text-white">NEW V{v!.version}</span>}
+          </div>
+        ) : (
         <button type="button" onClick={() => onZoom(p)} className="relative block w-full" aria-label={`Open ${label}`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
-          {p.url ? <img src={p.editedUrl ?? p.url} alt={label} loading="lazy" className="aspect-[4/3] w-full rounded-lg object-cover" /> : <span className="grid aspect-[4/3] place-items-center rounded-lg bg-[#F3F4F6] text-xs text-[#9CA3AF]">No preview</span>}
+          {p.url ? <img src={p.url} alt={label} loading="lazy" className="aspect-[4/3] w-full rounded-lg object-cover" /> : <span className="grid aspect-[4/3] place-items-center rounded-lg bg-[#F3F4F6] text-xs text-[#9CA3AF]">No preview</span>}
           <span className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-md bg-black/45 text-white" aria-hidden><Expand className="size-4" /></span>
           {isNew && <span className="absolute left-1.5 top-1.5 rounded bg-[#16A34A] px-1.5 text-[10px] font-bold text-white">NEW V{v!.version}</span>}
         </button>
+        )}
         <figcaption className="space-y-1 px-1 pb-1 pt-2">
           <p className="flex items-center gap-1.5 text-sm font-semibold text-[#111827]"><Camera className="size-4 shrink-0" style={{ color: RED }} aria-hidden /><span className="truncate">{label}</span></p>
           <p className="flex items-center gap-1.5 text-xs text-[#4B5563]"><CalendarDays className="size-3.5 shrink-0" aria-hidden />{fmtAt(p.capturedAt)}{p.version ? ` · V${p.version}` : ""}</p>
