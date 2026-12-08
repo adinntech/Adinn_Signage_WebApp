@@ -1,0 +1,354 @@
+"use client";
+
+import { useState } from "react";
+import { CheckCircle2, ChevronDown, Clock3, FileText, History, ImageIcon, Mic, ReceiptIndianRupee, Wallet, XCircle, type LucideIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DateRangeFilter, EMPTY_RANGE, rangeParams, type DateRange } from "@/components/ui/date-range-filter";
+import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
+import { errorMessage } from "@/lib/api";
+import { useApproveBill, useBillFileUrl, useRecceBills, useRejectBill, type BillFile, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
+import { cn } from "@/lib/utils";
+import { fmtAt } from "./ui";
+
+/** Amounts arrive in rupees from the backend; shown as sent (never recalculated here). */
+export const inr = (n: number | null | undefined) =>
+  n == null || !Number.isFinite(n) ? "-" : `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const STATUS_VIEW: Record<RecceBillStatus, { label: string; color: string; bg: string }> = {
+  PENDING: { label: "Pending Review", color: "#B45309", bg: "#FFFBEB" },
+  SETTLING: { label: "Settling", color: "#1D4ED8", bg: "#EFF6FF" },
+  SETTLED: { label: "Approved · Settled", color: "#047857", bg: "#ECFDF5" },
+  REJECTED: { label: "Rejected", color: "#B42318", bg: "#FEF3F2" },
+};
+const ACTION_LABEL: Record<string, string> = {
+  SUBMITTED: "Submitted",
+  EDITED: "Edited",
+  RESUBMITTED: "Resubmitted",
+  REJECTED: "Rejected",
+  APPROVED: "Approved",
+  SETTLED: "Settled",
+};
+
+function BillStatus({ bill }: { bill: RecceBill }) {
+  const v = STATUS_VIEW[bill.status];
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ color: v.color, background: v.bg }}>
+      <span className="size-1.5 rounded-full bg-current" aria-hidden />
+      {bill.resubmitted ? "Resubmitted" : v.label}
+    </span>
+  );
+}
+
+function Tile({ icon: Icon, color, label, count, amount, highlight }: { icon: LucideIcon; color: string; label: string; count: number; amount: number; highlight?: boolean }) {
+  return (
+    <div className={cn("flex items-center gap-3 rounded-2xl border bg-white p-3.5 shadow-sm", highlight ? "border-[#FCD34D]" : "border-[#EEF0F3]")}>
+      <span className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: `${color}14`, color }}>
+        <Icon className="size-5" aria-hidden />
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-xs font-medium text-[#4B5563]">{label}</p>
+        <p className="text-xl font-bold leading-tight tabular-nums text-[#111827]">{inr(amount)}</p>
+        <p className="truncate text-[11px] text-[#6B7280]">{count} bill{count === 1 ? "" : "s"}</p>
+      </div>
+    </div>
+  );
+}
+
+const kindOf = (f: BillFile): "image" | "pdf" | "audio" | "other" => {
+  const m = f.mimeType ?? "";
+  if (m.startsWith("image/")) return "image";
+  if (m === "application/pdf") return "pdf";
+  if (m.startsWith("audio/") || f.kind === "audio") return "audio";
+  return "other";
+};
+
+/** Opens one bill file through the authorised route; nothing is fetched until the reviewer clicks it. */
+function FileViewer({ billId, file, onClose }: { billId: string; file: BillFile; onClose: () => void }) {
+  const { url, failed, loading } = useBillFileUrl(billId, file.id);
+  const kind = kindOf(file);
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} title={file.name} className="max-w-3xl">
+      <div className="grid min-h-48 place-items-center">
+        {loading ? (
+          <Skeleton className="h-72 w-full rounded-xl" />
+        ) : failed || !url ? (
+          <p className="text-sm text-[#B42318]">Could not open this file.</p>
+        ) : kind === "image" ? (
+          // eslint-disable-next-line @next/next/no-img-element -- blob URL from the authorised route; next/image cannot optimise it.
+          <img src={url} alt={file.name} className="max-h-[70vh] w-auto rounded-lg object-contain" />
+        ) : kind === "pdf" ? (
+          <iframe src={url} title={file.name} className="h-[70vh] w-full rounded-lg border border-[#EEF0F3]" />
+        ) : kind === "audio" ? (
+          <audio src={url} controls autoPlay className="w-full" />
+        ) : (
+          <a href={url} download={file.name} className="text-sm font-semibold text-[#2563EB] underline">Download {file.name}</a>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function FileChips({ bill, files, onOpen }: { bill: RecceBill; files: BillFile[]; onOpen: (f: BillFile) => void }) {
+  if (!files.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {files.map((f) => {
+        const k = kindOf(f);
+        const Icon = k === "image" ? ImageIcon : k === "audio" ? Mic : FileText;
+        return (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => onOpen(f)}
+            className="inline-flex max-w-56 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#F3F4F6]"
+            aria-label={`Open ${f.name} of ${bill.billNo}`}
+          >
+            <Icon className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{f.name}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function BillHistory({ bill, onOpen }: { bill: RecceBill; onOpen: (f: BillFile) => void }) {
+  return (
+    <div className="mt-3 grid gap-3 rounded-xl border border-[#EEF0F3] bg-[#F9FAFB] p-3 lg:grid-cols-2">
+      <div>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#6B7280]">Versions</p>
+        <ol className="space-y-2">
+          {[...bill.versions].reverse().map((v) => (
+            <li key={v.version} className="rounded-lg border border-[#EEF0F3] bg-white p-2.5 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b className="text-[#111827]">V{v.version}{v.version === bill.currentVersion ? " (current)" : ""}</b>
+                <span className="tabular-nums font-semibold text-[#111827]">{inr(v.amount)}</span>
+              </div>
+              <p className="text-xs text-[#6B7280]">{fmtAt(v.submittedAt)}</p>
+              {v.description && <p className="mt-1 whitespace-pre-wrap text-[#374151]">{v.description}</p>}
+              <div className="mt-1.5"><FileChips bill={bill} files={[...v.files, ...v.voice]} onOpen={onOpen} /></div>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#6B7280]">Activity</p>
+        <ol className="space-y-1.5">
+          {[...bill.events].reverse().map((e, i) => (
+            <li key={`${e.at}-${i}`} className="text-sm text-[#374151]">
+              <b>{ACTION_LABEL[e.action] ?? e.action}</b>
+              {e.version != null ? ` · V${e.version}` : ""}
+              {e.amount != null ? ` · ${inr(e.amount)}` : ""}
+              {e.by ? ` · ${e.by}` : ""}
+              <span className="block text-xs text-[#6B7280]">{fmtAt(e.at)}</span>
+              {e.reason && <span className="block whitespace-pre-wrap text-xs text-[#B42318]">Reason: {e.reason}</span>}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+function BillCard({ bill, onApprove, onReject, onOpen }: { bill: RecceBill; onApprove: () => void; onReject: () => void; onOpen: (f: BillFile) => void }) {
+  const [history, setHistory] = useState(false);
+  return (
+    <li className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <b className="text-[#111827]">{bill.billNo}</b>
+            <BillStatus bill={bill} />
+            {bill.currentVersion > 1 && <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 text-xs font-semibold text-[#374151]">V{bill.currentVersion}</span>}
+          </div>
+          <p className="text-sm text-[#4B5563]">
+            {bill.user.name ?? "In-house staff"} · Submitted {fmtAt(bill.submittedAt)}
+            {bill.currentVersion > 1 ? ` · Last change ${fmtAt(bill.lastSubmittedAt)}` : ""}
+          </p>
+          {bill.description ? <p className="whitespace-pre-wrap text-sm text-[#111827]">{bill.description}</p> : <p className="text-sm italic text-[#9CA3AF]">No description</p>}
+          <FileChips bill={bill} files={[...bill.files, ...bill.voice]} onOpen={onOpen} />
+          {bill.status === "REJECTED" && bill.rejection && (
+            <p className="rounded-lg bg-[#FEF3F2] px-3 py-2 text-sm text-[#B42318]">
+              Rejected by {bill.rejection.by ?? "Recce Operations"} on {fmtAt(bill.rejection.at)}: <span className="whitespace-pre-wrap">{bill.rejection.reason}</span>
+            </p>
+          )}
+          {bill.status === "SETTLED" && bill.approval && (
+            <p className="text-sm text-[#047857]">
+              Approved by {bill.approval.by ?? "Recce Operations"} on {fmtAt(bill.approval.at)} · settled to suspense{bill.settlementRef ? ` (${bill.settlementRef})` : ""}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-row items-center gap-2 md:flex-col md:items-end">
+          <p className="text-xl font-bold tabular-nums text-[#111827]">{inr(bill.amount)}</p>
+          {bill.status === "PENDING" && (
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" onClick={onReject}>
+                <XCircle className="size-4" aria-hidden />Reject
+              </Button>
+              <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" onClick={onApprove}>
+                <CheckCircle2 className="size-4" aria-hidden />Approve
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+      <button type="button" onClick={() => setHistory((h) => !h)} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB]" aria-expanded={history}>
+        <History className="size-3.5" aria-hidden />History ({bill.versions.length} version{bill.versions.length === 1 ? "" : "s"})
+        <ChevronDown className={cn("size-3.5 transition-transform", history && "rotate-180")} aria-hidden />
+      </button>
+      {history && <BillHistory bill={bill} onOpen={onOpen} />}
+    </li>
+  );
+}
+
+const REASON_MIN = 5;
+const REASON_MAX = 500;
+
+/** Recce Bills tab of /recce-tracking: in-house daily bills of the selected project, approve (= settle) or reject each one. */
+export function RecceBillsPanel({ projectId }: { projectId: string }) {
+  const toast = useToast();
+  const [status, setStatus] = useState<RecceBillStatus | "">("");
+  const [userId, setUserId] = useState("");
+  const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
+  const q = useRecceBills(projectId, { status, userId: userId || undefined, ...rangeParams(range) });
+  const approve = useApproveBill();
+  const reject = useRejectBill();
+  const [approving, setApproving] = useState<RecceBill | null>(null);
+  const [rejecting, setRejecting] = useState<RecceBill | null>(null);
+  const [reason, setReason] = useState("");
+  const [viewing, setViewing] = useState<{ billId: string; file: BillFile } | null>(null);
+  const d = q.data;
+  const reasonOk = reason.trim().length >= REASON_MIN && reason.trim().length <= REASON_MAX;
+
+  const doApprove = () => {
+    if (!approving) return;
+    approve.mutate(
+      { id: approving.id, expectedVersion: approving.currentVersion },
+      {
+        onSuccess: (b) => { toast(`${b.billNo} approved; ${inr(b.amount)} settled.`); setApproving(null); },
+        onError: (e) => { toast(errorMessage(e), "error"); setApproving(null); },
+      },
+    );
+  };
+  const doReject = () => {
+    if (!rejecting || !reasonOk) return;
+    reject.mutate(
+      { id: rejecting.id, expectedVersion: rejecting.currentVersion, reason: reason.trim() },
+      {
+        onSuccess: (b) => { toast(`${b.billNo} rejected.`); setRejecting(null); setReason(""); },
+        onError: (e) => toast(errorMessage(e), "error"),
+      },
+    );
+  };
+
+  if (q.isPending) return <div className="space-y-3"><div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div><Skeleton className="h-48 rounded-2xl" /></div>;
+  if (q.isError || !d) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recce bills" />;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Tile icon={ReceiptIndianRupee} color="#F59E0B" label="Submitted Bills & Amount" count={d.summary.submittedBillsCount} amount={d.summary.submittedBillsAmount} highlight={d.summary.submittedBillsCount > 0} />
+        <Tile icon={CheckCircle2} color="#16A34A" label="Approved · Settled" count={d.summary.settled.count} amount={d.summary.settled.amount} />
+        <Tile icon={XCircle} color="#DC2626" label="Rejected" count={d.summary.rejected.count} amount={d.summary.rejected.amount} />
+        <Tile icon={Wallet} color="#2563EB" label="All Bills" count={d.summary.total.count} amount={d.summary.total.amount} />
+      </div>
+
+      <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
+        <div className="mb-4 grid gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)]">
+          <label className="space-y-1 text-xs font-medium text-[#4B5563]">
+            Status
+            <Select value={status} onChange={(e) => setStatus(e.target.value as RecceBillStatus | "")} aria-label="Bill status">
+              <option value="">All statuses</option>
+              <option value="PENDING">Pending review</option>
+              <option value="SETTLED">Approved · Settled</option>
+              <option value="REJECTED">Rejected</option>
+            </Select>
+          </label>
+          <label className="space-y-1 text-xs font-medium text-[#4B5563]">
+            In-house person
+            <Select value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="In-house person">
+              <option value="">Everyone</option>
+              {d.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </label>
+          <div className="space-y-1 text-xs font-medium text-[#4B5563]">
+            Submitted date
+            <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
+          </div>
+        </div>
+
+        {d.bills.length === 0 ? (
+          <EmptyState icon={ReceiptIndianRupee} title="No bills" description={status || userId || range.from || range.to ? "No bill matches these filters." : "Bills submitted by the in-house recce team appear here."} />
+        ) : (
+          <ul className="space-y-3">
+            {d.bills.map((b) => (
+              <BillCard
+                key={b.id}
+                bill={b}
+                onApprove={() => setApproving(b)}
+                onReject={() => { setReason(""); setRejecting(b); }}
+                onOpen={(file) => setViewing({ billId: b.id, file })}
+              />
+            ))}
+          </ul>
+        )}
+        {q.isFetching && !q.isPending && <p className="mt-2 flex items-center gap-1 text-xs text-[#6B7280]"><Clock3 className="size-3" aria-hidden />Refreshing…</p>}
+      </div>
+
+      <ConfirmDialog
+        open={!!approving}
+        onOpenChange={(o) => !o && !approve.isPending && setApproving(null)}
+        title="Approve this bill?"
+        confirmLabel="Approve & settle"
+        loading={approve.isPending}
+        onConfirm={doApprove}
+      >
+        {approving && (
+          <div className="space-y-1 text-sm text-[#374151]">
+            <p><b>{approving.billNo}</b> · {approving.user.name ?? "In-house staff"} · V{approving.currentVersion}</p>
+            <p>Amount: <b className="tabular-nums">{inr(approving.amount)}</b></p>
+            <p className="text-[#6B7280]">This amount is settled against the person&apos;s issued suspense for this project and their outstanding drops by the same amount. It cannot be undone here.</p>
+          </div>
+        )}
+      </ConfirmDialog>
+
+      <Modal
+        open={!!rejecting}
+        onOpenChange={(o) => !o && !reject.isPending && setRejecting(null)}
+        title="Reject bill"
+        description={rejecting ? `${rejecting.billNo} · ${rejecting.user.name ?? "In-house staff"} · ${inr(rejecting.amount)}` : undefined}
+        className="max-w-md"
+        persistent
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setRejecting(null)} disabled={reject.isPending}>Cancel</Button>
+            <Button variant="destructive" onClick={doReject} loading={reject.isPending} disabled={!reasonOk}>Reject bill</Button>
+          </>
+        }
+      >
+        <label htmlFor="bill-reject-reason" className="text-sm font-medium text-[#111827]">Reason <span className="text-[#DC2626]">*</span></label>
+        <Textarea
+          id="bill-reject-reason"
+          value={reason}
+          maxLength={REASON_MAX}
+          rows={4}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Tell the in-house person what to fix (shown to them in the app)"
+          className="mt-1.5"
+        />
+        <p className={cn("mt-1 text-xs", reason.trim().length > 0 && !reasonOk ? "text-[#B42318]" : "text-[#6B7280]")}>
+          {reason.trim().length}/{REASON_MAX} · at least {REASON_MIN} characters
+        </p>
+      </Modal>
+
+      {viewing && <FileViewer billId={viewing.billId} file={viewing.file} onClose={() => setViewing(null)} />}
+    </div>
+  );
+}
+

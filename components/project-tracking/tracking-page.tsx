@@ -1,29 +1,34 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, CheckCircle2, Clock3, ClipboardCheck, House, Layers, Network, Store, TableProperties, Users, XCircle, type LucideIcon } from "lucide-react";
+import { CalendarDays, CheckCircle2, Clock3, ClipboardCheck, House, Layers, Network, ReceiptIndianRupee, Store, TableProperties, Users, XCircle, type LucideIcon } from "lucide-react";
 import { SearchSelect, type SearchOption } from "@/components/ui/search-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { TabPanel } from "@/components/ui/tabs";
 import { useApprovalProjects } from "@/lib/api/projectApproval";
+import { useAuth } from "@/lib/auth";
 import { useTrackingOverview, useTrackingShops, type TrackingOverview, type TrackMember } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { AllocationTabs } from "./allocation-tabs";
 import { ExportBar } from "./export-bar";
 import { MindMap, type MapOpen } from "./mind-map";
+import { RecceBillsPanel } from "./recce-bills";
 import { LastActivity, OverallProgress } from "./progress-activity";
 import { ShopsDrawer, type DrawerTarget } from "./shops-drawer";
 import { ShopsTable } from "./shops-table";
 import { fmtDate, INHOUSE, RED, STATUS, VENDOR } from "./ui";
 
-type Tab = "map" | "allocation" | "shops" | "approvals";
+type Tab = "map" | "allocation" | "shops" | "approvals" | "bills";
 const TABS: { key: Tab; label: string; icon: LucideIcon }[] = [
   { key: "map", label: "Recce Mind Map", icon: Network },
   { key: "allocation", label: "Allocation List", icon: Layers },
   { key: "shops", label: "Shop Details", icon: TableProperties },
   { key: "approvals", label: "Approvals", icon: ClipboardCheck },
+  { key: "bills", label: "Recce Bills", icon: ReceiptIndianRupee },
 ];
+/** In-house recce bills are reviewed by Recce Operations / Coordinator (Super Admin passes too); the backend enforces the same. */
+const BILL_REVIEWERS = new Set(["OPERATIONS", "RECCE_COORDINATOR", "SUPER_ADMIN"]);
 const REQ: Record<string, string> = { ASO: "ASO", SHOP_DETAILS: "Shop Details", SHOP_MEASUREMENT: "Signage" };
 
 function Stat({ icon: Icon, color, label, value, sub }: { icon: LucideIcon; color: string; label: string; value: number; sub?: string }) {
@@ -73,6 +78,8 @@ export function ProjectTrackingPage() {
   const ov = useTrackingOverview(projectId);
 
   const [tab, setTab] = useState<Tab>("map");
+  const { user } = useAuth();
+  const tabs = TABS.filter((t) => t.key !== "bills" || (user && BILL_REVIEWERS.has(user.role)));
   const [open, setOpen] = useState<MapOpen>({ vendor: false, inhouse: false });
   const [selected, setSelected] = useState<string | null>(null);
   const [target, setTarget] = useState<DrawerTarget | null>(null);
@@ -142,7 +149,7 @@ export function ProjectTrackingPage() {
           </div>
 
           <div role="tablist" aria-label="Project tracking views" className="flex gap-2 overflow-x-auto pb-1">
-            {TABS.map((t) => {
+            {tabs.map((t) => {
               const active = tab === t.key;
               return (
                 <button
@@ -181,6 +188,7 @@ export function ProjectTrackingPage() {
                   <ShopsTable key={`appr-${d.project.id}`} data={d} preset={{ status: "SUBMITTED", approval: "PENDING" }} onOpen={(s) => openShop(s.siteId, s.siteCode)} />
                 </div>
               )}
+              {tab === "bills" && tabs.some((t) => t.key === "bills") && <RecceBillsPanel key={`bills-${d.project.id}`} projectId={d.project.id} />}
             </TabPanel>
           </div>
         </>
