@@ -27,6 +27,8 @@ export interface AllocShop {
   channel?: Channel;
   vendor?: string | null;
   vendorName?: string | null;
+  /** The in-house recce login holding this shop. */
+  assigneeName?: string | null;
   address1?: string;
   address2?: string;
   address3?: string;
@@ -66,6 +68,8 @@ const key = (pid: string) => ["allocation", pid] as const;
 export const useAllocationOverview = (pid: string) => useQuery({ queryKey: [...key(pid), "overview"], queryFn: () => api<AllocationOverview>(`/projects/${pid}/allocation`), enabled: !!pid });
 export const useAllocationShops = (pid: string, params: AllocParams) =>
   useQuery({ queryKey: [...key(pid), "shops", params], queryFn: () => apiPage<AllocShop>(`/projects/${pid}/allocation/shops${qs(params)}`), placeholderData: keepPreviousData, enabled: !!pid });
+export const useInhouseLogins = (pid: string, enabled = true) =>
+  useQuery({ queryKey: [...key(pid), "inhouse-logins"], queryFn: () => api<{ id: string; name: string; phone: string | null; employeeId: string | null }[]>(`/projects/${pid}/allocation/inhouse-logins`), enabled: enabled && !!pid, staleTime: 60_000 });
 export const useAllocationMap = (pid: string, enabled = true) =>
   useQuery({ queryKey: [...key(pid), "map"], queryFn: () => api<{ origin: (LatLng & { name: string }) | null; points: MapPoint[] }>(`/projects/${pid}/allocation/map`), enabled: enabled && !!pid });
 export const useItinerary = (pid: string, shopsPerDay: number, enabled = true) =>
@@ -86,7 +90,7 @@ export const useSetOrigin = (pid: string) => useAllocMutation(pid, (b: { name?: 
 export const useSetCoords = (pid: string) => useAllocMutation(pid, ({ id, lat, lng }: { id: string; lat: number | null; lng: number | null }) => api(`/sites/${id}/coords`, { method: "PUT", body: JSON.stringify({ lat, lng }) }));
 export const useGeocodeSite = (pid: string) => useAllocMutation(pid, (id: string) => api<{ lat: number; lng: number }>(`/sites/${id}/geocode`, { method: "POST" }));
 export const useAssign = (pid: string) =>
-  useAllocMutation(pid, (b: { siteIds: string[]; channel: Channel | "NONE"; vendorId?: string }) => api<{ affected: number }>(`/projects/${pid}/allocation/assign`, { method: "POST", body: JSON.stringify(b) }));
+  useAllocMutation(pid, (b: { siteIds: string[]; channel: Channel | "NONE"; vendorId?: string; assigneeId?: string }) => api<{ affected: number }>(`/projects/${pid}/allocation/assign`, { method: "POST", body: JSON.stringify(b) }));
 export const usePreviewSplit = (pid: string) =>
   useMutation({ mutationFn: (b: { by: "district" | "distance" | "count"; maxPerTeam?: number; teams: { vendorId: string | null }[]; onlyUnassigned: boolean }) => api<SplitPreview>(`/projects/${pid}/allocation/split/preview`, { method: "POST", body: JSON.stringify(b) }) });
 export const useApplySplit = (pid: string) =>

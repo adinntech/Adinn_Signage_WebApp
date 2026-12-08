@@ -19,7 +19,7 @@ import { useActiveVendors, useVendorSkills, type Vendor } from "@/lib/api/vendor
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const MODES: { key: PlannerMode; label: string; hint: string }[] = [
   { key: "BOTH", label: "Vendors + in-house", hint: "Cheaper one for each area" },
   { key: "VENDOR", label: "Vendors only", hint: "Always a vendor where one covers the area" },
@@ -342,7 +342,7 @@ function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, f
         <span className="size-3.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
         <h3 className={cn("font-semibold text-navy", F.title)}>{c.name}</h3>
         <span className={cn("rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground", F.small)}>{c.shops.length} shop{c.shops.length > 1 ? "s" : ""}{onMap < c.shops.length ? ` · ${onMap} on map` : ""}</span>
-        {c.routeKm > 0 && <span className={cn("rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground", F.small)}>{Math.round(c.routeKm)} km round trip</span>}
+        {c.routeKm > 0 && <span className={cn("rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground", F.small)}>{Math.round(c.routeKm * 100) / 100} km round trip</span>}
         {canEdit && c.saved && <Button size="sm" variant="outline" className="ml-auto" onClick={(e) => { e.stopPropagation(); onEdit(); }}><Pencil className="size-3.5" aria-hidden /> Edit shops</Button>}
       </header>
       <details className={cn("mt-2 text-muted-foreground", F.small)} onClick={(e) => e.stopPropagation()}>
@@ -372,7 +372,7 @@ function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, f
       <Compare c={c} />
 
       {c.candidates.some((v) => v.name !== c.vendorName) && (
-        <details className={cn("mt-3 rounded-xl border border-border", F.small)} open onClick={(e) => e.stopPropagation()}>
+        <details className={cn("mt-3 rounded-xl border border-border", F.small)} onClick={(e) => e.stopPropagation()}>
           <summary className="cursor-pointer select-none px-3 py-2 font-semibold text-navy">Vendors with cost ({c.candidates.filter((v) => v.name !== c.vendorName).length}), nearest first{canEdit && <span className="ml-2 font-normal text-muted-foreground">· click one to use it for this route</span>}</summary>
           <ul className="max-h-72 divide-y divide-border overflow-y-auto border-t border-border">
             {[...c.candidates].filter((v) => v.name !== c.vendorName).sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9) || a.total - b.total).map((v, i) => (
@@ -463,7 +463,7 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
     ...(local > 0 ? [{ label: `Local (${days} day${days > 1 ? "s" : ""}${rates ? ` × ₹${rates.localPerDay}` : ""})`, amount: local }] : []),
     { label: `Food (${days} day${days > 1 ? "s" : ""}${rates ? ` × ₹${rates.foodPerDay}` : ""})`, amount: food },
     ...(nights > 0 ? [{ label: `Stay (${nights} night${nights > 1 ? "s" : ""}${rates ? ` × ₹${rates.stayPerNight}` : ""})`, amount: stay }] : []),
-    { label: `Travel (${Math.round(km)} km${rates ? ` × ₹${rates.fuelRatePerKm}` : ""})`, amount: travel },
+    { label: `Travel (${Math.round(km * 100) / 100} km${rates ? ` × ₹${rates.fuelRatePerKm}` : ""})`, amount: travel },
   ];
   const cards: AreaCard[] = useMemo(() => {
     if (result) {
@@ -681,7 +681,7 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
           <ul className="list-disc space-y-0.5 pl-5">
             <li>Distances are straight-line × 1.25 (estimated road km), not actual driving routes.</li>
             <li>Field time = drive at 40 km/h + 45 min per shop, 9 working hours a day.</li>
-            <li>In-house: food ₹{rates.foodPerDay}/day, stay ₹{rates.stayPerNight}/night, travel ₹{rates.fuelRatePerKm}/km (Admin cost rates). Salary is not included.</li>
+            <li>In-house: food ₹{rates.foodPerDay}/day, stay ₹{rates.stayPerNight}/night, travel ₹{rates.fuelRatePerKm}/km (Recce cost km rate). Salary is not included.</li>
             <li>Vendors: only the ones listed in Vendors → Vendor master (&ldquo;Vendors with cost&rdquo;), with the price per shop saved there. A price above the company rate (₹{rates.vendorRatePerShop}) counts only after it is approved; waiting or rejected uses the company rate. Busy vendors are left out.</li>
             <li>If nobody works in an area, the nearest vendor that has a price saved is offered, with its distance.</li>
           </ul>
