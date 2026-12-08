@@ -10,7 +10,7 @@ import { errorMessage } from "@/lib/api";
 import { useReadiness, useSuggestPlan, type SuggestResult } from "@/lib/api/costing";
 import { cn } from "@/lib/utils";
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 /**
  * Smart suggestion: reads the project's shops by district and recommends, for each area, the in-house team or the cheapest
@@ -81,7 +81,7 @@ export function SmartSuggest({ projectId, canEdit, onApplied }: { projectId: str
                     <tr key={p.key} className="border-t border-border align-top">
                       <td className="p-2 font-medium">{p.name}<br /><span className="text-xs font-normal text-muted-foreground">{p.towns.slice(0, 3).join(", ") || p.district}</span></td>
                       <td>{p.shops}<br /><span className="text-xs text-muted-foreground">{p.located} on map</span></td>
-                      <td className="whitespace-nowrap">{p.distanceKm ? `${Math.round(p.distanceKm)} km` : "–"}<br /><span className="text-xs text-muted-foreground">tour {Math.round(p.routeKm)} km</span></td>
+                      <td className="whitespace-nowrap">{p.distanceKm ? `${Math.round(p.distanceKm * 100) / 100} km` : "–"}<br /><span className="text-xs text-muted-foreground">tour {Math.round(p.routeKm * 100) / 100} km</span></td>
                       <td className="whitespace-nowrap">{inr(p.inHouse.total)}<br /><span className="text-xs text-muted-foreground">{inr(p.inHouse.travel)} + {inr(p.inHouse.food)} + {inr(p.inHouse.stay)}<br />{p.inHouse.days} day{p.inHouse.days > 1 ? "s" : ""} · {inr(p.inHouse.perShop)}/shop</span></td>
                       <td className="text-xs">{p.vendors.length || p.zohoNearby?.length ? p.vendors.map((v) => <div key={v.vendorId} className={cn(v.vendorId === p.recommended.vendorId && "font-semibold text-navy")}>{v.name} {inr(v.total)}{v.local ? " · local" : ""}{v.skillMatch && list.length ? " · skilled" : ""}</div>) : <span className="text-muted-foreground">No registered vendor covers this area</span>}
                         {(p.zohoNearby?.length ?? 0) > 0 && <div className="mt-1 border-t border-border pt-1 text-muted-foreground"><b>Zoho, near ({p.zohoNearby!.length}):</b>{p.zohoNearby!.slice(0, 3).map((z) => <div key={z.zohoContactId}>{z.name} · {z.city || z.match.toLowerCase()}{z.ratePerShop ? ` · ₹${z.ratePerShop}/shop` : ""} · not registered</div>)}</div>}</td>

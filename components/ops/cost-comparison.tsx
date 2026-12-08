@@ -67,7 +67,7 @@ export function CostComparison({ projectId, closed }: { projectId: string; close
   // Automatic first: once the shops are verified and nothing is chosen yet, the best team or vendor of every area is selected
   // for you. Everything stays editable; nothing is submitted or assigned until you confirm.
   const noChoices = !!view && (!view.saved || view.plan.legs.length === 0 || view.plan.legs.every((l) => !l.channel));
-  const canAuto = can("sites:write") && !closed && !!view && view.plan.clientDecision !== "ACCEPTED";
+  const canAuto = can("sites:write") && !closed && !!view;
   useEffect(() => {
     if (autoTried.current || !canAuto || !noChoices || !readiness || readiness.verified === 0) return;
     autoTried.current = true;
@@ -88,7 +88,7 @@ export function CostComparison({ projectId, closed }: { projectId: string; close
   if (q.isPending) return <RowsSkeleton rows={6} />;
   if (q.isError || !view) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recce plan" />;
   const { plan, totals } = view;
-  const canEdit = can("sites:write") && !closed && plan.clientDecision !== "ACCEPTED";
+  const canEdit = can("sites:write") && !closed;
   const st = STATUS[plan.status];
   const changed = new Set(legs.filter((l, i) => JSON.stringify(l) !== JSON.stringify(serverLegs[i])).map((l) => l.key));
 
