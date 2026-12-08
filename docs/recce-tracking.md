@@ -157,9 +157,9 @@ The workspace API sends: `boards` (each board with its `photos`, `drawing2d`, `v
 | Export | Which shops | Content | Backend |
 |---|---|---|---|
 | PDF | **All** shops | Cover with counts, one section per shop, each **board** with its front photo (`SHOP_FRONT` of that board), size, quantity, installation, version, the shop's last decision, site answers | `exportPdf` |
-| Excel | **Approved** shops (shop status `APPROVED`) | One row per board, with Sq.ft, Rate / Sq.ft, Amount and a TOTAL row | `exportExcel` |
-| PPT – Adinn | Approved shops | District slides + one slide per board (front photo, "media – W” × H”") | `exportPpt(…, 'adinn')` |
-| PPT – Lisha | Approved shops | Slide per shop and per board with the front photo | `exportPpt(…, 'lisha')` |
+| Excel (Estimate) | **Approved** boards (unit status `APPROVED`; older shops without units: shop `APPROVED`) | Estimate layout: one row per board, then Transportation, Sub Total, GST 18%, Grand Total and a summary by board type | `exportExcel` |
+| PPT – Adinn | Approved boards (unit status `APPROVED`; a shop comes in when one of its units is approved; older shops: shop approved) | District slides + one slide per board (front photo, "media – W” × H”") | `exportPpt(…, 'adinn')` |
+| PPT – Lisha | Approved boards (unit status `APPROVED`; older shops: shop approved) | Shop slide (template slide 1): BEFORE = shop front photo, AFTER = sales manager visiting card. Board slide (template slide 2) per unit: BEFORE = that unit's Front view only, AFTER = "AFTER PHOTO PENDING" box. Left text = sales manager name (blank when not added). Missing photo / card = grey dashed box. | `exportPpt(…, 'lisha')` |
 
 - **Photos only**: 2D drawings and 3D previews are never exported.
 - Board state in the PDF: Approved (shop approved), Rework (the board's photos / fields were sent back), Yet to Review, Rejected.
@@ -167,15 +167,15 @@ The workspace API sends: `boards` (each board with its `photos`, `drawing2d`, `v
 - All rows come from `export.collect`.
 - File names use the project name, e.g. `AGNI STEELS PRIVATE LIMITED - 20261117ORD#3.xlsx`.
 
-### Excel amount (media rates)
+### Excel estimate (2026-12-08)
 
-- Rates come from **/rate-cards** (collection `rateitems`). "Sync from Media Catalog" adds one row per active media type and side: `SELECTABLE` gives a Single side row and a Double side row, `SINGLE` / `DOUBLE` give one row. New rows have no rate ("Not set") until someone types it.
-- A media rate row stores `mediaCode` and `side`. Its name and unit come from the catalog. Only the rate and specifications can be edited.
-- Each board is matched by its `mediaCode` + `sided` (no side = single). Older boards without a media code are matched by the media short name.
-- Sq.ft = width × height (converted to feet) × quantity. Amount = Sq.ft × rate. Single and double side each have their own rate, so the Sq.ft is not doubled.
-- A board without a rate shows "Not set" and no amount. The TOTAL row counts those boards.
-- Quotations use the same rows. "Not set" rows are hidden from the quotation pickers.
-- The PDF and PPT show no amounts.
+- Same layout as the team's store estimates (backend `refer_Excel/South Chennai 10 Stores Estimate.xlsx`). Columns: Sr No, Store No (blank on the next boards of the same shop), Dealer name (the project's client company, e.g. 7 MILES PER SECOND), Sub Dealer name (the shop: `site.dealerName`, else `site.shopName`), Sub Dealer Address, Contact Number (`site.mobile`), GST (submission `gstNumber`), Sample Board Type, Width (ft), Height (ft), Sq.ft, Rate, Amount. The old approval columns were removed.
+- **Rate = the project's rate card.** Project → `salesOrder` → latest `rateCardArray` revision → the line whose master item (`rateitems`) has the board's `mediaCode` + side → its `quotedRate` (what Client Servicing saved). A line without a side matches either side.
+- No matching line: Rate and Amount are blank and the row says "Rate not set in the rate card".
+- Sq.ft = width × height in feet (Excel formula). Amount = Sq.ft × rate (Unit-rated lines: rate × 1).
+- Transportation Charge = 100 km × ₹14 (constants `TRANSPORT_KM` / `TRANSPORT_RATE` in `recceReview.export.ts`). Use the project's total km when the backend stores it.
+- Sub Total, GST@18% and Grand Total are formulas, for the main table and for the summary by board type (Qty, Sqft, Rate, Amount).
+- File name: `<project name>_Estimate.xlsx`. The PDF and PPT show no amounts.
 
 ---
 

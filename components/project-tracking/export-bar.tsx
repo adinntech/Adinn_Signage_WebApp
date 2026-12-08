@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 const BTN = "inline-flex h-9 items-center gap-2 rounded-lg border bg-white px-3 text-sm font-semibold shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60";
 
-/** Selected project's downloads: PDF (all shops), Excel and PPT (fully approved shops, Adinn / Lisha template). */
+/** Selected project's downloads: Excel estimate and PPT (Adinn / Lisha template), approved boards only. */
 export function ExportBar({ projectId, code }: { projectId: string; code: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState<TrackExport | null>(null);
@@ -31,15 +31,13 @@ export function ExportBar({ projectId, code }: { projectId: string; code: string
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#EEF0F3] bg-white px-4 py-2.5 shadow-sm">
       <span className="mr-auto text-sm font-semibold text-[#111827]">Export <span className="font-normal text-[#6B7280]">· {code}</span></span>
-      <button type="button" onClick={() => run("pdf")} disabled={!!busy} className={cn(BTN, "border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2]")} title="All shops with boards, measurements, photos and approvals">
-        {spin("pdf", FileText)}Download PDF
-      </button>
-      <button type="button" onClick={() => run("excel")} disabled={!!busy} className={cn(BTN, "border-[#BBF7D0] text-[#047857] hover:bg-[#F0FDF4]")} title="Fully approved shops only">
+      {/* Download PDF hidden (2026-12-08); the PDF export still exists on the server. */}
+      <button type="button" onClick={() => run("excel")} disabled={!!busy} className={cn(BTN, "border-[#BBF7D0] text-[#047857] hover:bg-[#F0FDF4]")} title="Approved boards only (a shop comes in when one of its boards is approved)">
         {spin("excel", FileSpreadsheet)}Download Excel
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild disabled={!!busy}>
-          <button type="button" className={cn(BTN, "border-[#FED7AA] text-[#C2410C] hover:bg-[#FFF7ED]")} title="Fully approved shops only">
+          <button type="button" className={cn(BTN, "border-[#FED7AA] text-[#C2410C] hover:bg-[#FFF7ED]")} title="Approved boards only (a shop comes in when one of its boards is approved)">
             {spin("ppt", Presentation)}Download PPT<ChevronDown className="size-3.5" aria-hidden />
           </button>
         </DropdownMenuTrigger>
