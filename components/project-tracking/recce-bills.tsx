@@ -45,7 +45,7 @@ function BillStatus({ bill }: { bill: RecceBill }) {
   );
 }
 
-function Tile({ icon: Icon, color, label, count, sub, amount, highlight, alert, onClick }: { icon: LucideIcon; color: string; label: string; count?: number; sub?: string; amount: number | null | undefined; highlight?: boolean; alert?: boolean; onClick?: () => void }) {
+export function Tile({ icon: Icon, color, label, count, sub, amount, highlight, alert, onClick }: { icon: LucideIcon; color: string; label: string; count?: number; sub?: string; amount: number | null | undefined; highlight?: boolean; alert?: boolean; onClick?: () => void }) {
   const body = (
     <>
       <span className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: `${color}14`, color }}>
