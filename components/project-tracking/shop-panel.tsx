@@ -7,12 +7,12 @@ import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { Modal } from "@/components/ui/modal";
 import { markName } from "@/components/recce-review/board-review";
-import { BoardUnits, RenderTile } from "./board-units";
-import { RecceReports, SalesManagerCard } from "./shop-extras";
+import { BoardUnits } from "./board-units";
+import { RecceReports, SalesManagerCard, UnitsSummary } from "./shop-extras";
 import { allUnits, catLabel, fmtIst, personName } from "@/components/unit-review/unit-shared";
 import { useApprovalWorkspace } from "@/lib/api/projectApproval";
 import type { TrackShop } from "@/lib/api/projectTracking";
-import { boardLabel, useStartReview, useTimeline, type TimelineEvent, type Workspace, type WsBoard, type WsPhoto, type WsRework } from "@/lib/api/recceReview";
+import { boardLabel, useStartReview, useTimeline, type TimelineEvent, type Workspace, type WsPhoto, type WsRework } from "@/lib/api/recceReview";
 import { cn } from "@/lib/utils";
 import { fmtAt, RED, StatusBadge } from "./ui";
 
@@ -22,7 +22,6 @@ type Tab = "info" | "units" | "activity";
 const RENDERS = ["DRAWING_2D", "VIEW_3D"];
 const isRender = (category: string) => RENDERS.includes(category);
 const human = (s: string) => s.replace(/[_-]+/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
-const answerText = (v: unknown) => (v === true ? "Yes" : v === false ? "No" : Array.isArray(v) ? v.join(", ") : String(v));
 const boardOf = (w: Workspace, mediaKey: string | null | undefined) => { const b = w.mediaItems.find((m) => m.key === mediaKey); return b ? boardLabel(b) : ""; };
 
 /**
@@ -66,7 +65,7 @@ function Facts({ shop, w }: { shop: TrackShop; w?: Workspace }) {
       )}
       <dl className="grid gap-x-8 gap-y-4 text-sm lg:grid-cols-2">
         <div className="space-y-4 lg:border-r lg:border-[#EEF0F3] lg:pr-6">
-          <Fact icon={Store} label="Shop" value={shop.shopName ?? "-"} sub={`Shop ID ${shop.siteCode}${w?.project.client ? ` · ${w.project.client}` : ""}`} />
+          <Fact icon={Store} label="Shop" value={shop.shopName || shop.dealerName || w?.shop.name || w?.shop.dealer || "-"} sub={`Shop ID ${shop.siteCode}${w?.project.client ? ` · ${w.project.client}` : ""}`} />
           <Fact icon={UserRound} label="Assigned to" value={shop.team ?? "-"} sub={shop.channel === "VENDOR" ? `Vendor · allocated ${fmtAt(shop.allocatedAt)}` : shop.channel === "IN_HOUSE" ? `In-house · allocated ${fmtAt(shop.allocatedAt)}` : "Not allocated"} />
           <div className="flex gap-3">
             <CalendarClock className="mt-0.5 size-5 shrink-0" style={{ color: RED }} aria-hidden />
@@ -148,7 +147,7 @@ function Loaded({ w, shop }: { w: Workspace; shop: TrackShop }) {
               <SalesManagerCard w={w} />
               <RecceReports id={w.id} />
             </div>
-            <BoardCards boards={boards} onOpen={setZoom} />
+            <UnitsSummary w={w} />
           </div>
         )}
         {tab === "units" && (version
@@ -158,50 +157,6 @@ function Loaded({ w, shop }: { w: Workspace; shop: TrackShop }) {
       </div>
       {zoom && <PhotoModal w={w} p={zoom} onClose={() => setZoom(null)} />}
     </div>
-  );
-}
-
-/* ------------------------------------------------ boards: details and 2D / 3D pictures ------------------------------------------------ */
-
-/** Every board as the phone sent it: number, media type, size, quantity, side, installation, site answers and its 2D / 3D pictures. */
-function BoardCards({ boards, onOpen }: { boards: WsBoard[]; onOpen: (p: WsPhoto) => void }) {
-  return (
-    <section className="overflow-hidden rounded-2xl border border-[#EEF0F3]">
-      <h3 className="flex items-center gap-2.5 bg-gradient-to-r from-[#FEF2F2] via-[#FFF7F7] to-white px-4 py-2.5 text-sm font-bold text-[#111827]"><Layers className="size-4" style={{ color: RED }} aria-hidden />Boards ({boards.length})</h3>
-      {!boards.length ? <p className="px-4 py-3 text-xs text-[#6B7280]">No boards recorded yet.</p> : (
-        <div className="@container p-3">
-          <div className="grid gap-3 @min-[640px]:grid-cols-2">
-            {boards.map((b) => {
-              const answers = Object.entries(b.answers ?? {}).filter(([, v]) => v !== null && v !== "");
-              const chips = [
-                b.width && b.height ? `${b.width} × ${b.height} ${b.unit ?? "FT"}` : "Size not measured",
-                `Qty ${b.quantity ?? 1}`,
-                b.sided ? (b.sided === "DOUBLE" ? "Double side" : "Single side") : null,
-                b.installationType ? human(b.installationType) : null,
-              ].filter(Boolean) as string[];
-              return (
-                <article key={b.key} className="rounded-xl border border-[#EEF0F3] bg-white p-3 shadow-sm">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <p className="text-sm font-bold text-[#111827]">{b.label ?? boardLabel(b)}</p>
-                    <p className="text-xs text-[#6B7280]">{b.name}{b.mediaCode ? ` · ${b.mediaCode}` : ""} · {b.photoCount} photo{b.photoCount === 1 ? "" : "s"}</p>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">{chips.map((c) => <span key={c} className="rounded-md bg-[#F3F4F6] px-2 py-0.5 text-[11px] font-semibold text-[#374151]">{c}</span>)}</div>
-                  {answers.length > 0 && (
-                    <dl className="mt-2 grid gap-x-3 gap-y-1 text-xs @min-[640px]:grid-cols-1">
-                      {answers.map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="text-[#6B7280]">{human(k)}:</dt><dd className="font-medium text-[#111827]">{answerText(v)}</dd></div>)}
-                    </dl>
-                  )}
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <RenderTile label="2D Drawing" p={b.drawing2d} onOpen={onOpen} />
-                    <RenderTile label="3D Preview" p={b.view3d} onOpen={onOpen} />
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </section>
   );
 }
 

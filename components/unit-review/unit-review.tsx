@@ -65,6 +65,7 @@ export function UnitReview({ w, compact, oneByOne, rejectLabel = "Reject" }: { w
                 <span className="mt-auto flex flex-wrap items-center gap-1">
                   <span className="rounded-md bg-[#F3F4F6] px-1.5 py-0.5 text-[11px] font-bold text-[#374151]">{x.unit.currentVersion ? `V${x.unit.currentVersion}` : "Not submitted"}</span>
                   <ReviewerInfo unit={x.unit} compact className="basis-full" />
+                  {rejectedParts(x.unit).map((t) => <span key={t} className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">{t}</span>)}
                 </span>
               </button>
               {compact && <div className="mt-2">{actions(x, true)}</div>}
@@ -139,6 +140,14 @@ function UnitDetail({ w, board, unit, actions }: { w: UnitWs; board: ReviewBoard
       {zoom && <Lightbox w={w} unit={unit} p={zoom} onClose={() => setZoom(null)} />}
     </section>
   );
+}
+
+/** What the rejection on the unit's current version is about: "Photo Rejected" and / or "Measurement Rejected". */
+function rejectedParts(unit: ReviewUnit): string[] {
+  const bad = (unit.versions.at(-1)?.reviews ?? []).filter((r) => r.decision === "REJECTED");
+  const photo = bad.some((r) => r.rejectMode === "PHOTO" || r.rejectMode === "BOTH" || r.items.some((i) => i.kind === "PHOTO"));
+  const measure = bad.some((r) => r.rejectMode === "MEASUREMENT" || r.rejectMode === "BOTH" || r.items.some((i) => i.kind === "MEASUREMENT"));
+  return [...(photo ? ["Photo Rejected"] : []), ...(measure ? ["Measurement Rejected"] : [])];
 }
 
 /** Rejections of a photo in any version of the unit. */

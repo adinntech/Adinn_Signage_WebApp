@@ -1,14 +1,52 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Download, ExternalLink, FileText, IdCard, Mail, Phone, UserRound } from "lucide-react";
+import { Download, ExternalLink, FileText, IdCard, Layers, Mail, Phone, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { allUnits, DecisionChip, UnitBadge } from "@/components/unit-review/unit-shared";
 import { errorMessage } from "@/lib/api";
 import { openSubmissionReport, useSubmissionReports, type RecceReport, type Workspace } from "@/lib/api/recceReview";
 import { fmtAt, RED } from "./ui";
 
-/** Shop Information extras of Recce Tracking: the sales manager contact and the report PDFs the phone made (both read only). */
+/** Shop Information extras of Recce Tracking: the units summary, the sales manager contact and the report PDFs the phone made (all read only). */
+
+/** "GSB Board (Glow Sign Board)" → "GSB Board". */
+const shortName = (n: string) => n.replace(/\s*\(.*\)\s*$/, "").trim() || n;
+
+/** One line per unit: board · unit id, its version, each stage's decision on that version and the unit status. */
+export function UnitsSummary({ w }: { w: Workspace }) {
+  const units = allUnits(w);
+  const approved = units.filter((x) => x.unit.status === "APPROVED").length;
+  return (
+    <section className="rounded-2xl border border-[#EEF0F3] bg-white p-4">
+      <h3 className="flex items-center gap-2 text-base font-bold text-[#111827]"><Layers className="size-4" style={{ color: RED }} aria-hidden />Units{units.length ? ` · ${approved} of ${units.length} approved` : ""}</h3>
+      {!units.length ? <p className="mt-2 text-xs text-[#6B7280]">No units submitted yet.</p> : (
+        <ul className="mt-2 divide-y divide-[#F1F5F9]">
+          {units.map(({ board, unit }) => {
+            const reviews = unit.versions.at(-1)?.reviews ?? [];
+            return (
+              <li key={`${board.key}/${unit.key}`} className="flex flex-wrap items-center gap-2 py-2.5">
+                <p className="min-w-0 flex-1 text-sm font-semibold text-[#111827]">
+                  {shortName(board.name)} · {unit.unitId ?? unit.key}
+                  {unit.currentVersion > 0 && <span className="ml-1.5 text-xs font-semibold text-[#9CA3AF]">V{unit.currentVersion}</span>}
+                </p>
+                <span className="flex flex-wrap items-center gap-1.5">
+                  {(["OPS", "CS"] as const).map((st) => {
+                    const r = reviews.find((x) => x.stage === st);
+                    // A stage that is not needed for this unit shows no chip.
+                    return r && r.decision !== "VOID" ? <DecisionChip key={st} stage={st} decision={r.decision} /> : null;
+                  })}
+                  <UnitBadge status={unit.status} />
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function Card({ icon: Icon, title, children }: { icon: typeof FileText; title: string; children: ReactNode }) {
   return (
