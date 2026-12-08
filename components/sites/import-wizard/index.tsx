@@ -85,7 +85,7 @@ export function ImportWizard({
     extractFromFile(projectId, fromFile.id)
       .then((r) => {
         setUpload(r);
-        setSettings({ mapping: r.suggestedMapping, scenario: defaultScenario, unit: "ft", policy: "skip" });
+        setSettings({ mapping: r.suggestedMapping, scenario: defaultScenario, unit: "ft", policy: "update" });
         setStep(2);
       })
       .catch((e) => setExtractError(errorMessage(e)));

@@ -1,4 +1,24 @@
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
+/**
+ * The refresh cookie is SameSite=Lax, so the browser only sends it when the API host equals the page host
+ * (localhost vs 192.168.x.x count as different sites: login works, but a page refresh then loses the session).
+ * So when the configured API host is localhost or a LAN IP, use the host the page was opened on instead.
+ */
+function resolveApiUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
+  if (typeof window === "undefined") return configured;
+  try {
+    const u = new URL(configured);
+    const local = /^(localhost|127\.0\.0\.1|\d{1,3}(\.\d{1,3}){3})$/.test(u.hostname);
+    if (local && u.hostname !== window.location.hostname) {
+      u.hostname = window.location.hostname;
+      return u.toString().replace(/\/$/, "");
+    }
+  } catch {
+    /* keep the configured value */
+  }
+  return configured;
+}
+export const API_URL = resolveApiUrl();
 
 export type Role =
   | "SUPER_ADMIN"

@@ -340,6 +340,8 @@ export interface ImportRow {
   state: "VALID" | "WARNING" | "ERROR";
   dup?: { type?: "FILE" | "EXISTING" | "DEALER"; ref?: string } | null;
   skipped: boolean;
+  /** What was changed in the review step, oldest first. */
+  edits?: { field: string; from: string; to: string; at: string }[];
 }
 export type RowState = "VALID" | "WARNING" | "ERROR" | "DUPLICATE" | "IMPORT";
 

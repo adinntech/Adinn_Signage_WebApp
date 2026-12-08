@@ -14,6 +14,19 @@ const MAX_COLS = 30;
 
 export const isSheet = (name: string) => /\.(xlsx|csv)$/i.test(name);
 
+const blank = (c: Cell) => c === null || c === undefined || String(c).trim() === "";
+
+/**
+ * Real sheets start with empty rows / columns, banners and merged titles. Leave out the fully empty rows and columns so the
+ * first row shown is the first row with content (the header) and the data sits under it.
+ */
+function tidy(raw: Cell[][]): { rows: Cell[][]; cols: number[] } {
+  const rows = raw.filter((r) => r.some((c) => !blank(c)));
+  const width = Math.max(0, ...rows.map((r) => r.length));
+  const cols = Array.from({ length: width }, (_, c) => c).filter((c) => rows.some((r) => !blank(r[c])));
+  return { rows, cols };
+}
+
 const show = (c: Cell) => (c instanceof Date ? c.toLocaleDateString("en-IN") : c === null || c === undefined ? "" : String(c));
 
 function parseCsv(text: string): Cell[][] {
@@ -60,9 +73,10 @@ export function SheetPreview({ fileId, name, source }: { fileId: string; name: s
   if (!sheets) return <p role="status" className="flex items-center gap-2 py-16 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden /> Reading file…</p>;
 
   const sheet = sheets[Math.min(active, sheets.length - 1)];
-  if (!sheet || sheet.rows.length === 0) return <p className="py-10 text-center text-sm text-muted-foreground">This file has no data.</p>;
-  const cols = Math.min(MAX_COLS, Math.max(...sheet.rows.slice(0, MAX_ROWS).map((r) => r.length)));
-  const rows = sheet.rows.slice(0, MAX_ROWS);
+  const { rows: all, cols: keep } = tidy(sheet?.rows ?? []);
+  if (!sheet || all.length === 0) return <p className="py-10 text-center text-sm text-muted-foreground">This file has no data.</p>;
+  const cols = Math.min(MAX_COLS, keep.length);
+  const rows = all.slice(0, MAX_ROWS).map((r) => keep.slice(0, MAX_COLS).map((c) => r[c]));
 
   return (
     <div data-testid="preview-sheet" className="space-y-2">
@@ -97,7 +111,7 @@ export function SheetPreview({ fileId, name, source }: { fileId: string; name: s
           </tbody>
         </table>
       </div>
-      {sheet.rows.length > MAX_ROWS && <p className="text-xs text-muted-foreground">Showing the first {MAX_ROWS} of {sheet.rows.length} rows. Download for the full file.</p>}
+      {all.length > MAX_ROWS && <p className="text-xs text-muted-foreground">Showing the first {MAX_ROWS} of {all.length} rows. Download for the full file.</p>}
     </div>
   );
 }

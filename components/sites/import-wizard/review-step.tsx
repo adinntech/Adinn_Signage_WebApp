@@ -290,6 +290,19 @@ export function ReviewStep({
                             {dupLabel}
                           </Badge>
                         )}
+                        {r.edits && r.edits.length > 0 && (
+                          <details className="mt-1">
+                            <summary className="cursor-pointer text-royal">Edited ({r.edits.length})</summary>
+                            <ul className="mt-1 space-y-0.5 text-muted-foreground">
+                              {[...r.edits].reverse().map((e, i) => (
+                                <li key={i}>
+                                  <span className="font-medium text-foreground">{COLS.find((c) => c.key === e.field)?.label ?? e.field}:</span> {e.from || "empty"} → {e.to || "empty"}
+                                  <span className="block text-[11px]">{new Date(e.at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
                       </td>
                       <td className={td}>
                         <label className="flex cursor-pointer items-center gap-1.5 text-xs">
@@ -320,7 +333,9 @@ export function ReviewStep({
         <div className="flex flex-wrap items-center gap-3">
           {importable === 0 && <span className="text-sm text-muted-foreground">Nothing to import yet. Fix the errors or go back.</span>}
           <Button onClick={commit} loading={committing} disabled={importable === 0}>
-            Import {formatNumber(importable)} sites
+            {policy === "update" && summary.duplicates > 0
+              ? `Update ${formatNumber(Math.min(summary.duplicates, importable))} existing, add ${formatNumber(Math.max(0, importable - summary.duplicates))} new`
+              : `Import ${formatNumber(importable)} sites`}
           </Button>
         </div>
       </div>
