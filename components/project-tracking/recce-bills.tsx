@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, ChevronDown, Clock3, FileText, History, ImageIcon, Mic, ReceiptIndianRupee, Wallet, XCircle, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, ChevronDown, ChevronRight, Clock3, FileText, History, ImageIcon, Mic, ReceiptIndianRupee, Wallet, XCircle, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateRangeFilter, EMPTY_RANGE, rangeParams, type DateRange } from "@/components/ui/date-range-filter";
@@ -45,18 +45,84 @@ function BillStatus({ bill }: { bill: RecceBill }) {
   );
 }
 
-function Tile({ icon: Icon, color, label, count, amount, highlight }: { icon: LucideIcon; color: string; label: string; count: number; amount: number; highlight?: boolean }) {
-  return (
-    <div className={cn("flex items-center gap-3 rounded-2xl border bg-white p-3.5 shadow-sm", highlight ? "border-[#FCD34D]" : "border-[#EEF0F3]")}>
+function Tile({ icon: Icon, color, label, count, sub, amount, highlight, alert, onClick }: { icon: LucideIcon; color: string; label: string; count?: number; sub?: string; amount: number | null | undefined; highlight?: boolean; alert?: boolean; onClick?: () => void }) {
+  const body = (
+    <>
       <span className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: `${color}14`, color }}>
         <Icon className="size-5" aria-hidden />
       </span>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 text-left">
         <p className="truncate text-xs font-medium text-[#4B5563]">{label}</p>
-        <p className="text-xl font-bold leading-tight tabular-nums text-[#111827]">{inr(amount)}</p>
-        <p className="truncate text-[11px] text-[#6B7280]">{count} bill{count === 1 ? "" : "s"}</p>
+        <p className={cn("text-xl font-bold leading-tight tabular-nums", alert ? "text-[#B91C1C]" : "text-[#111827]")}>{inr(amount)}</p>
+        <p className="truncate text-[11px] text-[#6B7280]">{sub ?? (count != null ? `${count} bill${count === 1 ? "" : "s"}` : "")}</p>
       </div>
+      {onClick && <ChevronRight className="size-4 shrink-0 text-[#9CA3AF]" aria-hidden />}
+    </>
+  );
+  const cls = cn("flex items-center gap-3 rounded-2xl border p-3.5 shadow-sm", alert ? "border-[#FCA5A5] bg-[#FEF2F2]" : highlight ? "border-[#FCD34D] bg-white" : "border-[#EEF0F3] bg-white");
+  return onClick ? (
+    <button type="button" onClick={onClick} className={cn(cls, "w-full transition hover:shadow-md focus-visible:outline-2 focus-visible:outline-[#2563EB]")} aria-label={`${label}: ${inr(amount)}. Open details`}>
+      {body}
+    </button>
+  ) : (
+    <div className={cls}>{body}</div>
+  );
+}
+
+/** Excess Amount details of the selected project (one person when filtered): backend figures only, plus the bills counted in it. */
+function ExcessModal({ projectId, userId, scope, onClose }: { projectId: string; userId: string; scope: string; onClose: () => void }) {
+  // Every bill of the scope (no status / date filter: the excess does not depend on them); only the open ones are counted.
+  const q = useRecceBills(projectId, { userId: userId || undefined });
+  const x = q.data?.suspense?.excess;
+  const open = (q.data?.bills ?? []).filter((b) => b.status === "PENDING" || b.status === "SETTLING");
+  const row = (label: string, v: number | null | undefined, strong?: boolean) => (
+    <div className={cn("flex items-center justify-between gap-3 py-1.5 text-sm", strong && "border-t border-[#EEF0F3] pt-2.5 font-bold")}>
+      <span className="text-[#4B5563]">{label}</span>
+      <span className={cn("tabular-nums", strong && (v ?? 0) > 0 ? "text-[#B91C1C]" : "text-[#111827]")}>{inr(v)}</span>
     </div>
+  );
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Excess Amount" description={scope} className="max-w-2xl">
+      {q.isPending ? (
+        <Skeleton className="h-64 rounded-xl" />
+      ) : q.isError || !x ? (
+        <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the excess details" />
+      ) : (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-[#EEF0F3] p-3">
+            {row("Issued Amount", x.issued)}
+            {row("Outstanding Suspense", x.outstanding)}
+            {row("Settled Amount", x.settled)}
+            {row(`Active submitted bills (${x.submittedBillsCount})`, x.submittedBillsAmount)}
+            {row("Returned Amount", x.returned)}
+            {row("Total recognised expense", x.recognizedExpense)}
+            {row("Excess Amount", x.excessAmount, true)}
+          </div>
+          <p className="text-xs text-[#6B7280]">Excess = settled + active submitted bills above the issued cash (less returned cash), per person; calculated by the server, the same figure the recce app shows.</p>
+          {x.people.length > 1 && (
+            <div className="text-sm">
+              <p className="mb-1 font-semibold text-[#111827]">By person</p>
+              {x.people.map((p) => <div key={p.userId} className="flex justify-between py-0.5"><span>{p.name ?? "-"}</span><span className="tabular-nums text-[#B91C1C]">{inr(p.excessAmount)}</span></div>)}
+            </div>
+          )}
+          <div>
+            <p className="mb-2 text-sm font-semibold text-[#111827]">Bills counted ({open.length})</p>
+            {open.length === 0 ? (
+              <p className="text-sm text-[#6B7280]">No bills waiting for review.</p>
+            ) : (
+              <ul className="max-h-64 divide-y divide-[#F3F4F6] overflow-auto rounded-xl border border-[#EEF0F3]">
+                {open.map((b) => (
+                  <li key={b.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                    <span className="min-w-0"><span className="font-semibold">{b.billNo}</span> <span className="text-[#6B7280]">· {b.user?.name ?? "-"} · {fmtAt(b.lastSubmittedAt ?? b.submittedAt)}</span></span>
+                    <span className="flex shrink-0 items-center gap-2"><BillStatus bill={b} /><span className="tabular-nums font-semibold">{inr(b.amount)}</span></span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }
 
@@ -213,7 +279,8 @@ const REASON_MAX = 500;
 /** Recce Bills tab of /recce-tracking: in-house daily bills of the selected project, approve (= settle) or reject each one. */
 export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const toast = useToast();
-  const [status, setStatus] = useState<RecceBillStatus | "">("");
+  // No "all" view: the reviewer starts on the bills waiting for a decision.
+  const [status, setStatus] = useState<RecceBillStatus>("PENDING");
   const [userId, setUserId] = useState("");
   const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
   const q = useRecceBills(projectId, { status, userId: userId || undefined, ...rangeParams(range) });
@@ -223,7 +290,10 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const [rejecting, setRejecting] = useState<RecceBill | null>(null);
   const [reason, setReason] = useState("");
   const [viewing, setViewing] = useState<{ billId: string; file: BillFile } | null>(null);
+  const [excessOpen, setExcessOpen] = useState(false);
   const d = q.data;
+  const people = d?.people ?? [];
+  const money = d?.suspense?.scope === "PERSON" ? people.find((p) => p.id === userId)?.name ?? "Selected person" : "This project · all in-house staff";
   const reasonOk = reason.trim().length >= REASON_MIN && reason.trim().length <= REASON_MAX;
 
   const doApprove = () => {
@@ -247,25 +317,28 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
     );
   };
 
-  if (q.isPending) return <div className="space-y-3"><div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div><Skeleton className="h-48 rounded-2xl" /></div>;
+  if (q.isPending) return <div className="space-y-3"><div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-5">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div><Skeleton className="h-48 rounded-2xl" /></div>;
   if (q.isError || !d) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recce bills" />;
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {/* Fixed order (2026-12-08): Outstanding, Issued, Submitted, Approved, Excess, Rejected. Every figure is the backend's. */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
+        <Tile icon={Wallet} color="#DC2626" label="Outstanding Suspense" amount={d.suspense?.outstanding} sub={money} />
+        <Tile icon={Banknote} color="#2563EB" label="Issued Amount" amount={d.suspense?.issued} sub={money} />
         <Tile icon={ReceiptIndianRupee} color="#F59E0B" label="Submitted Bills & Amount" count={d.summary.submittedBillsCount} amount={d.summary.submittedBillsAmount} highlight={d.summary.submittedBillsCount > 0} />
-        <Tile icon={CheckCircle2} color="#16A34A" label="Approved · Settled" count={d.summary.settled.count} amount={d.summary.settled.amount} />
-        <Tile icon={XCircle} color="#DC2626" label="Rejected" count={d.summary.rejected.count} amount={d.summary.rejected.amount} />
-        <Tile icon={Wallet} color="#2563EB" label="All Bills" count={d.summary.total.count} amount={d.summary.total.amount} />
+        <Tile icon={CheckCircle2} color="#16A34A" label="Approved Amount" count={(d.summary.approved ?? d.summary.settled).count} amount={(d.summary.approved ?? d.summary.settled).amount} />
+        <Tile icon={AlertTriangle} color="#DC2626" label="Excess Amount" amount={d.suspense?.excess?.excessAmount} sub={d.suspense?.excess ? money : "Not available"} alert={(d.suspense?.excess?.excessAmount ?? 0) > 0} onClick={d.suspense?.excess ? () => setExcessOpen(true) : undefined} />
+        <Tile icon={XCircle} color="#DC2626" label="Rejected Amount" count={d.summary.rejected.count} amount={d.summary.rejected.amount} />
       </div>
+      {excessOpen && <ExcessModal projectId={projectId} userId={userId} scope={money} onClose={() => setExcessOpen(false)} />}
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
         <div className="mb-4 grid gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)]">
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Status
-            <Select value={status} onChange={(e) => setStatus(e.target.value as RecceBillStatus | "")} aria-label="Bill status">
-              <option value="">All statuses</option>
-              <option value="PENDING">Pending review</option>
+            <Select value={status} onChange={(e) => setStatus(e.target.value as RecceBillStatus)} aria-label="Bill status">
+                            <option value="PENDING">Pending review</option>
               <option value="SETTLED">Approved · Settled</option>
               <option value="REJECTED">Rejected</option>
             </Select>
@@ -284,7 +357,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
         </div>
 
         {d.bills.length === 0 ? (
-          <EmptyState icon={ReceiptIndianRupee} title="No bills" description={status || userId || range.from || range.to ? "No bill matches these filters." : "Bills submitted by the in-house recce team appear here."} />
+          <EmptyState icon={ReceiptIndianRupee} title="No bills" description={userId || range.from || range.to || status !== "PENDING" ? "No bill matches these filters." : "Bills submitted by the in-house recce team appear here."} />
         ) : (
           <ul className="space-y-3">
             {d.bills.map((b) => (

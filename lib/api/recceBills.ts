@@ -63,6 +63,19 @@ export interface CountAmount {
   count: number;
   amount: number;
 }
+/** The excess of the project (one person when filtered) exactly as the backend calculates it for the phone; never recalculated here. */
+export interface ProjectExcess {
+  excessAmount: number;
+  issued: number;
+  outstanding: number;
+  settled: number;
+  returned: number;
+  submittedBillsAmount: number;
+  submittedBillsCount: number;
+  billStatus: { pending: number; settling: number };
+  recognizedExpense: number;
+  people: { userId: string; name: string | null; excessAmount: number }[];
+}
 export interface RecceBillList {
   projectId: string;
   summary: {
@@ -70,9 +83,13 @@ export interface RecceBillList {
     pending: CountAmount;
     rejected: CountAmount;
     settled: CountAmount;
+    /** Approved by Recce Operations (approve = settle): SETTLING + SETTLED, current version of each bill once. Newer servers only. */
+    approved?: CountAmount;
     submittedBillsAmount: number;
     submittedBillsCount: number;
   };
+  /** Issued / outstanding suspense of this project from the backend ledger (one person when filtered). Shown as sent. */
+  suspense?: { issued: number; outstanding: number; scope: "PROJECT" | "PERSON"; excess?: ProjectExcess };
   people: { id: string; name: string }[];
   bills: RecceBill[];
 }
