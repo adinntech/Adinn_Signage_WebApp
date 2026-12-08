@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiPage } from "@/lib/api";
+import { api, apiBlob, apiPage, saveBlob } from "@/lib/api";
 import { qs } from "./common";
 
 export type ReviewStage = "OPS" | "CS";
@@ -283,6 +283,8 @@ export interface Workspace {
   shopPhotos?: WsPhoto[];
   /** Unit-wise record (older unit review screens only; the shop is decided as a whole). */
   unitBoards?: ReviewBoard[];
+  /** Optional sales manager contact of the shop (saved by the recce person); `cardUrl` is a short-lived link to the visiting card. */
+  salesManager?: { name: string; email: string; phone: string; card: { name: string; size: number; mimeType: string } | null; cardUrl: string | null; updatedAt: string | null } | null;
   summary?: UnitSummary | null;
   unitPhotoCategories?: string[];
   id: string;
@@ -388,6 +390,24 @@ export interface RecceConfig {
 
 const KEY = "recce-review";
 const B = "/recce-review";
+
+/** A report PDF the phone made for one submitted version (scope SHOP, language en / ta). Metadata only. */
+export interface RecceReport { id: string; versionNo: number; scope: string; lang: string; name: string; size: number; uploadedAt: string | null }
+export const useSubmissionReports = (id: string | null | undefined) =>
+  useQuery({ queryKey: [KEY, "reports", id], queryFn: () => api<RecceReport[]>(`${B}/submissions/${id}/reports`), enabled: !!id });
+/** Opens the report in a new tab (`download`: saves it). The bytes come through the API with the login; no public link. */
+export async function openSubmissionReport(id: string, r: RecceReport, download?: boolean) {
+  // Open the tab before the request, or the browser blocks it as a popup.
+  const tab = download ? null : window.open("", "_blank");
+  try {
+    const { blob, fileName } = await apiBlob(`${B}/submissions/${id}/reports/${r.id}/file?disposition=${download ? "attachment" : "inline"}`);
+    if (!tab) return saveBlob(blob, fileName ?? r.name);
+    tab.location.href = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+  } catch (e) {
+    tab?.close();
+    throw e;
+  }
+}
 
 export const useInbox = (f: InboxFilters) =>
   useQuery({ queryKey: [KEY, "inbox", f], queryFn: () => apiPage<InboxRow>(`${B}/inbox${qs({ ...f, limit: 20 })}`), placeholderData: keepPreviousData, refetchInterval: 60_000 });

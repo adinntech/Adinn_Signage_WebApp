@@ -1,0 +1,88 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { Download, ExternalLink, FileText, IdCard, Mail, Phone, UserRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
+import { errorMessage } from "@/lib/api";
+import { openSubmissionReport, useSubmissionReports, type RecceReport, type Workspace } from "@/lib/api/recceReview";
+import { fmtAt, RED } from "./ui";
+
+/** Shop Information extras of Recce Tracking: the sales manager contact and the report PDFs the phone made (both read only). */
+
+function Card({ icon: Icon, title, children }: { icon: typeof FileText; title: string; children: ReactNode }) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-[#EEF0F3]">
+      <h3 className="flex items-center gap-2.5 bg-gradient-to-r from-[#FEF2F2] via-[#FFF7F7] to-white px-4 py-2.5 text-sm font-bold text-[#111827]"><Icon className="size-4" style={{ color: RED }} aria-hidden />{title}</h3>
+      <div className="p-4">{children}</div>
+    </section>
+  );
+}
+
+export function SalesManagerCard({ w }: { w: Workspace }) {
+  const sm = w.salesManager;
+  return (
+    <Card icon={UserRound} title="Sales Manager">
+      {!sm ? <p className="text-xs text-[#6B7280]">No sales manager details added by the recce person.</p> : (
+        <div className="flex flex-wrap gap-4">
+          <dl className="min-w-0 flex-1 space-y-2.5 text-sm">
+            <div className="flex gap-2"><UserRound className="mt-0.5 size-4 shrink-0 text-[#6B7280]" aria-hidden /><div><dt className="sr-only">Name</dt><dd className="font-semibold text-[#111827]">{sm.name || "-"}</dd></div></div>
+            <div className="flex gap-2"><Phone className="mt-0.5 size-4 shrink-0 text-[#6B7280]" aria-hidden /><div><dt className="sr-only">Phone</dt><dd>{sm.phone ? <a href={`tel:${sm.phone}`} className="font-medium text-[#2563EB] hover:underline">{sm.phone}</a> : "-"}</dd></div></div>
+            <div className="flex min-w-0 gap-2"><Mail className="mt-0.5 size-4 shrink-0 text-[#6B7280]" aria-hidden /><div className="min-w-0"><dt className="sr-only">Email</dt><dd className="break-all">{sm.email ? <a href={`mailto:${sm.email}`} className="font-medium text-[#2563EB] hover:underline">{sm.email}</a> : "-"}</dd></div></div>
+            {sm.updatedAt && <p className="text-xs text-[#9CA3AF]">Updated {fmtAt(sm.updatedAt)}</p>}
+          </dl>
+          <div className="w-40 shrink-0">
+            <p className="mb-1 flex items-center gap-1 text-xs text-[#6B7280]"><IdCard className="size-3.5" aria-hidden />Visiting card</p>
+            {sm.cardUrl ? (
+              <a href={sm.cardUrl} target="_blank" rel="noreferrer" className="group relative block overflow-hidden rounded-xl border border-[#EEF0F3]" aria-label="Open visiting card">
+                {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
+                <img src={sm.cardUrl} alt="Sales manager visiting card" loading="lazy" className="aspect-[16/10] w-full bg-[#F8FAFC] object-cover" />
+                <span className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-md bg-black/45 text-white" aria-hidden><ExternalLink className="size-3.5" /></span>
+              </a>
+            ) : <div className="grid aspect-[16/10] place-items-center rounded-xl border border-dashed border-[#E5E7EB] bg-[#F9FAFB] text-[11px] text-[#9CA3AF]">Not added</div>}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+const sizeOf = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+export function RecceReports({ id }: { id: string }) {
+  const q = useSubmissionReports(id);
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const run = async (r: RecceReport, download: boolean) => {
+    setBusy(`${r.id}:${download}`);
+    try { await openSubmissionReport(id, r, download); } catch (e) { toast(errorMessage(e), "error"); } finally { setBusy(null); }
+  };
+  const list = q.data ?? [];
+  return (
+    <Card icon={FileText} title={`Recce Report PDF${list.length ? ` (${list.length})` : ""}`}>
+      {q.isLoading ? <p className="text-xs text-[#6B7280]">Loading reports…</p>
+        : q.isError ? <p className="text-xs text-[#B91C1C]">{errorMessage(q.error)}</p>
+        : !list.length ? <p className="text-xs text-[#6B7280]">No report PDF yet. The phone uploads it after the recce is submitted.</p>
+        : (
+          <ul className="space-y-2">
+            {list.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#EEF0F3] px-3 py-2">
+                <FileText className="size-5 shrink-0" style={{ color: RED }} aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[#111827]">
+                    <span className="rounded-md bg-[#111827] px-1.5 py-0.5 text-[11px] font-bold text-white">V{r.versionNo}</span>
+                    {r.scope === "SHOP" ? "Shop report" : r.scope} · {r.lang === "ta" ? "Tamil" : "English"}
+                  </p>
+                  <p className="truncate text-xs text-[#6B7280]" title={r.name}>{r.name} · {sizeOf(r.size)} · {fmtAt(r.uploadedAt)}</p>
+                </div>
+                <div className="flex gap-1.5">
+                  <Button size="sm" variant="outline" loading={busy === `${r.id}:false`} onClick={() => run(r, false)}><ExternalLink className="size-3.5" aria-hidden /> View</Button>
+                  <Button size="sm" variant="outline" loading={busy === `${r.id}:true`} onClick={() => run(r, true)} aria-label={`Download ${r.name}`}><Download className="size-3.5" aria-hidden /></Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+    </Card>
+  );
+}

@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import { Modal } from "@/components/ui/modal";
 import { markName } from "@/components/recce-review/board-review";
 import { BoardUnits, RenderTile } from "./board-units";
+import { RecceReports, SalesManagerCard } from "./shop-extras";
 import { allUnits, catLabel, fmtIst, personName } from "@/components/unit-review/unit-shared";
 import { useApprovalWorkspace } from "@/lib/api/projectApproval";
 import type { TrackShop } from "@/lib/api/projectTracking";
@@ -143,6 +144,10 @@ function Loaded({ w, shop }: { w: Workspace; shop: TrackShop }) {
         {tab === "info" && (
           <div className="space-y-4">
             <Facts shop={shop} w={w} />
+            <div className="grid gap-4 lg:grid-cols-2">
+              <SalesManagerCard w={w} />
+              <RecceReports id={w.id} />
+            </div>
             <BoardCards boards={boards} onOpen={setZoom} />
           </div>
         )}

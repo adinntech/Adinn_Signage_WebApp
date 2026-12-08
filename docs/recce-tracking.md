@@ -231,5 +231,8 @@ After changing the approval rule, run `npx tsx scripts/recalc-recce-approvals.ts
 
 - Units & Photos (2026-12-07): a shop with a unit record shows one card per unit (GSB quantity 2 = SS-01 and SS-02). Each card has its own Photos, Measurement & Q&A and Versions, and its own Approve / Rework (`POST /recce-review/submissions/:id/units/decision`). Units are approved one by one (no "Approve all"); an approved unit can be reverted with a reason. The shop status rolls up from its units on the server. It reuses `UnitReview` (`components/unit-review`) with `oneByOne` and `rejectLabel="Rework"`. Shops with no unit record keep the older board-wise screen and shop-level buttons.
 - Recce Review and the exports still do not use the unit-wise record.
+- Shop Information (2026-12-08) also shows two read-only cards (`shop-extras.tsx`):
+  - **Sales Manager**: name, phone, email and visiting card, from `salesManager` in the review workspace (the card is a short-lived link).
+  - **Recce Report PDF**: the phone-made PDFs in `reports[]` (version, language, size, date) with View / Download. It reads `GET /recce-review/submissions/:id/reports` and `.../reports/:reportId/file`; the bytes come through the API, so there is no public link.
 - Allocation shown here (Site) can differ from the Operations cost plan after a manual re-allocation.
 - Only the stage that approved can change its decision; the stage that became "Not needed" cannot act on that version.
