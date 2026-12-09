@@ -97,6 +97,19 @@ export interface RouteInfo { key: string; located: number; missing: number; road
 export interface LegLinks { key: string; shops: number; days: { day: number; stops: number; googleUrl: string }[] }
 export const fetchLegLinks = (pid: string, legKey: string) => api<LegLinks>(`/projects/${pid}/cost/legs/${encodeURIComponent(legKey)}/map-links`);
 
+/** The real road route (Google, two-wheeler) through shops in order and back to the start. `ok: false` carries the reason, never a made-up line. */
+export type RoadPath = { stops: number; missing: number } & ({ ok: true; provider: string | null; mode: string | null; km: number; minutes: number; path: [number, number][]; /** Per shop: `pin` = the exact spot of its address (like the Google Maps pin), `road` = where the road line meets it. */ stopsAt: { siteId: string; pin: { lat: number; lng: number }; road: { lat: number; lng: number }; exact: boolean }[]; /** Where the road line starts, in front of the start point. */ originRoad: { lat: number; lng: number } | null; /** What Google calls the spot the start point sits on. */ originAddress: string | null } | { ok: false; issue: string });
+/** Fetched once per route and kept for an hour (the server also caches it), because every road lookup is a paid Google call. */
+export function useRoadPath(pid: string, siteIds: string[], origin: { lat: number; lng: number } | null) {
+  return useQuery({
+    queryKey: ["road-path", pid, origin?.lat, origin?.lng, siteIds.join(",")],
+    queryFn: () => api<RoadPath>(`/projects/${pid}/cost/road-path`, { method: "POST", body: JSON.stringify({ siteIds, ...(origin ? { origin: { lat: origin.lat, lng: origin.lng } } : {}) }) }),
+    enabled: !!pid && siteIds.length > 0 && !!origin,
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  });
+}
+
 /** What Operations types for an area; the numbers come back from the server. */
 export interface LegInput {
   key: string;

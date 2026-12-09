@@ -14,7 +14,7 @@ import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { findPlace, useAddBase, useBases, useChoosePlan, useCost, useEditPlanShops, usePlanHistory, usePlanShops, useReadiness, useSuggestPlan, type Channel, type PlannerMode, type SuggestResult } from "@/lib/api/costing";
+import { findPlace, useAddBase, useBases, useChoosePlan, useCost, useEditPlanShops, usePlanHistory, usePlanShops, useReadiness, useRoadPath, useSuggestPlan, type Channel, type PlannerMode, type SuggestResult } from "@/lib/api/costing";
 import { useActiveVendors, useVendorSkills, type Vendor } from "@/lib/api/vendors";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -503,6 +503,16 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
   const origin = useMemo(() => ownOrigin ?? (base ? { name: base.name, lat: base.lat, lng: base.lng } : null), [ownOrigin, base]);
   // Each route's shops in visiting order (nearest next), so shops close to each other sit together in the list and on the map.
   const orderOf = useMemo(() => new Map(cards.map((c) => [c.key, routeOrder(c.shops, byId, origin)])), [cards, byId, origin]);
+  // The visiting order of the route being looked at (hovered, selected, the one of the shop clicked, or the only route): start point, then each shop with an arrow.
+  const watched = selected ?? hover ?? cards.find((c) => focusShop && c.shops.includes(focusShop))?.key ?? (cards.length === 1 ? cards[0]!.key : null);
+  // The real road route (Google) of that route; asked only after the pointer rests on a route for a moment, so passing over cards costs nothing.
+  const [roadFor, setRoadFor] = useState<string | null>(null);
+  useEffect(() => { const t = setTimeout(() => setRoadFor(watched), 400); return () => clearTimeout(t); }, [watched]);
+  const roadIds = useMemo(() => (roadFor ? (orderOf.get(roadFor) ?? []).filter((id) => { const s = byId.get(id); return s?.lat != null && s.lng != null; }) : []), [roadFor, orderOf, byId]);
+  const road = useRoadPath(projectId, roadIds, origin);
+  const roadOk = road.data?.ok ? road.data : null;
+  // Where Google placed each shop of the route on the road line (a shop given by its address is put where Google finds that address).
+  const placedAt = useMemo(() => (roadOk && watched === roadFor ? new Map(roadOk.stopsAt.map((p) => [p.siteId, p])) : null), [roadOk, watched, roadFor]);
   const { pins, paths } = useMemo(() => {
     const seen = new Map<string, number>();
     const lit = selected ?? hover;
@@ -510,23 +520,34 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
     const pins = cards.flatMap((c, i) => (orderOf.get(c.key) ?? c.shops).flatMap((id, pos) => {
       const s = byId.get(id);
       if (s?.lat == null || s.lng == null) return [];
+      const google = c.key === roadFor ? placedAt?.get(id) : undefined;
       // Shops with exactly the same position (found only down to the area) are spread a little so each can be seen and clicked.
       const k = `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`;
-      const n = seen.get(k) ?? 0; seen.set(k, n + 1);
+      const n = google ? 0 : (seen.get(k) ?? 0); if (!google) seen.set(k, n + 1);
       const a = n * 2.1; const r = 0.0007 * Math.sqrt(n);
-      const lat = s.lat + (n ? r * Math.sin(a) : 0), lng = s.lng + (n ? r * Math.cos(a) : 0);
+      const lat = google ? google.pin.lat : s.lat + (n ? r * Math.sin(a) : 0), lng = google ? google.pin.lng : s.lng + (n ? r * Math.cos(a) : 0);
       paths.set(c.key, [...(paths.get(c.key) ?? []), [lat, lng]]);
-      return [{ id, name: `${pos + 1}. ${s.name}`, sub: `${c.name}${s.location ? ` · ${s.location}` : ""}`, lat, lng, color: lit && lit !== c.key ? "#cbd5e1" : PALETTE[i % PALETTE.length]! }];
+      const where = google ? (google.exact ? "Exact spot of this address (Google)" : "Nearest spot Google found for this address") : "";
+      return [{ id, name: `${pos + 1}. ${s.name}`, sub: [c.name, s.location, s.address, where].filter(Boolean).join(" · "), lat, lng, color: lit && lit !== c.key ? "#cbd5e1" : PALETTE[i % PALETTE.length]! }];
     }));
     return { pins, paths };
-  }, [cards, byId, selected, hover, orderOf]);
-  // The visiting order of the route being looked at (hovered, selected, the one of the shop clicked, or the only route): start point, then each shop with an arrow.
-  const watched = selected ?? hover ?? cards.find((c) => focusShop && c.shops.includes(focusShop))?.key ?? (cards.length === 1 ? cards[0]!.key : null);
+  }, [cards, byId, selected, hover, orderOf, roadFor, placedAt]);
   const routes = useMemo(() => {
     const path = watched ? paths.get(watched) : undefined;
     const i = cards.findIndex((c) => c.key === watched);
-    return path?.length ? [{ color: PALETTE[Math.max(0, i) % PALETTE.length]!, coords: [...(origin ? [[origin.lat, origin.lng] as [number, number]] : []), ...path], arrows: true }] : [];
-  }, [watched, paths, cards, origin]);
+    const color = PALETTE[Math.max(0, i) % PALETTE.length]!;
+    // Road line when Google answered for this very route; until then (or if it fails) the straight visiting order, which the note under the map says.
+    if (roadOk && watched === roadFor) {
+      // The road line, plus a short dashed line from where the road ends to the exact pin (as in Google Maps).
+      const gap = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => Math.abs(a.lat - b.lat) + Math.abs(a.lng - b.lng) > 0.00004;
+      const links = [...roadOk.stopsAt.filter((p) => gap(p.road, p.pin)).map((p) => ({ from: p.road, to: p.pin })), ...(origin && roadOk.originRoad && gap(roadOk.originRoad, origin) ? [{ from: roadOk.originRoad, to: origin }] : [])];
+      return [{ color, coords: roadOk.path }, ...links.map((l) => ({ color, dashed: true, coords: [[l.from.lat, l.from.lng], [l.to.lat, l.to.lng]] as [number, number][] }))];
+    }
+    return path?.length ? [{ color, coords: [...(origin ? [[origin.lat, origin.lng] as [number, number]] : []), ...path], arrows: true }] : [];
+  }, [watched, paths, cards, origin, roadOk, roadFor]);
+  const roadNote = !watched ? null : road.isFetching || watched !== roadFor ? "Finding the road route…" : roadOk && watched === roadFor ? `Road route (Google, two-wheeler): ${roadOk.km} km, about ${Math.floor(roadOk.minutes / 60)} h ${roadOk.minutes % 60} min, round trip` : road.data && !road.data.ok ? `Road route not found: ${road.data.issue}. The line shown is only the visiting order, not roads.` : road.isError ? "Road route could not be loaded. The line shown is only the visiting order, not roads." : null;
+  // The start point pin, with the address Google gives for that spot (so a wrongly pinned start point is easy to see).
+  const mapOrigin = useMemo(() => (pinned ? { name: "New place", ...pinned } : origin ? { ...origin, address: roadOk?.originAddress ?? null } : null), [pinned, origin, roadOk]);
   // Clicking a shop in a route zooms the map to its point; a shop without a point can be placed by clicking the map.
   const onShopClick = (id: string) => {
     const s = byId.get(id);
@@ -656,7 +677,8 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
           {/* The map stays in view while the routes on the right scroll past it. When the routes are short nothing scrolls. */}
           <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
             <div className="flex flex-col gap-2 xl:sticky xl:top-3 xl:h-[calc(100dvh-1.5rem)] xl:self-start">
-              <div className="h-[360px] min-h-0 xl:h-auto xl:flex-1"><AllocationMap pins={pins} routes={routes} origin={pinned ? { name: "New place", ...pinned } : origin} height="100%" focusId={focusShop} onPick={canEdit && moving ? (lat, lng) => setPinned({ lat, lng }) : canEdit && placing ? placeShop : undefined} /></div>
+              <div className="h-[360px] min-h-0 xl:h-auto xl:flex-1"><AllocationMap pins={pins} routes={routes} origin={mapOrigin} height="100%" focusId={focusShop} onPick={canEdit && moving ? (lat, lng) => setPinned({ lat, lng }) : canEdit && placing ? placeShop : undefined} /></div>
+              {roadNote && <p className={cn("font-medium text-navy", F.small)}>{roadNote}</p>}
               <p className={cn("text-muted-foreground", F.small)}>{pins.length} of {total} shops are on the map{pins.length < total ? ". The others have no position yet; they are still counted in the cost." : "."}</p>
               <ul className={cn("flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground", F.small)}>{cards.map((c, i) => <li key={c.key} className="flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} aria-hidden />{c.name}</li>)}</ul>
             </div>
@@ -679,7 +701,7 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
         <section className="rounded-lg border border-border bg-muted/30 p-4 text-xs text-muted-foreground">
           <h4 className="mb-1 font-semibold text-navy">How the cost is worked out</h4>
           <ul className="list-disc space-y-0.5 pl-5">
-            <li>Distances are straight-line × 1.25 (estimated road km), not actual driving routes.</li>
+            <li>Travel km is the real two-wheeler road route from Google (start point, shops nearest first, back). Only if Google does not answer, an area shows a warning and uses a straight-line × 1.25 estimate.</li>
             <li>Field time = drive at 40 km/h + 45 min per shop, 9 working hours a day.</li>
             <li>In-house: food ₹{rates.foodPerDay}/day, stay ₹{rates.stayPerNight}/night, travel ₹{rates.fuelRatePerKm}/km (Recce cost km rate). Salary is not included.</li>
             <li>Vendors: only the ones listed in Vendors → Vendor master (&ldquo;Vendors with cost&rdquo;), with the price per shop saved there. A price above the company rate (₹{rates.vendorRatePerShop}) counts only after it is approved; waiting or rejected uses the company rate. Busy vendors are left out.</li>

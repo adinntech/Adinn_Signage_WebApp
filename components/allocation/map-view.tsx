@@ -6,7 +6,7 @@ import L from "leaflet";
 import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 
 export interface MapPin { id: string; name: string; sub?: string; lat: number; lng: number; color: string; label?: string }
-export interface MapRoute { color: string; coords: [number, number][]; /** Draw a direction arrow on every leg, so the visiting order can be followed. */ arrows?: boolean }
+export interface MapRoute { color: string; coords: [number, number][]; /** A short dashed link (for example from the road to the exact pin). */ dashed?: boolean; /** Draw a direction arrow on every leg, so the visiting order can be followed. */ arrows?: boolean }
 
 /** A small arrow in the middle of a leg, turned the way the trip goes. It never takes clicks, so it does not hide a pin. */
 function legArrow(a: [number, number], b: [number, number], color: string) {
@@ -20,7 +20,7 @@ function legArrow(a: [number, number], b: [number, number], color: string) {
 }
 export interface MapViewProps {
   pins: MapPin[];
-  origin?: { lat: number; lng: number; name: string } | null;
+  origin?: { lat: number; lng: number; name: string; /** The address of the start point, shown when its pin is clicked. */ address?: string | null | undefined } | null;
   routes?: MapRoute[];
   /** When set, a click on the map reports its position (used to place the start point or a shop). */
   onPick?: ((lat: number, lng: number) => void) | undefined;
@@ -72,7 +72,7 @@ export default function MapView({ pins, origin, routes = [], onPick, height = 46
         <Focus pin={focused} markers={markers} />
         {onPick && <Picker onPick={onPick} />}
         {focused && <CircleMarker center={[focused.lat, focused.lng]} radius={18} interactive={false} pathOptions={{ color: "#102449", weight: 3, fillColor: "#102449", fillOpacity: 0.12 }} />}
-        {routes.map((r, i) => <Polyline key={i} positions={r.coords} pathOptions={{ color: r.color, weight: 3, opacity: 0.8 }} />)}
+        {routes.map((r, i) => <Polyline key={i} positions={r.coords} pathOptions={{ color: r.color, weight: r.dashed ? 2 : 3, opacity: 0.8, ...(r.dashed ? { dashArray: "4 6" } : {}) }} />)}
         {routes.flatMap((r, i) => (r.arrows ? r.coords.slice(1).map((to, j) => {
           const from = r.coords[j]!;
           return <Marker key={`a${i}-${j}`} position={[(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]} icon={legArrow(from, to, r.color)} interactive={false} keyboard={false} />;

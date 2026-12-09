@@ -279,7 +279,8 @@ export function useSetApproval(pid: string) {
   return useMutation({
     mutationFn: ({ siteId, level, value, note }: { siteId: string; level: ApprovalLevel; value: ApprovalState; note?: string }) =>
       api<ApprovalSite>(`/sites/${siteId}/approval`, { method: "POST", body: JSON.stringify({ level, value, note }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sites", pid] }),
+    // The Next: Pre-setup button reads the cost readiness count, so refresh it too.
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["sites", pid] }); qc.invalidateQueries({ queryKey: ["cost", pid] }); },
   });
 }
 export function useApproveAll(pid: string) {
@@ -287,7 +288,7 @@ export function useApproveAll(pid: string) {
   return useMutation({
     mutationFn: (level: ApprovalLevel) =>
       api<{ approved: number; stillPending: number; waitingForAddress?: number }>(`/projects/${pid}/sites/approve-all`, { method: "POST", body: JSON.stringify({ level }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sites", pid] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["sites", pid] }); qc.invalidateQueries({ queryKey: ["cost", pid] }); },
   });
 }
 
@@ -297,7 +298,7 @@ export function useApproveSelected(pid: string) {
   return useMutation({
     mutationFn: (b: { level: ApprovalLevel; ids: string[] }) =>
       api<{ approved: number; selected: number; notApproved: number; alreadyApproved: number }>(`/projects/${pid}/sites/approve-selected`, { method: "POST", body: JSON.stringify(b) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sites", pid] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["sites", pid] }); qc.invalidateQueries({ queryKey: ["cost", pid] }); },
   });
 }
 
