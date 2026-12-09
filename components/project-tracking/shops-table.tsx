@@ -78,7 +78,7 @@ export function ShopsTable({ data, preset, onOpen }: { data: TrackingOverview; p
                 {q.data.items.map((s, i) => (
                   <tr key={s.siteId} className="cursor-pointer hover:bg-[#FAFAFB]" onClick={() => onOpen(s)}>
                     <td className="px-3 py-2.5 tabular-nums text-[#6B7280]">{(q.data.meta.page - 1) * q.data.meta.limit + i + 1}</td>
-                    <td className="px-3 py-2.5"><span className="block font-semibold text-[#111827]">{s.shopName ?? "-"}</span><span className="text-xs font-semibold text-[#D92D20]">#{s.siteCode}</span></td>
+                    <td className="px-3 py-2.5"><span className="block font-semibold text-[#111827]">{s.shopName || s.dealerName || "-"}</span><span className="text-xs font-semibold text-[#D92D20]">#{s.siteCode}</span></td>
                     <td className="px-3 py-2.5 text-[#374151]">{s.location ?? "-"}</td>
                     <td className="px-3 py-2.5"><span className="block text-[#111827]">{s.team ?? "-"}</span><span className="text-xs text-[#6B7280]">{s.channel === "VENDOR" ? "Vendor" : s.channel === "IN_HOUSE" ? "In-house" : "Not allocated"}</span></td>
                     <td className="px-3 py-2.5"><StatusBadge status={s.status} />{s.version > 1 && <span className="ml-1 text-[11px] font-semibold text-[#6B7280]">V{s.version}</span>}</td>
