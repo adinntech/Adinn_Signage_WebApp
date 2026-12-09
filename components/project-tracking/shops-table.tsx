@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useTrackingShops, type TrackingOverview, type TrackShop, type TrackShopFilters, type TrackStatus } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { fmtAt, STATUS, StatusBadge } from "./ui";
+import { ContactBadge } from "./shop-contact";
 
 const DECISION: Record<string, { label: string; cls: string }> = {
   PENDING: { label: "Pending", cls: "bg-[#FFFBEB] text-[#B45309]" },
@@ -81,7 +82,7 @@ export function ShopsTable({ data, preset, onOpen }: { data: TrackingOverview; p
                     <td className="px-3 py-2.5"><span className="block font-semibold text-[#111827]">{s.shopName || s.dealerName || "-"}</span><span className="text-xs font-semibold text-[#D92D20]">#{s.siteCode}</span></td>
                     <td className="px-3 py-2.5 text-[#374151]">{s.location ?? "-"}</td>
                     <td className="px-3 py-2.5"><span className="block text-[#111827]">{s.team ?? "-"}</span><span className="text-xs text-[#6B7280]">{s.channel === "VENDOR" ? "Vendor" : s.channel === "IN_HOUSE" ? "In-house" : "Not allocated"}</span></td>
-                    <td className="px-3 py-2.5"><StatusBadge status={s.status} />{s.version > 1 && <span className="ml-1 text-[11px] font-semibold text-[#6B7280]">V{s.version}</span>}</td>
+                    <td className="px-3 py-2.5"><StatusBadge status={s.status} />{s.version > 1 && <span className="ml-1 text-[11px] font-semibold text-[#6B7280]">V{s.version}</span>}{s.contact?.required && s.contact.status !== "CONTACT_CONFIRMED" && <span className="mt-1 block" title={s.contact.latestHoldReason?.label ?? undefined}><ContactBadge status={s.contact.status} /></span>}</td>
                     <td className="px-3 py-2.5 tabular-nums text-[#374151]">{s.version ? `${s.photoCount}${s.expectedPhotos ? ` / ${s.expectedPhotos}` : ""}` : "-"}</td>
                     <td className="px-3 py-2.5 text-xs text-[#374151]">{fmtAt(s.submittedAt)}</td>
                     <td className="px-3 py-2.5">{s.cs ? <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", DECISION[s.cs.decision]?.cls)}>{DECISION[s.cs.decision]?.label ?? s.cs.decision}</span> : <span className="text-xs text-[#9CA3AF]">-</span>}</td>
