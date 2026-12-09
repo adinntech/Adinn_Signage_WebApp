@@ -78,7 +78,7 @@ export function MeasurementStage({ project, canEdit, readOnly, hideAttachments }
     >
       {!hideAttachments && <BdAttachments project={project} canEdit={canEdit} readOnly={readOnly} />}
       <p className="rounded-lg bg-[#eef4ff] px-3 py-2 text-xs text-navy">Expected columns: <strong>Customer Name, District, Size (e.g. 10*4), Remarks, Address 1-3, Pin, PH, GST</strong>. The area is taken from the brackets in the name (e.g. “… (COLACHAL)”) or from Address 3, and is used for the map and distances.</p>
-      <SitesTab project={project} readOnly={readOnly} />
+      <SitesTab project={project} readOnly={readOnly} hideTotals={!!hideAttachments} />
       <AdditionalShops project={project} canEdit={canEdit} />
 
       <div className="grid gap-4 md:grid-cols-2">

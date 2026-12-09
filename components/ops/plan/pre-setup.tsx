@@ -2,6 +2,7 @@
 import { showMobile } from "@/lib/input-format";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { LocateShops } from "@/components/allocation/locate-shops";
 import { AllocationMap } from "@/components/allocation/map-loader";
@@ -9,12 +10,15 @@ import { useSetCoords, useSetOrigin } from "@/lib/api/allocation";
 import { History, Pencil, Save } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { findPlace, useAddBase, useBases, useChoosePlan, useCost, useEditPlanShops, usePlanHistory, usePlanShops, useReadiness, useRoadPath, useSuggestPlan, type Channel, type PlannerMode, type SuggestResult } from "@/lib/api/costing";
+import { findPlace, useAddBase, useBases, useChoosePlan, useCost, useEditLegTrip, useEditPlanShops, usePlanHistory, usePlanShops, useReadiness, useRoadPath, useSuggestPlan, type Channel, type PlanLeg, type PlannerMode, type SuggestResult } from "@/lib/api/costing";
+import { useRates } from "@/lib/api/recce-cost";
 import { useActiveVendors, useVendorSkills, type Vendor } from "@/lib/api/vendors";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -40,7 +44,7 @@ export function PlanHistory({ projectId }: { projectId: string }) {
             <span className="font-semibold text-navy">{r.user?.name ?? "User"}</span>
             {r.user?.role && <span className="text-xs text-muted-foreground">{r.user.role.replace(/_/g, " ").toLowerCase()}</span>}
             <span className="text-xs text-muted-foreground">{formatDateTime(r.at)}</span>
-            <Badge>{r.action === "PLAN_SHOPS_EDIT" ? "Shops edited" : r.action === "COST_SUGGEST_APPLY" ? "Suggestion used" : r.action === "COST_ASSIGN" ? "Assigned" : "Plan updated"}</Badge>
+            <Badge>{r.action === "PLAN_SHOPS_EDIT" ? "Shops edited" : r.action === "PLAN_TRIP_EDIT" ? "Trip & stay edited" : r.action === "COST_SUGGEST_APPLY" ? "Suggestion used" : r.action === "COST_ASSIGN" ? "Assigned" : "Plan updated"}</Badge>
           </p>
           {r.reason && <p className="mt-1 text-muted-foreground">{r.reason}</p>}
           {r.changes.length > 0 && (
@@ -50,6 +54,104 @@ export function PlanHistory({ projectId }: { projectId: string }) {
               ))}
             </ul>
           )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+type HistRow = NonNullable<ReturnType<typeof usePlanHistory>["data"]>[number];
+const addDays = (wall: string, n: number) => { const d = new Date(`${wall.slice(0, 10)}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) + wall.slice(10); };
+const nightsOf = (start: string, end: string) => (start.length >= 10 && end.length >= 10 ? Math.max(0, Math.round((Date.parse(`${end.slice(0, 10)}T00:00:00Z`) - Date.parse(`${start.slice(0, 10)}T00:00:00Z`)) / 86_400_000)) : 0);
+type Sched = { sd: string; st: string; ed: string; et: string };
+
+/** The recce window: start and end date and time. Every area's trip starts here; food and stay follow the Recce cost rate settings. */
+function ScheduleCard({ value, onChange, canEdit, busy, windows }: { value: Sched; onChange: (v: Sched) => void; canEdit: boolean; busy: boolean; windows: string | null }) {
+  const set = (k: keyof Sched, v: string) => onChange({ ...value, [k]: v });
+  const filled = value.sd && value.st && value.ed && value.et;
+  const bad = filled && `${value.ed}T${value.et}` <= `${value.sd}T${value.st}`;
+  return (
+    <section className="rounded-lg border border-border bg-surface p-4" aria-label="Recce schedule">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-navy">Recce schedule</h3>
+          <p className="text-xs text-muted-foreground">When the recce starts and ends. Each area&apos;s trip starts on the start date and lasts the days it needs; food and stay are worked out from these dates.</p>
+        </div>
+        {busy && <span role="status" className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-navy">Recalculating…</span>}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3 2xl:grid-cols-4">
+        <Field label="Recce start date" htmlFor="sc-sd"><Input id="sc-sd" type="date" disabled={!canEdit} value={value.sd} onChange={(e) => set("sd", e.target.value)} /></Field>
+        <Field label="Start time" htmlFor="sc-st"><Input id="sc-st" type="time" disabled={!canEdit} value={value.st} onChange={(e) => set("st", e.target.value)} /></Field>
+        <Field label="Recce end date" htmlFor="sc-ed" error={bad ? "End must be after the start" : undefined}><Input id="sc-ed" type="date" disabled={!canEdit} min={value.sd} value={value.ed} onChange={(e) => set("ed", e.target.value)} /></Field>
+        <Field label="End time" htmlFor="sc-et"><Input id="sc-et" type="time" disabled={!canEdit} value={value.et} onChange={(e) => set("et", e.target.value)} /></Field>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">{filled && !bad ? `${nightsOf(`${value.sd}T${value.st}`, `${value.ed}T${value.et}`) + 1} calendar day(s) in the window.` : "Fill all four to use these dates. Until then the earlier day estimate is used."}{windows ? ` Meal times (Rate settings): ${windows}.` : ""}</p>
+    </section>
+  );
+}
+
+/** Operations edits one area's trip dates and stay. Everything is worked out again by the server; the change and its reason go to the history. */
+function EditTrip({ projectId, leg, plan, edits, onClose }: { projectId: string; leg: PlanLeg; plan: { start: string; end: string } | null; edits: HistRow[]; onClose: () => void }) {
+  const toast = useToast();
+  const save = useEditLegTrip(projectId);
+  const [tomorrow] = useState(() => new Date(Date.now() + 86_400_000 + 330 * 60_000).toISOString().slice(0, 10));
+  const own = leg.scheduled && leg.tripStart && leg.tripEnd;
+  const [start, setStart] = useState(own ? leg.tripStart! : plan?.start ?? `${tomorrow}T08:00`);
+  const [end, setEnd] = useState(own ? leg.tripEnd! : plan ? addDays(plan.start, Math.max(0, leg.calc.inHouse.nights)).slice(0, 10) + plan.end.slice(10) : `${tomorrow}T20:00`);
+  const [stay, setStay] = useState<"RULE" | "ALLOW" | "REFUSE">(leg.stayOverride === true ? "ALLOW" : leg.stayOverride === false ? "REFUSE" : "RULE");
+  const [amount, setAmount] = useState(leg.stayAmountOverride != null ? String(leg.stayAmountOverride) : "");
+  const [stayWhy, setStayWhy] = useState(leg.stayReason ?? "");
+  const [why, setWhy] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const nights = nightsOf(start, end);
+  const c = leg.calc.inHouse;
+  const needStayWhy = stay !== "RULE" || amount !== "";
+  const mine = edits.filter((e) => e.changes.some((x) => String(x.field).startsWith(`${leg.name}: `)));
+  const submit = () => {
+    const e: Record<string, string> = {};
+    if (!start) e.tripStart = "Pick the start";
+    if (!end) e.tripEnd = "Pick the end";
+    if (start && end && end <= start) e.tripEnd = "The trip must end after it starts";
+    if (needStayWhy && stayWhy.trim().length < 3) e.stayReason = "Say why the stay is changed";
+    if (why.trim().length < 5) e.reason = "Say why you are changing it (at least 5 characters)";
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    save.mutate({ key: leg.key, body: { tripStart: start, tripEnd: end, stayOverride: stay === "ALLOW" ? true : stay === "REFUSE" ? false : null, stayAmountOverride: amount === "" ? null : Number(amount), stayReason: needStayWhy ? stayWhy.trim() : null, reason: why.trim() } }, {
+      onSuccess: () => { toast("Trip and stay updated. The cost is worked out again"); onClose(); },
+      onError: (er) => { const m = errorMessage(er); setErrors({ reason: m }); toast(m, "error"); },
+    });
+  };
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} persistent title={`Trip & stay · ${leg.name}`} description={`Now: ${c.days} day(s), ${c.nights} night(s), ${c.meals} meal(s) · food ${inr(c.food)} · stay ${inr(c.stay)} · in-house ${inr(c.total)}`}
+      footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button onClick={submit} loading={save.isPending}>Save and recalculate</Button></div>}>
+      <div className="space-y-3 text-sm">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Trip starts" htmlFor="et-s" error={errors.tripStart}><Input id="et-s" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+          <Field label="Trip ends" htmlFor="et-e" error={errors.tripEnd}><Input id="et-e" type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+          <Field label="Nights away" htmlFor="et-n" hint="Changing the nights moves the end date to match"><Input id="et-n" inputMode="numeric" maxLength={2} value={String(nights)} onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, "").slice(0, 2) || 0); if (start) setEnd(addDays(start, n).slice(0, 10) + (end.slice(10) || "T18:00")); }} /></Field>
+          <Field label="Stay" htmlFor="et-stay" hint="Normally follows the rule (enough shops in the area)"><Select id="et-stay" value={stay} onChange={(e) => setStay(e.target.value as typeof stay)}><option value="RULE">Follow the rule</option><option value="ALLOW">Allow stay</option><option value="REFUSE">Do not allow stay</option></Select></Field>
+          <Field label="Fix the stay amount (₹, whole trip)" htmlFor="et-amt" hint="Leave blank to use nights × the night rate"><Input id="et-amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} /></Field>
+          {needStayWhy && <Field label="Why is the stay changed? *" htmlFor="et-sw" error={errors.stayReason}><Input id="et-sw" maxLength={500} value={stayWhy} onChange={(e) => setStayWhy(e.target.value)} /></Field>}
+        </div>
+        <Field label="Reason for this change *" htmlFor="et-why" error={errors.reason} hint="Saved in the history with your name and the time"><Input id="et-why" maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Field>
+        <div className="rounded-lg border border-border">
+          <p className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-semibold text-navy">Earlier changes to this area ({mine.length})</p>
+          {mine.length === 0 ? <p className="px-3 py-2 text-xs text-muted-foreground">No changes yet.</p> : <TripEdits rows={mine} area={leg.name} />}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** The trip & stay changes of one area: who, when, why, and each old value against the new one. */
+function TripEdits({ rows, area }: { rows: HistRow[]; area: string }) {
+  return (
+    <ol className="max-h-56 divide-y divide-border overflow-y-auto text-xs">
+      {rows.map((r) => (
+        <li key={r._id} className="px-3 py-2">
+          <p><span className="font-semibold text-navy">{r.user?.name ?? "User"}</span> <span className="text-muted-foreground">{formatDateTime(r.at)}</span></p>
+          {r.reason && <p className="text-muted-foreground">{r.reason}</p>}
+          <ul className="mt-0.5 space-y-0.5">{r.changes.filter((c) => String(c.field).startsWith(`${area}: `)).map((c, i) => <li key={i}><span className="font-medium text-navy">{String(c.field).slice(area.length + 2)}</span>: {c.oldValue != null && <span className="text-muted-foreground line-through">{String(c.oldValue)}</span>} {c.newValue != null && <span>{String(c.newValue)}</span>}</li>)}</ul>
         </li>
       ))}
     </ol>
@@ -196,7 +298,7 @@ function Donut({ parts, total, hover, onHover }: { parts: Slice[]; total: number
   let acc = 0;
   const active = parts.find((p) => p.key === hover);
   return (
-    <svg viewBox="0 0 200 200" role="img" aria-label={`Budget ${inr(total)} split by area`} className="size-52 shrink-0">
+    <svg viewBox="0 0 200 200" role="img" aria-label={`Budget ${inr(total)} split by area`} className="size-44 shrink-0 2xl:size-52">
       <circle cx="100" cy="100" r={R} fill="none" stroke="#e5e7eb" strokeWidth={W} />
       {total > 0 && parts.map((p) => {
         const len = (p.value / total) * C;
@@ -329,9 +431,9 @@ function VendorPicker({ label, vendors, disabled, onPick }: { label: string; ven
   );
 }
 
-function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, focusId, placingId, onFocusShop, onMap, canEdit, vendors, onChoose, onPreview, onEdit, busy }: {
+function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, focusId, placingId, onFocusShop, onMap, canEdit, vendors, onChoose, onPreview, onEdit, onTrip, edits, busy }: {
   c: AreaCard; color: string; hot: boolean; onHot: (on: boolean) => void; selected: boolean; onSelect: () => void; shopNames: string[]; shopList: { id: string; name: string; pinned: boolean }[]; focusId: string | null; placingId: string | null; onFocusShop: (id: string) => void; onMap: number; canEdit: boolean; vendors: Vendor[];
-  onChoose: (channel: Channel, vendorId?: string) => void; onPreview: (channel: Channel, vendorId?: string) => void; onEdit: () => void; busy: boolean;
+  onChoose: (channel: Channel, vendorId?: string) => void; onPreview: (channel: Channel, vendorId?: string) => void; onEdit: () => void; onTrip: () => void; edits: HistRow[]; busy: boolean;
 }) {
   /** A saved plan changes at once; on the unsaved suggestion the pick is kept until "Use this plan". */
   const pick = (channel: Channel, vendorId?: string) => (c.saved ? onChoose(channel, vendorId) : onPreview(channel, vendorId));
@@ -344,6 +446,7 @@ function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, f
         <span className={cn("rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground", F.small)}>{c.shops.length} shop{c.shops.length > 1 ? "s" : ""}{onMap < c.shops.length ? ` · ${onMap} on map` : ""}</span>
         {c.routeKm > 0 && <span className={cn("rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground", F.small)}>{Math.round(c.routeKm * 100) / 100} km round trip</span>}
         {canEdit && c.saved && <Button size="sm" variant="outline" className="ml-auto" onClick={(e) => { e.stopPropagation(); onEdit(); }}><Pencil className="size-3.5" aria-hidden /> Edit shops</Button>}
+        {canEdit && c.saved && c.channel === "IN_HOUSE" && <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); onTrip(); }}><Pencil className="size-3.5" aria-hidden /> Edit trip & stay</Button>}
       </header>
       <details className={cn("mt-2 text-muted-foreground", F.small)} onClick={(e) => e.stopPropagation()}>
         <summary className="cursor-pointer select-none truncate">{shopNames.slice(0, 3).join(" · ")}{shopNames.length > 3 ? ` +${shopNames.length - 3} more` : ""}</summary>
@@ -370,6 +473,12 @@ function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, f
         </OptionPanel>
       </div>
       <Compare c={c} />
+      {edits.length > 0 && (
+        <details className={cn("mt-2 rounded-xl border border-border", F.small)} onClick={(e) => e.stopPropagation()}>
+          <summary className="cursor-pointer select-none px-3 py-2 font-semibold text-navy">Trip & stay changes ({edits.length})</summary>
+          <div className="border-t border-border"><TripEdits rows={edits} area={c.name} /></div>
+        </details>
+      )}
 
       {c.candidates.some((v) => v.name !== c.vendorName) && (
         <details className={cn("mt-3 rounded-xl border border-border", F.small)} onClick={(e) => e.stopPropagation()}>
@@ -405,7 +514,7 @@ const vendorNote = (shops: number, rate: number, source: "VENDOR" | "COMPANY" | 
  * in-house team against the vendor with the cost lines and the gap between them, the budget is shown as a ring chart, and
  * Operations can use the suggestion, then change who does a route or add / remove shops. Changes go to the history.
  */
-export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
+export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string; canEdit: boolean; /** Where the plan summary and "Use this plan" are drawn (the step footer bar). */ actionSlot: HTMLElement | null }) {
   const toast = useToast();
   const suggest = useSuggestPlan(projectId);
   const choose = useChoosePlan(projectId);
@@ -439,10 +548,25 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
   const first = useRef(false);
   /** Operations' own pick per route on the unsaved suggestion (area key -> vendor id or IN_HOUSE); sent with "Use this plan". */
   const [picks, setPicks] = useState<Record<string, string>>({});
+  const [sch, setSch] = useState<Sched>({ sd: "", st: "07:00", ed: "", et: "18:00" });
+  const [tripFor, setTripFor] = useState<string | null>(null);
+  const hist = usePlanHistory(projectId);
+  const rateInfo = useRates();
+  const mealWindows = rateInfo.data ? (["breakfast", "lunch", "dinner"] as const).map((m) => `${rateInfo.data.rates[m].from}-${rateInfo.data.rates[m].to}`).join(" | ") : null;
+  const schedule = sch.sd && sch.st && sch.ed && sch.et && `${sch.ed}T${sch.et}` > `${sch.sd}T${sch.st}` ? { start: `${sch.sd}T${sch.st}`, end: `${sch.ed}T${sch.et}` } : undefined;
+  const scheduleKey = schedule ? `${schedule.start}|${schedule.end}` : "";
+  const savedSchedule = cost.data?.plan.schedule ?? null;
+  const loadedSchedule = useRef(false);
+  // The recce window already saved with the plan fills the boxes once.
+  useEffect(() => {
+    if (loadedSchedule.current || !savedSchedule) return;
+    loadedSchedule.current = true;
+    setSch({ sd: savedSchedule.start.slice(0, 10), st: savedSchedule.start.slice(11, 16), ed: savedSchedule.end.slice(0, 10), et: savedSchedule.end.slice(11, 16) });
+  }, [savedSchedule]);
   const byId = useMemo(() => new Map((shops.data ?? []).map((s) => [s.id, s])), [shops.data]);
 
   const run = (apply: boolean, over?: { mode?: PlannerMode; skills?: string[]; require?: boolean }) =>
-    suggest.mutate({ skills: over?.skills ?? picked, requireSkills: over?.require ?? require, apply, groupBy: "area", mode: over?.mode ?? mode, ...(apply && Object.keys(picks).length ? { overrides: picks } : {}) }, {
+    suggest.mutate({ skills: over?.skills ?? picked, requireSkills: over?.require ?? require, apply, groupBy: "area", mode: over?.mode ?? mode, ...(schedule ? { schedule } : {}), ...(apply && Object.keys(picks).length ? { overrides: picks } : {}) }, {
       onSuccess: (r) => { setPicks({}); setResult(apply ? null : r); if (apply) toast("Plan saved. Now you can change who does a route or edit its shops"); },
       onError: (e) => toast(errorMessage(e), "error"),
     });
@@ -451,6 +575,16 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
     if (!first.current && ready?.verified) { first.current = true; run(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready?.verified]);
+  // Changing the schedule works the plan out again (a moment after the last key press).
+  const lastSchedule = useRef("");
+  useEffect(() => {
+    if (!first.current || scheduleKey === lastSchedule.current) return;
+    lastSchedule.current = scheduleKey;
+    if (!scheduleKey) return;
+    const t = setTimeout(() => run(false), 500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scheduleKey]);
   const change = (o: { mode?: PlannerMode; skills?: string[]; require?: boolean }) => {
     if (o.mode) setMode(o.mode);
     if (o.skills) setPicked(o.skills);
@@ -497,6 +631,8 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
   const allVendor = cards.reduce((a, c) => a + (c.vendor?.total ?? c.inHouse.total), 0);
   const total = cards.reduce((a, c) => a + c.shops.length, 0);
   const inShops = cards.filter((c) => c.channel === "IN_HOUSE").reduce((a, c) => a + c.shops.length, 0);
+  // A suggestion matters only when it differs from what is already saved (who does each route, and its shops).
+  const dirty = !!result && (!saved.length || cards.length !== saved.length || cards.some((c) => { const s = saved.find((l) => l.key === c.key); return !s || (s.channel ?? null) !== c.channel || (s.vendor ?? null) !== c.vendorId || s.shops !== c.shops.length; }));
 
   const ownOrigin = cost.data?.project.origin;
   const base = result?.base;
@@ -613,7 +749,9 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
       {suggest.isError && <ErrorState error={suggest.error} onRetry={() => run(false)} />}
       {suggest.isPending && !cards.length && <p role="status" className="rounded-lg border border-border bg-surface p-4 text-sm text-muted-foreground">Reading the shops, finding vendors and working out the cost…</p>}
 
-      <section className="grid gap-4 rounded-lg border border-border bg-surface p-4 md:grid-cols-2" aria-label="Start point and shop positions">
+      {/* Start point and schedule share one row on a desktop, so less scrolling before the map. */}
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+      <section className="grid gap-4 rounded-lg border border-border bg-surface p-4 2xl:grid-cols-2" aria-label="Start point and shop positions">
         <div>
           <h3 className="text-sm font-semibold text-navy">Start point</h3>
           <p className="text-xs text-muted-foreground">Where the in-house team starts from. Travel cost is counted from here.</p>
@@ -644,45 +782,31 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
         </div>
       </section>
 
+      {ready && ready.verified > 0 && <ScheduleCard value={sch} onChange={setSch} canEdit={canEdit} busy={suggest.isPending} windows={mealWindows} />}
+      </div>
+
       {cards.length > 0 && (
         <>
-          <section className="grid gap-5 rounded-2xl border border-border bg-surface p-4 shadow-soft 2xl:grid-cols-[auto_minmax(0,1fr)] 2xl:p-6" aria-label="Budget control">
+          <section className="grid gap-5 rounded-2xl border border-border bg-surface p-4 shadow-soft xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] 2xl:p-6" aria-label="Budget control">
             <div className="flex flex-wrap items-center gap-5">
               <Donut total={chosen} hover={hover} onHover={setHover} parts={cards.map((c, i) => ({ key: c.key, label: c.name, sub: c.channel === "VENDOR" ? c.vendorName ?? "Vendor" : "In-house", value: costOf(c), color: PALETTE[i % PALETTE.length]! }))} />
-              <ul className="min-w-64 flex-1 space-y-1.5">
-                {cards.map((c, i) => (
-                  <li key={c.key} onMouseEnter={() => setHover(c.key)} onMouseLeave={() => setHover(null)} className={cn("flex cursor-pointer items-center gap-3 rounded-xl px-2 py-1.5 transition-colors", hover === c.key ? "bg-muted" : "hover:bg-muted/50")}>
-                    <span className="flex size-12 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums text-white shadow-sm transition-transform duration-200 2xl:size-14 2xl:text-xs" style={{ background: PALETTE[i % PALETTE.length], transform: hover === c.key ? "scale(1.14)" : "none" }}>{inr(costOf(c))}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className={cn("block truncate font-medium text-navy", F.body)}>{c.name}</span>
-                      <span className={cn("block truncate text-muted-foreground", F.small)}>{c.channel === "VENDOR" ? c.vendorName ?? "Vendor" : "In-house team"} · {chosen ? Math.round((costOf(c) / chosen) * 100) : 0}% of budget</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
             </div>
-            <div className="grid content-start gap-3 grid-cols-2 lg:grid-cols-4 2xl:grid-cols-2">
+            <div className="grid grid-cols-2 content-start gap-3">
               <Tile strong label={result ? "Suggested budget" : "Chosen budget"} value={inr(chosen)} hint={`${total} shops · ${inShops} in-house, ${total - inShops} vendor`} />
               <Tile label="If all in-house" value={inr(allIn)} hint={allIn > chosen ? `${inr(allIn - chosen)} more than the plan` : "same as the plan"} />
               <Tile label="If all vendor" value={inr(allVendor)} hint={allVendor > chosen ? `${inr(allVendor - chosen)} more than the plan` : "same as the plan"} />
               <Tile label="Saved vs the dearer way" value={inr(Math.max(allIn, allVendor) - chosen)} hint="what this plan keeps in budget" />
             </div>
           </section>
-          {result && canEdit && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-4 py-3">
-              <p className="text-sm text-muted-foreground">This is a suggestion. Nothing is saved until you use it.</p>
-              <Button loading={suggest.isPending} onClick={() => run(true)}><Save className="size-4" aria-hidden /> Use this plan</Button>
-            </div>
-          )}
-          {/* The map stays in view while the routes on the right scroll past it. When the routes are short nothing scrolls. */}
+          {/* Both sides are sticky: whichever side is taller scrolls with the page, the other one stays in view beside it (no empty gap). */}
           <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-            <div className="flex flex-col gap-2 xl:sticky xl:top-3 xl:h-[calc(100dvh-1.5rem)] xl:self-start">
+            <div className="flex flex-col gap-2 xl:sticky xl:top-24 xl:h-[max(22rem,calc(100dvh-13rem))] xl:self-start">
               <div className="h-[360px] min-h-0 xl:h-auto xl:flex-1"><AllocationMap pins={pins} routes={routes} origin={mapOrigin} height="100%" focusId={focusShop} onPick={canEdit && moving ? (lat, lng) => setPinned({ lat, lng }) : canEdit && placing ? placeShop : undefined} /></div>
               {roadNote && <p className={cn("font-medium text-navy", F.small)}>{roadNote}</p>}
               <p className={cn("text-muted-foreground", F.small)}>{pins.length} of {total} shops are on the map{pins.length < total ? ". The others have no position yet; they are still counted in the cost." : "."}</p>
               <ul className={cn("flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground", F.small)}>{cards.map((c, i) => <li key={c.key} className="flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} aria-hidden />{c.name}</li>)}</ul>
             </div>
-            <div className="min-w-0 space-y-3">
+            <div className="min-w-0 space-y-3 xl:sticky xl:top-24 xl:self-start">
               {cards.map((c, i) => (
                 <Card key={c.key} c={c} color={PALETTE[i % PALETTE.length]!} hot={hover === c.key} onHot={(on) => setHover(on ? c.key : null)} selected={selected === c.key} onSelect={() => setSelected(selected === c.key ? null : c.key)} canEdit={canEdit} vendors={vendors.data ?? []} busy={choose.isPending} onMap={onMapOf(c)}
                   shopNames={(orderOf.get(c.key) ?? c.shops).map((id) => byId.get(id)?.name ?? "").filter(Boolean)}
@@ -690,7 +814,8 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
                   focusId={focusShop} placingId={placing} onFocusShop={onShopClick}
                   onPreview={(channel, vendorId) => setPicks((p) => ({ ...p, [c.key]: channel === "IN_HOUSE" ? "IN_HOUSE" : vendorId! }))}
                   onChoose={(channel, vendorId) => choose.mutate({ areaKey: c.key, channel, ...(vendorId ? { vendorId } : {}) }, { onSuccess: () => toast("Saved in the planning history"), onError: (e) => toast(errorMessage(e), "error") })}
-                  onEdit={() => setEditing({ key: c.key, name: c.name })} />
+                  onEdit={() => setEditing({ key: c.key, name: c.name })}
+                  onTrip={() => setTripFor(c.key)} edits={(hist.data ?? []).filter((r) => r.action === "PLAN_TRIP_EDIT" && r.changes.some((x) => String(x.field).startsWith(`${c.name}: `)))} />
               ))}
             </div>
           </div>
@@ -715,6 +840,21 @@ export function PreSetup({ projectId, canEdit }: { projectId: string; canEdit: b
         {showHistory && <div className="border-t border-border"><PlanHistory projectId={projectId} /></div>}
       </section>
 
+      {/* The plan summary and "Use this plan" live in the step footer bar (between Back and Next), so there is one bar, not two. Disabled until the suggestion differs from the saved plan. */}
+      {cards.length > 0 && canEdit && actionSlot && createPortal(
+        <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-5 gap-y-1" role="region" aria-label="Plan action">
+          <p className="text-sm font-semibold text-navy" title={dirty ? "Press Use this plan to save it." : undefined}>{dirty ? "Suggested plan, not saved yet" : saved.length ? "Plan saved" : "Working out the plan…"}</p>
+          <dl className="flex gap-5 text-sm">
+            <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Shops</dt><dd className="font-semibold tabular-nums text-navy">{total}</dd></div>
+            <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Cost</dt><dd className="font-semibold tabular-nums text-navy">{inr(chosen)}</dd></div>
+            <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Per shop</dt><dd className="font-semibold tabular-nums text-navy">{inr(total ? chosen / total : 0)}</dd></div>
+          </dl>
+          <Button size="sm" disabled={!dirty} loading={suggest.isPending && !!suggest.variables?.apply} onClick={() => run(true)}><Save className="size-4" aria-hidden /> Use this plan</Button>
+        </div>,
+        actionSlot,
+      )}
+
+      {tripFor && (() => { const leg = cost.data?.plan.legs.find((l) => l.key === tripFor); return leg ? <EditTrip projectId={projectId} leg={leg} plan={savedSchedule} edits={(hist.data ?? []).filter((r) => r.action === "PLAN_TRIP_EDIT")} onClose={() => setTripFor(null)} /> : null; })()}
       {editing && <EditShops projectId={projectId} areaKey={editing.key} areaName={editing.name} onClose={() => setEditing(null)} />}
     </div>
   );

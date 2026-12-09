@@ -29,8 +29,6 @@ export const OPS_STAGE_LABEL: Record<string, string> = {
 };
 export const OPS_NEXT: Record<string, { to: "PLANNING" | "IN_PROGRESS" | "CLIENT_APPROVAL" | "COMPLETED"; label: string }> = {
   RECCE_ASSIGNED: { to: "PLANNING", label: "Start Planning" },
-  PLANNING: { to: "IN_PROGRESS", label: "Start Recce" },
-  IN_PROGRESS: { to: "CLIENT_APPROVAL", label: "Send for Approval" },
   CLIENT_APPROVAL: { to: "COMPLETED", label: "Mark Completed" },
 };
 

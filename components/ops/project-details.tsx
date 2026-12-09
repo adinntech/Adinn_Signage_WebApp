@@ -1,11 +1,12 @@
 "use client";
 import { showMobile } from "@/lib/input-format";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Ban, ChevronRight, FileText, History, MapPin, MessageSquareText, Store, Users, ClipboardList, CalendarRange, Megaphone, UserCheck, type LucideIcon } from "lucide-react";
-import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { ArrowLeft, ArrowRight, Ban, ChevronDown, ChevronRight, MapPin, Store, Users, ClipboardList, CalendarRange, Megaphone, UserCheck, type LucideIcon } from "lucide-react";
+import { Tabs } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { ErrorState } from "@/components/ui/states";
@@ -28,8 +29,6 @@ import { BoardOptions } from "./board-options";
 import { MeasurementStage } from "./measurement-stage";
 import { PlanReview } from "./plan/plan-review";
 import { PreSetup } from "./plan/pre-setup";
-import { ActivityTimeline, ProjectNotes } from "./project-activity";
-import { ProjectDocumentsPanel } from "./project-documents-panel";
 import { RequirementPanel } from "./requirement-panel";
 import { ShopDetailsStage } from "./shop-details-stage";
 
@@ -89,20 +88,34 @@ export function ProjectDetails() {
   const [step, setStepState] = useState(() => {
     try { const v = Number(window.localStorage.getItem(stepKey)); return Number.isInteger(v) && v >= 0 && v <= 3 ? v : 0; } catch { return 0; } // storage unavailable: start at step 1
   });
+  const reduce = useReducedMotion();
+  const planRef = useRef<HTMLElement>(null);
+  const [leaving, setLeaving] = useState(false);
+  // The project and POC cards show on the first step only; later steps fold them away (the header button brings them back).
+  const [detailsOpen, setDetailsOpen] = useState(step === 0);
+  // The footer bar has one slot in the middle; the Pre-setup step puts its "Use this plan" controls there (one bar, not two).
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   const setStep = (n: number) => {
-    setStepState(n);
     try { localStorage.setItem(stepKey, String(n)); } catch { /* ignore */ }
+    setDetailsOpen(n === 0);
+    if (reduce) { setStepState(n); planRef.current?.scrollIntoView({ behavior: "auto", block: "start" }); return; }
+    // The old step fades and the project cards above fold away; once they are folded the step is swapped, the new one fades in
+    // and the page glides to the top of the planning card. Nothing moves while the layout is still changing, so nothing jumps.
+    setLeaving(true);
+    window.setTimeout(() => {
+      setStepState(n);
+      setLeaving(false);
+      window.requestAnimationFrame(() => planRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }, 340);
   };
   const ready = useReadiness(id).data;
   const cost = useCost(id);
   const [drawer, setDrawer] = useState(false);
-  // Notification links such as ?tab=documents jump to that section.
+  // Notification links such as ?tab=shops jump to that section.
   const wanted = useSearchParams().get("tab");
-  const [lowerTab, setLowerTab] = useState<"documents" | "history" | "notes">(wanted === "history" || wanted === "notes" ? wanted : "documents");
   useEffect(() => {
     if (!wanted || !loaded) return;
-    const inTabs = wanted === "documents" || wanted === "history" || wanted === "notes";
-    document.getElementById(inTabs ? "project-tabs" : wanted)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById(wanted)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [wanted, loaded]);
 
   if (project.isPending) return <p role="status" className="p-6 text-sm text-muted-foreground">Loading project…</p>;
@@ -116,6 +129,8 @@ export function ProjectDetails() {
   const cancelled = p.status === "CANCELLED" || lost;
   const canWork = can("sites:write") && !cancelled;
   const planning = p.status !== "RECCE_ASSIGNED"; // the work area opens once planning has started
+  const foldable = planning && !aso && !cancelled; // only the planning steps fold the cards away
+  const showDetails = !foldable || detailsOpen;
   const h = handover.data;
   // Projects from an order: the primary POC as handed over (it may have no email, so it is not among p.contacts).
   const primary = handover.data?.primaryContact ?? null;
@@ -150,10 +165,16 @@ export function ProjectDetails() {
         {next && canWork && (
           <Button className="bg-navy hover:bg-navy/90" loading={advance.isPending} onClick={advanceStage}>{next.label} <ArrowRight className="size-4" aria-hidden /></Button>
         )}
+        {foldable && (
+          <Button variant="ghost" size="sm" aria-expanded={showDetails} onClick={() => setDetailsOpen((o) => !o)}>
+            <ChevronDown className={cn("size-4 transition-transform duration-300", showDetails && "rotate-180")} aria-hidden /> {showDetails ? "Hide details" : "Project details"}
+          </Button>
+        )}
         <Button asChild variant="ghost" size="sm"><Link href="/operations/projects"><ArrowLeft className="size-4" aria-hidden /> Projects</Link></Button>
       </header>
       </div>
 
+      <motion.div initial={false} animate={{ height: showDetails ? "auto" : 0, opacity: showDetails ? 1 : 0, marginBottom: showDetails ? 0 : -16 }} transition={{ duration: reduce ? 0 : 0.32, ease: "easeInOut" }} style={{ overflow: "hidden" }} aria-hidden={!showDetails} inert={!showDetails}>
       <section aria-label="Project details" className={cn("grid gap-4", hasPoc && "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]")}>
         <div className="overflow-hidden rounded-xl border border-border bg-surface">
           <div className="h-1 bg-gradient-to-r from-navy via-royal to-recce" aria-hidden />
@@ -195,6 +216,7 @@ export function ProjectDetails() {
           </div>
         )}
       </section>
+      </motion.div>
 
       {cancelled && (
         <div role="alert" className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4 text-sm text-danger">
@@ -222,11 +244,12 @@ export function ProjectDetails() {
           {asoPart === "areas" ? <AsoSurvey projectId={p._id} canEdit={canWork} /> : asoPart === "shops" ? <SitesTab project={p} readOnly={cancelled} /> : <BoardOptions projectId={p._id} canEdit={canWork} />}
         </RequirementPanel>
       ) : (
-        <section aria-label="Planning" className="rounded-lg border border-border bg-surface">
-          <div className="overflow-x-auto border-b border-border bg-muted/30 px-5 py-4"><Stepper fill steps={STEPS.map((x) => x.title)} current={step} onStep={(i) => setStep(i)} /></div>
+        <section ref={planRef} aria-label="Planning" className="scroll-mt-24 rounded-lg border border-border bg-surface">
+          <div className="overflow-x-auto border-b border-border bg-muted/30 px-5 py-3"><Stepper fill steps={STEPS.map((x) => x.title)} current={step} onStep={(i) => setStep(i)} /></div>
+          <motion.div initial={false} animate={{ opacity: leaving ? 0 : 1, y: leaving ? 8 : 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>
           <div className="p-4">
             <h2 className="text-base font-semibold text-navy">{step + 1}. {STEPS[step]!.title}</h2>
-            <p className="mb-4 text-sm text-muted-foreground">{STEPS[step]!.hint}</p>
+            <p className="mb-3 text-sm text-muted-foreground">{STEPS[step]!.hint}</p>
             {step === 0 && (
               <div className="space-y-3">
                 <BdAttachments project={p} canEdit={canWork} readOnly={cancelled} />
@@ -241,35 +264,19 @@ export function ProjectDetails() {
               </div>
             )}
             {step === 1 && (measure ? <MeasurementStage project={p} canEdit={canWork} readOnly={cancelled} hideAttachments /> : <ShopDetailsStage project={p} canEdit={canWork} readOnly={cancelled} hideAttachments />)}
-            {step === 2 && <PreSetup projectId={p._id} canEdit={canWork} />}
+            {step === 2 && <PreSetup projectId={p._id} canEdit={canWork} actionSlot={actionSlot} />}
             {step === 3 && (cost.data ? <PlanReview projectId={p._id} view={cost.data} dirty={false} closed={cancelled} /> : <p className="text-sm text-muted-foreground">Loading the plan…</p>)}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/30 px-4 py-3">
-            <Button variant="outline" disabled={step === 0} onClick={() => setStep(step - 1)}><ArrowLeft className="size-4" aria-hidden /> Back</Button>
-            <span className="text-xs text-muted-foreground">{step < 3 && !canNext ? blocked[step] : ""}</span>
-            {step < 3 ? <Button className="bg-navy hover:bg-navy/90" disabled={!canNext} onClick={() => setStep(step + 1)}>Next: {STEPS[step + 1]!.title} <ArrowRight className="size-4" aria-hidden /></Button> : <span />}
+          </motion.div>
+          <div className="sticky bottom-0 z-30 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-b-lg border-t border-border bg-surface/95 px-4 py-2.5 shadow-[0_-4px_12px_rgba(16,36,73,0.06)] backdrop-blur" role="region" aria-label="Step navigation">
+            <Button variant="outline" disabled={step === 0 || leaving} onClick={() => setStep(step - 1)}><ArrowLeft className="size-4" aria-hidden /> Back</Button>
+            {/* Middle of the bar: the Pre-setup step draws its plan summary and "Use this plan" here. */}
+            <div ref={setActionSlot} className="flex min-w-0 flex-1 justify-center" />
+            {step !== 2 && <span className="text-xs text-muted-foreground">{step < 3 && !canNext ? blocked[step] : ""}</span>}
+            {step < 3 ? <Button className="bg-navy hover:bg-navy/90" disabled={!canNext || leaving} onClick={() => setStep(step + 1)}>Next: {STEPS[step + 1]!.title} <ArrowRight className="size-4" aria-hidden /></Button> : <span />}
           </div>
         </section>
       ))}
-
-      <section id="project-tabs" className="scroll-mt-4 overflow-hidden rounded-lg border border-border bg-surface">
-        <Tabs
-          label="Project sections"
-          className="border-b border-border bg-muted/30 px-4 pt-2"
-          value={lowerTab}
-          onChange={(k) => setLowerTab(k as typeof lowerTab)}
-          tabs={[
-            { key: "documents", label: "Documents", icon: FileText },
-            { key: "history", label: "Activity Timeline", icon: History },
-            { key: "notes", label: "Remarks & Notes", icon: MessageSquareText },
-          ]}
-        />
-        <TabPanel k={lowerTab} className="p-4">
-          {lowerTab === "documents" && <ProjectDocumentsPanel projectId={p._id} canEdit={canWork} />}
-          {lowerTab === "history" && <ActivityTimeline projectId={p._id} />}
-          {lowerTab === "notes" && <ProjectNotes projectId={p._id} canWrite={can("communications:write") && !cancelled} />}
-        </TabPanel>
-      </section>
 
       <Modal open={drawer} onOpenChange={setDrawer} variant={HANDOVER_IN_DRAWER ? "drawer" : "dialog"} title="Client Servicing Handover" description={h ? `From order ${h.orderNo}` : "Details shared by Client Servicing"} className={HANDOVER_IN_DRAWER ? "max-w-3xl" : "h-[88dvh] max-w-5xl rounded-xl border border-border"}>
         {h ? <BdHandover projectId={p._id} h={h} tabbed={!HANDOVER_IN_DRAWER} /> : <p className="text-sm text-muted-foreground">This project was not assigned from Lead Management, so there are no handover details beyond the ones shown on the page.</p>}

@@ -30,10 +30,12 @@ export function SitesStats({
   stats,
   missing,
   onMissing,
+  hideTotals = false,
 }: {
   stats?: SiteStats;
   missing: MissingKey | "";
   onMissing: (m: MissingKey | "") => void;
+  hideTotals?: boolean;
 }) {
   const fmt = (n?: number) => (n === undefined ? "-" : new Intl.NumberFormat("en-IN").format(n));
   const chips: { key: MissingKey; label: string; n?: number }[] = [
@@ -44,7 +46,7 @@ export function SitesStats({
   ];
   return (
     <div className="flex flex-wrap items-stretch gap-3">
-      <dl className="flex flex-wrap gap-3">
+      {!hideTotals && <dl className="flex flex-wrap gap-3">
         {[
           ["Total sites", fmt(stats?.total)],
           ["Total sq.ft", fmt(stats?.totalSqft)],
@@ -55,7 +57,7 @@ export function SitesStats({
             <dd className="text-xl font-semibold tabular-nums">{v}</dd>
           </div>
         ))}
-      </dl>
+      </dl>}
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by missing data">
         {chips.map((c) => {
           const active = missing === c.key;

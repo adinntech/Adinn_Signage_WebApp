@@ -53,6 +53,14 @@ export interface PlanLeg {
   tripEnd?: string;
   clientsShared: number;
   otherAmount: number;
+  /** Trip dates given by Operations: food and stay follow the Recce cost rate settings. */
+  scheduled?: boolean;
+  transport?: "BIKE" | "BUS" | null;
+  busClass?: "NORMAL" | "DELUXE" | "SUPERFAST" | null;
+  transportReason?: string | null;
+  stayOverride?: boolean | null;
+  stayAmountOverride?: number | null;
+  stayReason?: string | null;
   calc: LegCalc;
 }
 export interface PlanTotals {
@@ -79,6 +87,8 @@ export interface CostView {
     clientDecision: ClientDecision;
     clientRemark?: string;
     legs: PlanLeg[];
+    /** The recce window Operations entered (India wall-clock). */
+    schedule?: { start: string; end: string } | null;
   };
   saved: boolean;
   rates: CostRates;
@@ -127,11 +137,19 @@ export interface LegInput {
   tripEnd?: string;
   clientsShared: number;
   otherAmount: number;
+  transport?: "BIKE" | "BUS" | null;
+  busClass?: "NORMAL" | "DELUXE" | "SUPERFAST" | null;
+  transportReason?: string | null;
+  stayOverride?: boolean | null;
+  stayAmountOverride?: number | null;
+  stayReason?: string | null;
 }
 export const legToInput = (l: PlanLeg): LegInput => ({
   key: l.key, name: l.name, ...(l.district ? { district: l.district } : {}), shops: l.shops, distanceKm: l.distanceKm, routeKm: l.routeKm ?? null,
   ...(l.deadline ? { deadline: l.deadline } : {}), channel: l.channel ?? null, vendorId: l.vendor ?? null, vendorRate: l.vendorRate ?? null, vendorOther: l.vendorOther ?? 0,
   ...(l.tripStart ? { tripStart: l.tripStart } : {}), ...(l.tripEnd ? { tripEnd: l.tripEnd } : {}), clientsShared: l.clientsShared ?? 1, otherAmount: l.otherAmount ?? 0,
+  transport: l.transport ?? null, busClass: l.busClass ?? null, transportReason: l.transportReason ?? null,
+  stayOverride: l.stayOverride ?? null, stayAmountOverride: l.stayAmountOverride ?? null, stayReason: l.stayReason ?? null,
 });
 
 const key = (pid: string) => ["cost", pid] as const;
@@ -246,7 +264,7 @@ export interface SuggestProposal {
 export interface Verification { total: number; verified: number; unverified: number; noAddress: number; allVerified: boolean }
 export interface ZohoNearby { zohoContactId: string; vendorNo?: string | null; name: string; city: string; mobile?: string | null; ratePerShop: number | null; match: "AREA" | "DISTRICT" }
 export const useReadiness = (pid: string) => useQuery({ queryKey: [...key(pid), "readiness"], queryFn: () => api<Verification>(`/projects/${pid}/cost/readiness`), enabled: !!pid, refetchInterval: 30_000 });
-export interface SuggestResult { unlocated?: number; base?: { name: string; lat: number; lng: number; isDefault: boolean }; applied: boolean; verification?: Verification; groupBy: "area" | "district"; proposals: SuggestProposal[]; totals: { shops: number; areas: number; suggested: number; allInHouse: number; allVendor: number; inHouseShops: number; vendorShops: number } }
+export interface SuggestResult { schedule?: { start: string; end: string } | null; unlocated?: number; base?: { name: string; lat: number; lng: number; isDefault: boolean }; applied: boolean; verification?: Verification; groupBy: "area" | "district"; proposals: SuggestProposal[]; totals: { shops: number; areas: number; suggested: number; allInHouse: number; allVendor: number; inHouseShops: number; vendorShops: number } }
 export type PlannerMode = "BOTH" | "VENDOR" | "IN_HOUSE";
 export interface PlanShop { id: string; name: string; location: string; district: string; planArea: string | null; lat: number | null; lng: number | null; pincode?: string; address?: string }
 export interface PlanHistoryRow { _id: string; action: string; reason?: string; at: string; user?: { name?: string; role?: string } | null; changes: { field: string; oldValue: unknown; newValue: unknown }[] }
@@ -259,7 +277,10 @@ export function useAddBase() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (b: { name: string; lat: number; lng: number }) => api<BasePlace>("/base-locations", { method: "POST", body: JSON.stringify(b) }), onSuccess: () => qc.invalidateQueries({ queryKey: ["cost-bases"] }) });
 }
+/** Edits one area's trip dates and stay. Days, nights, meals, food and stay are worked out again on the server; old and new values go to the history. */
+export interface TripEdit { tripStart: string; tripEnd: string; stayOverride: boolean | null; stayAmountOverride: number | null; stayReason?: string | null; reason: string }
+export const useEditLegTrip = (pid: string) => usePlanMutation(pid, (v: { key: string; body: TripEdit }) => api<CostView>(`/projects/${pid}/cost/legs/${encodeURIComponent(v.key)}/trip`, { method: "PUT", body: JSON.stringify(v.body) }));
 export const useChoosePlan = (pid: string) => usePlanMutation(pid, (b: { areaKey: string; channel: Channel; vendorId?: string }) => post(`/projects/${pid}/cost/choose`, b));
 export const useEditPlanShops = (pid: string) => usePlanMutation(pid, (b: { areaKey: string; add: string[]; remove: string[]; reason: string }) => post(`/projects/${pid}/cost/edit-shops`, b));
 export const useSuggestPlan = (pid: string) =>
-  usePlanMutation(pid, (b: { skills: string[]; requireSkills: boolean; apply: boolean; groupBy: "area" | "district"; mode?: PlannerMode; overrides?: Record<string, string> }) => post<SuggestResult>(`/projects/${pid}/cost/suggest`, b));
+  usePlanMutation(pid, (b: { skills: string[]; requireSkills: boolean; apply: boolean; groupBy: "area" | "district"; mode?: PlannerMode; overrides?: Record<string, string>; schedule?: { start: string; end: string } }) => post<SuggestResult>(`/projects/${pid}/cost/suggest`, b));

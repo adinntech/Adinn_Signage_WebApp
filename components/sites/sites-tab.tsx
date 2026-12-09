@@ -58,7 +58,7 @@ function loadColumns(): string[] {
 
 const NO_FILTER: FilterState = { district: "", location: "", planArea: "", scenario: "", missing: "", importBatchId: "" };
 
-export function SitesTab({ project, readOnly, allowImport = true, verification = false }: { project: Project; readOnly?: boolean; /** false hides the Excel upload (shops then come from the attachments panel or are added by hand). */ allowImport?: boolean; /** Adds the Operations shop-verification column, bulk verify and the corrections list to this table. */ verification?: boolean }) {
+export function SitesTab({ project, readOnly, allowImport = true, verification = false, hideTotals = false }: { project: Project; readOnly?: boolean; /** The page already shows the shop totals above, so only the "missing" filter chips are drawn here. */ hideTotals?: boolean; /** false hides the Excel upload (shops then come from the attachments panel or are added by hand). */ allowImport?: boolean; /** Adds the Operations shop-verification column, bulk verify and the corrections list to this table. */ verification?: boolean }) {
   const pid = project._id;
   const { user, can } = useAuth();
   const toast = useToast();
@@ -289,7 +289,7 @@ export function SitesTab({ project, readOnly, allowImport = true, verification =
 
   return (
     <div className="min-w-0 max-w-full space-y-3">
-      <SitesStats stats={stats.data} missing={filter.missing} onMissing={(m) => setFilter({ missing: m })} />
+      <SitesStats stats={stats.data} missing={filter.missing} onMissing={(m) => setFilter({ missing: m })} hideTotals={hideTotals} />
       {(stats.data?.waitingForAddress ?? 0) > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-[#f5c77e] bg-[#fff8ec] px-4 py-3 text-sm">
           <span><strong>{stats.data?.waitingForAddress} shops are waiting for an address.</strong> They are saved separately: a shop without an address cannot be verified, and the smart plan plans only verified shops. Fill the address, then verify the shop. The other {stats.data?.readyForRecce} shops can go ahead.</span>
@@ -303,7 +303,7 @@ export function SitesTab({ project, readOnly, allowImport = true, verification =
             <p className="text-sm font-bold text-vendor">Shop verification</p>
             <p className="text-xs text-muted-foreground">Check each shop&apos;s name, address and phone, then verify it here. The recce can start only when every shop is verified.</p>
           </div>
-          <p className="text-lg font-bold tabular-nums text-navy">{verifiedCount} <span className="text-sm font-medium text-muted-foreground">/ {approvalRows.length} verified</span></p>
+          {!hideTotals && <p className="text-lg font-bold tabular-nums text-navy">{verifiedCount} <span className="text-sm font-medium text-muted-foreground">/ {approvalRows.length} verified</span></p>}
           {canVerify && verifiedCount < approvalRows.length && (
             <Button
               size="sm"
@@ -431,7 +431,8 @@ export function SitesTab({ project, readOnly, allowImport = true, verification =
               </div>
             )}
             {list.isError && <p role="alert" className="border-b border-border bg-danger-soft px-4 py-2 text-sm text-danger">Could not refresh: {errorMessage(list.error)}</p>}
-            <div className="h-[calc(100dvh-27rem)] min-h-80 overflow-auto" tabIndex={-1}>
+            {/* Height follows the rows (no empty gap under a short list); a long list scrolls inside this box. */}
+            <div className="max-h-[max(20rem,calc(100dvh-20rem))] overflow-auto" tabIndex={-1}>
               <SitesTable
                 rows={rows}
                 visible={visible}

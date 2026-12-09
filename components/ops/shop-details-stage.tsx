@@ -22,7 +22,7 @@ export function ShopDetailsStage({ project, canEdit, readOnly, hideAttachments }
     >
       {!hideAttachments && <BdAttachments project={project} canEdit={canEdit} readOnly={readOnly} />}
 
-      <SitesTab project={project} readOnly={readOnly} allowImport={false} verification />
+      <SitesTab project={project} readOnly={readOnly} allowImport={false} verification hideTotals />
 
       <AdditionalShops project={project} canEdit={canEdit} />
     </RequirementPanel>

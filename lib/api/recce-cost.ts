@@ -11,12 +11,34 @@ export const MISC_TYPES = ["PARKING", "TOLL", "LOCAL_TRAVEL", "LUGGAGE", "PRINTI
 export const label = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
 
 export interface Meal { from: string; to: string; amount: number }
+export type StayRule = "DISTANCE_OR_DURATION" | "DISTANCE_AND_DURATION" | "DISTANCE_ONLY" | "DURATION_ONLY";
 export interface Rates {
   kmRate: number; breakfast: Meal; lunch: Meal; dinner: Meal; dailyFoodMax: number; mealMinOverlapMinutes: number;
-  stayDistanceKm: number; stayDurationHours: number; stayPerNight: number; stayMaxAmount: number; stayOrigin: "OFFICE" | "CURRENT_LOCATION";
+  stayDistanceKm: number; stayDurationHours: number; stayPerNight: number; stayMaxAmount: number; stayOrigin: "OFFICE" | "CURRENT_LOCATION"; stayRule: StayRule;
   receiptRequiredAbove: number; adminApprovalAbove: number; maxTripKm: number;
 }
-export interface RateVersion extends Rates { _id: string; effectiveFrom: string; note?: string; createdAt: string; updatedAt?: string; createdBy?: { name: string } }
+export interface RatePolicy {
+  longDistanceWarnKm: number; transportModes: string[];
+  localAllowance: { amount: number; unit: "PER_DAY" | "PER_TRIP" | "PER_PERSON" };
+  stayManualOverride: { allowed: boolean; reasonRequired: boolean };
+  additional: { tollAllowed: boolean; parkingAllowed: boolean; otherAllowed: boolean; exceptionReasonRequired: boolean };
+}
+export interface RateChange { field: string; oldValue: unknown; newValue: unknown }
+export interface RateVersion extends Rates, RatePolicy {
+  _id: string; effectiveFrom: string; note?: string; reason?: string; changes?: RateChange[]; state: "CURRENT" | "SCHEDULED" | "HISTORICAL";
+  createdAt: string; updatedAt?: string; createdBy?: { name: string };
+}
+export interface RateImpact {
+  effectiveFrom: string; changes: RateChange[];
+  claims: { openAffected: number; keepSnapshot: number; totalChange: number; examples: { id: string; oldTotal: number; newTotal: number }[]; limited: boolean };
+}
+export const BUS_CATEGORIES = ["ORDINARY", "EXPRESS", "DELUXE", "AC", "SLEEPER", "OTHER"] as const;
+export interface BusFare {
+  id: string; fromCity: string; toCity: string; category: string; oneWayFare: number; effectiveFrom: string; source: string; lastVerifiedOn: string;
+  active: boolean; reason: string | null; previousFare: number | null; createdBy: string | null; createdAt: string; routeKey: string; state: "CURRENT" | "SCHEDULED" | "HISTORICAL";
+}
+export type FareLookup = { configured: true; oneWayFare: number; source: string; lastVerifiedOn: string } | { configured: false; message: string };
+export interface FareImportResult { created: number; revised: number; skipped: { row: number; reason: string }[] }
 
 export interface Leg { from: string; to: string; district?: string; mode: string; at: string; amount: number; receiptFileId?: string; remarks?: string }
 export interface Misc { type: string; date: string; amount: number; description?: string; remarks?: string; receiptFileId?: string; shopRef?: string }
@@ -46,7 +68,7 @@ export interface Report {
 }
 
 const P = "/recce-cost";
-export const useRates = () => useQuery({ queryKey: ["rc", "rates"], queryFn: () => api<{ rates: Rates; version: string | null }>(`${P}/rates`) });
+export const useRates = () => useQuery({ queryKey: ["rc", "rates"], queryFn: () => api<{ rates: Rates; policy: RatePolicy; version: string | null }>(`${P}/rates`) });
 export const useRateHistory = (enabled: boolean) => useQuery({ queryKey: ["rc", "rates", "history"], queryFn: () => api<RateVersion[]>(`${P}/rates/history`), enabled });
 export const useTrips = (params: { projectId?: string; status?: string; mine?: boolean } = {}) => {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString();
@@ -65,6 +87,15 @@ export const useSaveTrip = () => useRc((v: { id?: string; body: TripInput }) => 
 export const useSubmitTrip = () => useRc((id: string) => post(`/trips/${id}/submit`));
 export const useDeleteTrip = () => useRc((id: string) => api(`${P}/trips/${id}`, { method: "DELETE" }));
 export const useReviewTrip = () => useRc((v: { id: string; action: "START_REVIEW" | "APPROVE" | "REJECT" | "SETTLE"; remark?: string; approved?: Partial<Record<"transport" | "food" | "stay" | "misc", number>>; stayException?: { reason: string } }) => { const { id, ...b } = v; return post(`/trips/${id}/review`, b); });
+export const useBusFares = (params: { q?: string; category?: string }) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  return useQuery({ queryKey: ["rc", "bus-fares", params], queryFn: () => api<BusFare[]>(`${P}/bus-fares${q ? `?${q}` : ""}`) });
+};
+export const useBusFareHistory = (routeKey: string | null) => useQuery({ queryKey: ["rc", "bus-fares", "history", routeKey], queryFn: () => api<BusFare[]>(`${P}/bus-fares/history?routeKey=${encodeURIComponent(routeKey!)}`), enabled: !!routeKey });
+export const useSaveBusFare = () => useRc((b: Record<string, unknown>) => post("/bus-fares", b));
+export const useImportBusFares = () => useRc((file: File) => { const fd = new FormData(); fd.append("file", file); return api<FareImportResult>(`${P}/bus-fares/import`, { method: "POST", body: fd }); });
+export const lookupBusFare = (from: string, to: string, category: string) => api<FareLookup>(`${P}/bus-fares/lookup?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&category=${category}`);
+export const previewRates = (b: Record<string, unknown>) => post("/rates/preview", b) as Promise<RateImpact>;
 export const useSaveRates = () => useRc((b: Record<string, unknown>) => post("/rates", b));
 export const useSaveVendorRate = () => useRc((v: { id?: string; body: Record<string, unknown> }) => post(v.id ? `/vendor-rates/${v.id}` : "/vendor-rates", v.body, v.id ? "PUT" : "POST"));
 export const useApplyVendorCost = () => useRc((v: { projectId: string; body: Record<string, unknown> }) => post(`/projects/${v.projectId}/vendor-cost`, v.body));

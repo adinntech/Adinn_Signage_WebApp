@@ -122,7 +122,7 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
       )}
 
       {legs.length > 0 && canPlan && ["DRAFT", "REJECTED"].includes(plan.status) && (
-        <section className="space-y-3 rounded-xl border border-border bg-surface p-4 shadow-soft">
+        <section className="sticky bottom-16 z-20 space-y-3 rounded-xl border border-border bg-surface p-4 shadow-soft">
           {totals.needsApproval && (
             <div className="space-y-2">
               <p className="flex items-start gap-2 rounded-lg bg-[#fff7ed] p-3 text-sm text-approval"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> <span>This plan goes to admin for a special approval.<br /><span className="text-xs">{totals.reasons.join(" ")}</span></span></p>
@@ -137,7 +137,7 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
       )}
 
       {canDecide && (
-        <div className="flex flex-wrap gap-2 rounded-xl border border-[#fcd5a8] bg-[#fff7ed] p-4">
+        <div className="sticky bottom-16 z-20 flex flex-wrap gap-2 rounded-xl border border-[#fcd5a8] bg-[#fff7ed] p-4">
           <p className="mr-auto self-center text-sm font-semibold text-approval">Your decision</p>
           <Button className="bg-finance hover:bg-finance/90" onClick={() => { setRemark(""); setDeciding(true); }}><ThumbsUp className="size-4" aria-hidden /> Approve</Button>
           <Button variant="outline" className="text-loss" onClick={() => { setRemark(""); setDeciding(false); }}><ThumbsDown className="size-4" aria-hidden /> Reject</Button>
@@ -145,7 +145,7 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
       )}
 
       {canAssign && mayAssign && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#bbf0d3] bg-[#e7f9ef] p-4">
+        <div className="sticky bottom-16 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#bbf0d3] bg-[#e7f9ef] p-4">
           <p className="text-sm text-finance"><strong>Final review done.</strong> Assigning gives every district&apos;s shops to the team or vendor above.</p>
           <Button className="bg-finance hover:bg-finance/90" loading={assign.isPending} onClick={() => assign.mutate(undefined, { onSuccess: (r) => { toast(`${r.assigned} shop(s) assigned${r.skipped.length ? `; not matched: ${r.skipped.join(", ")}` : ""}${r.stage === "IN_PROGRESS" ? ". Project is now in progress" : ""}`); setNoLogin(r.vendorsWithoutLogin); }, onError: (e) => toast(errorMessage(e), "error") })}><CheckCircle2 className="size-4" aria-hidden /> Confirm &amp; assign shops</Button>
         </div>
