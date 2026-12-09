@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/ui/states";
 import type { ReviewBoard, ReviewUnit, WsPhoto } from "@/lib/api/recceReview";
 import { cn } from "@/lib/utils";
 import { ApproveUnitsModal, RejectUnitModal, type UnitRef } from "./unit-modals";
-import { allUnits, canDecide, canRevert, catLabel, DecisionChip, decisionsOf, fmtAt, fmtIst, personName, ReviewerInfo, UNIT_LOOK, UnitBadge, unitTitle, type UnitWs } from "./unit-shared";
+import { allUnits, canDecide, canRevert, catLabel, DecisionChip, decisionsOf, fmtAt, fmtIst, nameHasSide, personName, ReviewerInfo, UNIT_LOOK, UnitBadge, unitName, unitTitle, type UnitWs } from "./unit-shared";
 
 type Tab = "photos" | "measure" | "versions";
 const RED = "#D92D20";
@@ -56,11 +56,11 @@ export function UnitReview({ w, compact, oneByOne, rejectLabel = "Reject" }: { w
               <button type="button" onClick={() => setSel(id)} className="relative flex h-full min-h-[72px] w-full flex-col gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2" aria-current={active} title={unitTitle(x.board, x.unit)}>
                 {/* Unit id + status, then the media line (wraps, never clipped), then version and stage decisions. */}
                 <span className="flex w-full items-start justify-between gap-2">
-                  <span className="min-w-0 text-base font-bold leading-6 text-[#111827]">{x.unit.unitId ?? x.unit.key}</span>
+                  <span className="min-w-0 text-base font-bold leading-6 text-[#111827]">{unitName(x.unit)}</span>
                   <UnitBadge status={x.unit.status} />
                 </span>
                 <span className="line-clamp-2 break-words text-sm leading-5 text-[#4B5563]">
-                  {x.board.name}{x.board.sideType ? ` · ${x.board.sideType === "DOUBLE" ? "Double side" : "Single side"}` : ""}
+                  {x.board.name}{x.board.sideType && !nameHasSide(x.unit) ? ` · ${x.board.sideType === "DOUBLE" ? "Double side" : "Single side"}` : ""}
                 </span>
                 <span className="mt-auto flex flex-wrap items-center gap-1">
                   <span className="rounded-md bg-[#F3F4F6] px-1.5 py-0.5 text-[11px] font-bold text-[#374151]">{x.unit.currentVersion ? `V${x.unit.currentVersion}` : "Not submitted"}</span>
@@ -120,7 +120,7 @@ function UnitDetail({ w, board, unit, actions }: { w: UnitWs; board: ReviewBoard
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1 border-l-4 pl-3" style={{ borderColor: RED }}>
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-xl font-bold text-[#111827]">{board.name} – {unit.unitId ?? unit.key ?? `Unit ${unit.unitNo}`}</h3>
+            <h3 className="text-xl font-bold text-[#111827]">{board.name} – {unitName(unit)}</h3>
             <UnitBadge status={unit.status} />
             {unit.currentVersion > 0 && <span className="rounded-md bg-[#F3F4F6] px-2 py-0.5 text-[11px] font-bold">V{unit.currentVersion}</span>}
           </div>
@@ -367,7 +367,7 @@ export function Lightbox({ w, unit, p, onClose }: { w: UnitWs; unit: ReviewUnit;
   const src = p.editedUrl ?? p.url;
   const rej = photoRejections(unit, p.id);
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} className="max-w-4xl" title={catLabel(w, p.category)} description={`${unit.unitId ?? `Unit ${unit.unitNo}`}${p.version ? ` · Version ${p.version}` : ""}${p.state === "SUPERSEDED" ? " · replaced later" : ""}`}>
+    <Modal open onOpenChange={(o) => !o && onClose()} className="max-w-4xl" title={catLabel(w, p.category)} description={`${unitName(unit)}${p.version ? ` · Version ${p.version}` : ""}${p.state === "SUPERSEDED" ? " · replaced later" : ""}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
       {src ? <img src={src} alt={catLabel(w, p.category)} className="max-h-[60vh] w-full rounded-lg bg-[#111827] object-contain" /> : <p className="text-sm text-[#6B7280]">No preview</p>}
       <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
