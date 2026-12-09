@@ -65,7 +65,11 @@ export function UnitReview({ w, compact, oneByOne, rejectLabel = "Reject" }: { w
                 <span className="mt-auto flex flex-wrap items-center gap-1">
                   <span className="rounded-md bg-[#F3F4F6] px-1.5 py-0.5 text-[11px] font-bold text-[#374151]">{x.unit.currentVersion ? `V${x.unit.currentVersion}` : "Not submitted"}</span>
                   <ReviewerInfo unit={x.unit} compact className="basis-full" />
-                  {rejectedParts(x.unit).map((t) => <span key={t} className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">{t}</span>)}
+                  {rejectedParts(x.unit).length > 0 && (
+                    <span className="ml-auto flex flex-wrap justify-end gap-1">
+                      {rejectedParts(x.unit).map((t) => <span key={t} className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">{t}</span>)}
+                    </span>
+                  )}
                 </span>
               </button>
               {compact && <div className="mt-2">{actions(x, true)}</div>}
