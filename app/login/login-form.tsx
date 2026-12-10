@@ -14,10 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
-import { ApiError } from "@/lib/api";
+import { useQuery } from "@tanstack/react-query";
+import { ApiError, fetchRegisterOptions, type Role } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { AUTH_ERROR_MESSAGES, CREDENTIAL_DEFAULTS, checkCredential, credentialShape, toCredential } from "@/lib/auth-rules";
-import {  VISIBLE_LOGIN_ROLES as LOGIN_ROLES, readLoginPref, useLastMethod, writeLoginPref, type LoginRoleKey } from "@/lib/login-roles";
+import {  VISIBLE_LOGIN_ROLES as LOGIN_ROLES, ONE_TIME_ROLES, readLoginPref, useLastMethod, writeLoginPref, type LoginRoleKey } from "@/lib/login-roles";
 import { cn, safeNext } from "@/lib/utils";
 import { RoleCards } from "./role-cards";
 
@@ -77,6 +78,10 @@ export function LoginForm() {
   const idType = useWatch({ control, name: "idType" }) as IdType;
   const roleOption = LOGIN_ROLES.find((r) => r.key === role);
   const mobileOnly = roleOption?.mobileOnly ?? false;
+  // Operation Head / CMD: "Create an account" only until the first account of that role exists.
+  const oneTime = ONE_TIME_ROLES.includes(role as Role);
+  const regOptions = useQuery({ queryKey: ["register-options"], queryFn: fetchRegisterOptions, staleTime: 30_000, enabled: oneTime });
+  const showRegister = !oneTime || !!regOptions.data?.openRoles?.includes(role as Role);
   const accent = roleOption?.accent ?? "#2563EB";
   const idMeta = ID_TYPES[idType];
 
@@ -272,13 +277,13 @@ export function LoginForm() {
                     </Button>
                   </motion.div>
 
-                  <p className="border-t border-[#e6edf9] pt-4 text-center text-sm text-muted-foreground 2xl:text-base">
+                  {showRegister && <p className="border-t border-[#e6edf9] pt-4 text-center text-sm text-muted-foreground 2xl:text-base">
                     New to ADINN?{" "}
                     <Link href="/register" className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline">
                       Create an account
                       <ArrowRight className="size-4" aria-hidden />
                     </Link>
-                  </p>
+                  </p>}
                 </motion.div>
               )}
             </AnimatePresence>

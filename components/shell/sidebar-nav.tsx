@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth";
 import { navFor, type NavItem } from "@/lib/nav";
 import { resolveHref } from "@/lib/role-routes";
 import { useConnectUnread } from "@/hooks/use-connect-socket";
+import { useApprovalSummary } from "@/lib/api/planApproval";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -24,6 +25,10 @@ export function SidebarNav({ collapsed = false, scope, onNavigate, onExpandReque
   const { can, user } = useAuth();
   const items = navFor(user?.role, can).map((i) => (i.href ? { ...i, href: resolveHref(i.href, user?.home) } : i));
   const connect = useConnectUnread(can("connect:use"));
+  // Operation Head / CMD: what waits for them, next to the Approvals menu.
+  const approver = user?.role === "OPERATION_HEAD" ? "pending" : user?.role === "CMD" ? "cmd" : null;
+  const summary = useApprovalSummary(!!approver);
+  const waiting = approver ? (summary.data?.projects[approver] ?? 0) : 0;
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   const isGroupOpen = (item: NavItem) =>
@@ -136,6 +141,9 @@ export function SidebarNav({ collapsed = false, scope, onNavigate, onExpandReque
               <Icon className={cn("size-5 shrink-0", hot && "drop-shadow")} aria-hidden />
               {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
               {hot && connect.unread === 0 && !collapsed && <span className="size-2 rounded-full bg-[#34d399] ring-2 ring-white/30" aria-hidden title="Live" />}
+              {approver && item.label === "Approvals" && waiting > 0 && (
+                <span aria-label={`${waiting} waiting for approval`} className={cn("rounded-full bg-approval px-1.5 text-center text-[11px] font-bold tabular-nums text-white", collapsed ? "absolute right-1 top-1 min-w-4 px-1 text-[10px]" : "min-w-5")}>{waiting > 99 ? "99+" : waiting}</span>
+              )}
               {item.href === "/connect" && connect.unread > 0 && (
                 <span aria-label={`${connect.unread} unread messages`} className={cn("rounded-full px-1.5 text-center text-[11px] font-bold tabular-nums text-white", collapsed ? "absolute right-1 top-1 min-w-4 px-1 text-[10px]" : "min-w-5", connect.mentions > 0 ? "bg-danger" : "bg-royal")}>
                   {connect.unread > 99 ? "99+" : connect.unread}

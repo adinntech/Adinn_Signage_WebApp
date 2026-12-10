@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
-import { Briefcase, ScanSearch, ShieldCheck, Handshake, Store, Workflow, type LucideIcon } from "lucide-react";
+import { Briefcase, Crown, ScanSearch, ShieldCheck, Handshake, Store, UserCheck, Workflow, type LucideIcon } from "lucide-react";
 import type { Role } from "@/lib/api";
 
 /**
  * Role cards on the login screen. This is a navigation preference only: the backend
  * decides the real role/permissions, and the selection is never sent to the API.
  */
-export type LoginRoleKey = "BD" | "RECCE" | "VENDOR" | "OPERATIONS" | "CLIENT_SERVICING" | "ADMIN";
+export type LoginRoleKey = "BD" | "RECCE" | "VENDOR" | "OPERATIONS" | "CLIENT_SERVICING" | "ADMIN" | "OPERATION_HEAD" | "CMD";
 
 export interface LoginRoleOption {
   key: LoginRoleKey;
@@ -28,6 +28,8 @@ export const LOGIN_ROLES: LoginRoleOption[] = [
   { key: "OPERATIONS", label: "Operations", hint: "Recce tasks & handover", icon: Workflow, roles: ["OPERATIONS", "RECCE_COORDINATOR"], accent: "#EA580C" },
   { key: "CLIENT_SERVICING", label: "Client Servicing", hint: "Client communication & approvals", icon: Handshake, roles: ["CLIENT_SERVICING"], accent: "#059669" },
   { key: "ADMIN", label: "Admin", hint: "Admin & management", icon: ShieldCheck, roles: ["SUPER_ADMIN", "MANAGEMENT"], accent: "#102449" },
+  { key: "OPERATION_HEAD", label: "Operation Head", hint: "Recce allocation approvals", icon: UserCheck, roles: ["OPERATION_HEAD"], accent: "#F97316" },
+  { key: "CMD", label: "CMD", hint: "High-amount approvals", icon: Crown, roles: ["CMD"], accent: "#B45309" },
 ];
 
 /**
@@ -84,4 +86,8 @@ export const WEB_REGISTER_ROLES: { role: Role; key: LoginRoleKey; hint: string }
   { role: "OPERATIONS", key: "OPERATIONS", hint: "Recce tasks & handover" },
   { role: "CLIENT_SERVICING", key: "CLIENT_SERVICING", hint: "Client communication & approvals" },
   { role: "SUPER_ADMIN", key: "ADMIN", hint: "System access" },
+  { role: "OPERATION_HEAD", key: "OPERATION_HEAD", hint: "Recce allocation approvals" },
+  { role: "CMD", key: "CMD", hint: "High-amount approvals" },
 ];
+/** Self-registered only until the first account of the role exists; then hidden. */
+export const ONE_TIME_ROLES: Role[] = ["OPERATION_HEAD", "CMD"];

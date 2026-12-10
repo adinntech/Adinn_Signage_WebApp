@@ -9,7 +9,9 @@ export type Role =
   | "VENDOR"
   | "OPERATIONS"
   | "FINANCE"
-  | "MANAGEMENT";
+  | "MANAGEMENT"
+  | "OPERATION_HEAD"
+  | "CMD";
 
 export interface User {
   id: string;
@@ -249,8 +251,8 @@ export async function login(identifier: string, credential: Credential, remember
   return p;
 }
 
-/** Whether the Admin role can still be self-registered (only until the first admin exists). */
-export function fetchRegisterOptions(): Promise<{ adminAvailable: boolean }> {
+/** Whether the Admin role can still be self-registered (only until the first admin exists); `openRoles`: Operation Head / CMD not taken yet. */
+export function fetchRegisterOptions(): Promise<{ adminAvailable: boolean; openRoles?: Role[] }> {
   return raw("/auth/register-options", { auth: false });
 }
 

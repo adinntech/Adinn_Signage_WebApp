@@ -24,6 +24,7 @@ import {
   ClipboardCheck,
   BookUser,
   Boxes,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -53,7 +54,10 @@ export type Permission =
   | "connect:use"
   | "mail:manage"
   | "recce:review-cs"
-  | "catalog:manage";
+  | "catalog:manage"
+  | "inhouse:policy"
+  | "inhouse:approve-head"
+  | "inhouse:approve-cmd";
 
 export interface NavLeaf {
   label: string;
@@ -126,6 +130,7 @@ export const NAV: NavItem[] = [
   { label: "Mail Contacts", icon: BookUser, href: "/admin/mail-contacts", permission: "mail:manage" },
   { label: "Reply Test Lab", icon: FlaskConical, href: "/admin/reply-test-lab", permission: "mail:manage" },
   { label: "Media Catalog", icon: Boxes, href: "/admin/media-catalog", permission: "catalog:manage" },
+  { label: "In-house Amount Approval", icon: ShieldCheck, href: "/admin/inhouse-approval", permission: "inhouse:policy" },
   { label: "Recce Price Management", icon: ReceiptIndianRupee, href: "/recce-cost" },
   { label: "Settings", icon: Settings, href: "/settings" },
 ];
@@ -162,6 +167,8 @@ export const ROLE_LABELS: Record<string, string> = {
   OPERATIONS: "Operations",
   FINANCE: "Finance",
   MANAGEMENT: "Management",
+  OPERATION_HEAD: "Operation Head",
+  CMD: "CMD",
 };
 
 export const WORKFLOW = [
@@ -236,3 +243,18 @@ const OPERATIONS_NAV: NavItem[] = [
 ];
 ROLE_NAV.OPERATIONS = OPERATIONS_NAV;
 ROLE_NAV.RECCE_COORDINATOR = OPERATIONS_NAV;
+
+// In-house amount approval (2026-12-09): the Operation Head works every project's recce plan approvals.
+ROLE_NAV.OPERATION_HEAD = [
+  { label: "Dashboard", icon: LayoutDashboard, href: "/operation-head/dashboard", permission: "inhouse:approve-head" },
+  // One menu; Pending / CMD pending / Approved / Rejected are tabs on the page (with counts).
+  { label: "Approvals", icon: ClipboardCheck, href: "/operation-head/approvals", permission: "inhouse:approve-head" },
+  { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
+  { label: "Settings", icon: Settings, href: "/settings" },
+];
+ROLE_NAV.CMD = [
+  { label: "Dashboard", icon: LayoutDashboard, href: "/cmd/dashboard", permission: "inhouse:approve-cmd" },
+  { label: "Approvals", icon: ClipboardCheck, href: "/cmd/approvals", permission: "inhouse:approve-cmd" },
+  { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
+  { label: "Settings", icon: Settings, href: "/settings" },
+];
