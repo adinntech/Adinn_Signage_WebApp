@@ -55,7 +55,17 @@ export function LoginAssign({ projectId, canEdit }: { projectId: string; canEdit
                     <td className="px-4 py-2.5 text-right tabular-nums">{r.shops}</td>
                     <td className="px-4 py-2.5"><span className="inline-flex items-center gap-1.5">{r.channel === "IN_HOUSE" ? <Home className="size-4 text-finance" aria-hidden /> : <Building2 className="size-4 text-vendor" aria-hidden />}{r.channel === "IN_HOUSE" ? "In-house team" : (r.vendorName ?? "Vendor")}</span></td>
                     <td className="px-4 py-2.5">
-                      {r.logins.length === 0 ? (
+                      {r.channel === "IN_HOUSE" && (r.approved?.length ?? 0) > 1 ? (
+                        // Head-approved split: each approved person takes only their own shops (the server checks it too).
+                        <div className="flex flex-col items-start gap-1.5">
+                          <span className="text-xs">{r.approved!.map((a) => `${a.name ?? "-"} (${a.shops})`).join(" · ")}</span>
+                          {canEdit && (
+                            <Button size="sm" variant="outline" loading={assign.isPending} onClick={() => assign.mutate({ legs: r.approved!.filter((a) => a.userId).map((a) => ({ key: r.key, userId: a.userId! })) }, { onSuccess: (x) => toast(`${x.given} shop(s) given to the approved people`), onError: (e) => toast(errorMessage(e), "error") })}>
+                              <Smartphone className="size-3.5" aria-hidden /> Give to the approved people
+                            </Button>
+                          )}
+                        </div>
+                      ) : r.logins.length === 0 ? (
                         <div className="flex flex-col items-start gap-1.5">
                           <span className="text-xs font-medium text-approval">No login yet.{r.channel === "VENDOR" && r.vendorId ? "" : r.channel === "VENDOR" ? " Add one in the vendor record." : " Create a Recce Executive user."}</span>
                           {canEdit && r.channel === "VENDOR" && r.vendorId && (

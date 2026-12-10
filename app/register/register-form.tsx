@@ -17,7 +17,7 @@ import { useToast } from "@/components/ui/toast";
 import { ApiError, fetchRegisterOptions, fieldErrorsOf, type Role } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { AUTH_ERROR_MESSAGES, CREDENTIAL_DEFAULTS, checkCredential, credentialShape, emailRule, employeeIdRule, nameRule, phoneRule, toCredential } from "@/lib/auth-rules";
-import { LOGIN_ROLES, WEB_REGISTER_ROLES } from "@/lib/login-roles";
+import { LOGIN_ROLES, ONE_TIME_ROLES, WEB_REGISTER_ROLES } from "@/lib/login-roles";
 import { cn } from "@/lib/utils";
 
 const ROLES = WEB_REGISTER_ROLES.map((r) => r.role) as [Role, ...Role[]];
@@ -66,6 +66,7 @@ export function RegisterForm() {
   const { register: signUp } = useAuth();
   const options = useQuery({ queryKey: ["register-options"], queryFn: fetchRegisterOptions, staleTime: 30_000 });
   const adminAvailable = options.data?.adminAvailable ?? false;
+  const openRoles = options.data?.openRoles ?? [];
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -111,8 +112,8 @@ export function RegisterForm() {
                 *
               </span>
             </legend>
-            <div className={cn("mt-2 grid grid-cols-2 gap-1.5 rounded-2xl border bg-white p-1.5 shadow-soft sm:grid-cols-4", errors.role ? "border-danger" : "border-[#dfe7f7]")}>
-              {WEB_REGISTER_ROLES.map(({ role, key, hint }) => {
+            <div className={cn("mt-2 grid grid-cols-2 gap-1.5 rounded-2xl border bg-white p-1.5 shadow-soft sm:grid-cols-3", errors.role ? "border-danger" : "border-[#dfe7f7]")}>
+              {WEB_REGISTER_ROLES.filter(({ role }) => !ONE_TIME_ROLES.includes(role) || openRoles.includes(role)).map(({ role, key, hint }) => {
                 const opt = LOGIN_ROLES.find((r) => r.key === key);
                 const Icon = opt?.icon;
                 const closed = role === "SUPER_ADMIN" && !adminAvailable;

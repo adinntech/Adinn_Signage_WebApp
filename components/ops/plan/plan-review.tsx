@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, Building2, CheckCircle2, Clock, Home, Send, ShieldAlert, ThumbsDown, ThumbsUp, Truck, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +17,11 @@ import { cn } from "@/lib/utils";
 import { VendorLogins } from "@/components/vendors/vendor-logins";
 import { inr } from "./leg-card";
 import { LoginAssign } from "./login-assign";
+import { useApproval } from "@/lib/api/planApproval";
+import { usePlanShops } from "@/lib/api/costing";
+import { ApprovalVersions } from "./approval-versions";
+import { InhousePeople, toInhouse, type PeoplePick } from "./inhouse-people";
+import { VendorWorkloadButton } from "./vendor-workload";
 
 const who = (l: PlanLeg) => (l.channel === "IN_HOUSE" ? "In-house team" : l.channel === "VENDOR" ? (l.vendorName ?? "Vendor") : null);
 
@@ -49,18 +54,37 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
   const { plan, totals } = view;
   const legs = plan.legs;
   const open = legs.filter((l) => !l.channel);
+  // Operation Head approval (2026-12-09): every send is a version; older plans keep the Finance special approval below.
+  const head = plan.approvalFlow === "HEAD";
+  const approval = useApproval(projectId, legs.length > 0);
+  const latest = approval.data?.versions[0];
+  const hasInhouse = legs.some((l) => l.channel === "IN_HOUSE");
+  const shops = usePlanShops(projectId, hasInhouse);
+  const [people, setPeople] = useState<PeoplePick>({});
+  const [seeded, setSeeded] = useState(false);
+  // After a rejection, start from the people of the last version (Operations changes only what was rejected).
+  useEffect(() => {
+    if (!latest || seeded) return;
+    setSeeded(true);
+    const init: PeoplePick = {};
+    for (const i of latest.items) if (i.kind === "IN_HOUSE" && i.employee) (init[i.legKey] ??= []).push({ userId: i.employee, siteIds: i.siteIds });
+    for (const k of Object.keys(init)) if (init[k]!.length === 1) init[k] = [{ userId: init[k]![0]!.userId, siteIds: [] }];
+    setPeople(init);
+  }, [latest, seeded]);
+  const inhouse = toInhouse(legs, people, shops.data);
   const canPlan = can("sites:write") && !closed;
   // Assigning stays open after the client accepts the cost: acceptance only locks editing of the plan.
   const canAssign = can("sites:write") && !closed;
-  const canDecide = can("finance:manage") && plan.status === "APPROVAL_PENDING";
+  const canDecide = !head && can("finance:manage") && plan.status === "APPROVAL_PENDING";
   const ready = legs.length > 0 && open.length === 0 && !dirty;
   const submitted = ["APPROVAL_PENDING", "APPROVED", "CONFIRMED", "ASSIGNED"].includes(plan.status);
-  const mayAssign = ["APPROVED", "CONFIRMED"].includes(plan.status);
+  const mayAssign = head ? plan.status !== "DRAFT" && plan.status !== "ASSIGNED" && (latest?.totals.approved ?? 0) > 0 : ["APPROVED", "CONFIRMED"].includes(plan.status);
 
   const doSubmit = () => {
     setWhyErr(undefined);
-    submit.mutate({ justification: why.trim() || undefined }, {
-      onSuccess: (r) => toast(r.plan.status === "CONFIRMED" ? "Plan confirmed" : "Sent to admin for special approval"),
+    if (!inhouse.body) return toast(inhouse.problem ?? "Choose the in-house people", "error");
+    submit.mutate({ justification: why.trim() || undefined, inhouse: inhouse.body }, {
+      onSuccess: () => { toast("Sent to the Operation Head for approval"); setWhy(""); },
       onError: (e) => { const fe = fieldErrorsOf(e); if (fe.justification) setWhyErr(fe.justification); else toast(errorMessage(e), "error"); },
     });
   };
@@ -72,9 +96,12 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
       ) : (
         <>
           {plan.status === "DRAFT" && <Banner tone="info" icon={Clock} title="Draft">{open.length ? `Still to choose: ${open.map((l) => l.name).join(", ")}.` : dirty ? "Save your changes in step 2 first." : "Every area is chosen. Submit the plan below."}</Banner>}
-          {plan.status === "APPROVAL_PENDING" && <Banner tone="warn" icon={ShieldAlert} title="Waiting for admin's special approval">{plan.justification ? `Reason given: ${plan.justification}` : ""}</Banner>}
-          {plan.status === "REJECTED" && <Banner tone="bad" icon={XCircle} title="Special approval rejected">{plan.reviewRemark ?? ""} Change the plan in step 2 and submit it again.</Banner>}
-          {plan.status === "APPROVED" && <Banner tone="ok" icon={ThumbsUp} title="Special approval granted">{plan.reviewRemark ?? ""}{plan.reviewedAt ? ` · ${formatDate(plan.reviewedAt)}` : ""} Now assign the shops.</Banner>}
+          {head && plan.status === "APPROVAL_PENDING" && <Banner tone="warn" icon={ShieldAlert} title={`Waiting for approval${latest ? ` · V${latest.versionNo}` : ""}`}>{latest ? `${latest.totals.approved} approved · ${latest.totals.pending} waiting for the Operation Head / CMD${latest.totals.rejected ? ` · ${latest.totals.rejected} rejected` : ""}. Approved areas can be assigned now.` : ""}</Banner>}
+          {head && plan.status === "REJECTED" && <Banner tone="bad" icon={XCircle} title="Some allocations were rejected">See the reason below. Change those areas (another person or vendor) and send again; approved areas stay approved.</Banner>}
+          {head && plan.status === "APPROVED" && <Banner tone="ok" icon={ThumbsUp} title="Approved by the Operation Head">Now assign the shops.</Banner>}
+          {!head && plan.status === "APPROVAL_PENDING" && <Banner tone="warn" icon={ShieldAlert} title="Waiting for admin's special approval">{plan.justification ? `Reason given: ${plan.justification}` : ""}</Banner>}
+          {!head && plan.status === "REJECTED" && <Banner tone="bad" icon={XCircle} title="Special approval rejected">{plan.reviewRemark ?? ""} Change the plan in step 2 and submit it again.</Banner>}
+          {!head && plan.status === "APPROVED" && <Banner tone="ok" icon={ThumbsUp} title="Special approval granted">{plan.reviewRemark ?? ""}{plan.reviewedAt ? ` · ${formatDate(plan.reviewedAt)}` : ""} Now assign the shops.</Banner>}
           {plan.status === "CONFIRMED" && <Banner tone="ok" icon={CheckCircle2} title="Plan confirmed: within all limits">Assign the shops to put it into action.</Banner>}
           {plan.status === "ASSIGNED" && <Banner tone="ok" icon={Truck} title="Shops assigned">{plan.assignedAt ? `On ${formatDate(plan.assignedAt)}. ` : ""}Each district&apos;s shops now belong to the in-house team or vendor shown below.</Banner>}
         </>
@@ -122,16 +149,18 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
       )}
 
       {legs.length > 0 && canPlan && ["DRAFT", "REJECTED"].includes(plan.status) && (
-        <section className="sticky bottom-16 z-20 space-y-3 rounded-xl border border-border bg-surface p-4 shadow-soft">
-          {totals.needsApproval && (
-            <div className="space-y-2">
-              <p className="flex items-start gap-2 rounded-lg bg-[#fff7ed] p-3 text-sm text-approval"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> <span>This plan goes to admin for a special approval.<br /><span className="text-xs">{totals.reasons.join(" ")}</span></span></p>
-              <Field label="Why is this needed?" htmlFor="plan-why" required error={whyErr}><Textarea id="plan-why" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. Only this vendor covers Coimbatore" /></Field>
+        <section className="space-y-3">
+          <InhousePeople projectId={projectId} legs={legs} value={people} onChange={setPeople} />
+          <div className="space-y-3 rounded-xl border border-border bg-surface p-4 shadow-soft">
+            <p className="flex items-start gap-2 rounded-lg bg-[#fff7ed] p-3 text-sm text-approval"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> <span>Every in-house person and vendor area goes to the Operation Head. In-house amounts above the limit also go to CMD. Nothing reaches the phone before it is approved.{totals.needsApproval ? <><br /><span className="text-xs">{totals.reasons.join(" ")}</span></> : null}</span></p>
+            <Field label="Note for the Operation Head (optional)" htmlFor="plan-why" error={whyErr}><Textarea id="plan-why" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. Only this vendor covers Coimbatore" /></Field>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">{!ready ? (dirty ? "Save your changes in step 2 first." : "Choose in-house or a vendor for every district first.") : inhouse.problem ?? "Everything is chosen and saved."}</p>
+              <div className="flex flex-wrap gap-2">
+                <VendorWorkloadButton projectId={projectId} />
+                <Button className="bg-royal hover:bg-royal/90" disabled={!ready || !inhouse.body} loading={submit.isPending} onClick={doSubmit}><Send className="size-4" aria-hidden /> Send for Approval</Button>
+              </div>
             </div>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">{ready ? "Everything is chosen and saved." : dirty ? "Save your changes in step 2 first." : "Choose in-house or a vendor for every district first."}</p>
-            <Button className="bg-royal hover:bg-royal/90" disabled={!ready || (totals.needsApproval && why.trim().length < 5)} loading={submit.isPending} onClick={doSubmit}><Send className="size-4" aria-hidden /> {totals.needsApproval ? "Send for special approval" : "Confirm plan"}</Button>
           </div>
         </section>
       )}
@@ -145,12 +174,13 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
       )}
 
       {canAssign && mayAssign && (
-        <div className="sticky bottom-16 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#bbf0d3] bg-[#e7f9ef] p-4">
-          <p className="text-sm text-finance"><strong>Final review done.</strong> Assigning gives every district&apos;s shops to the team or vendor above.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#bbf0d3] bg-[#e7f9ef] p-4">
+          <p className="text-sm text-finance"><strong>{head ? "Approved areas are ready." : "Final review done."}</strong> {head ? "Assigning gives only the approved areas to their person or vendor; the others wait." : <>Assigning gives every district&apos;s shops to the team or vendor above.</>}</p>
           <Button className="bg-finance hover:bg-finance/90" loading={assign.isPending} onClick={() => assign.mutate(undefined, { onSuccess: (r) => { toast(`${r.assigned} shop(s) assigned${r.skipped.length ? `; not matched: ${r.skipped.join(", ")}` : ""}${r.stage === "IN_PROGRESS" ? ". Project is now in progress" : ""}`); setNoLogin(r.vendorsWithoutLogin); }, onError: (e) => toast(errorMessage(e), "error") })}><CheckCircle2 className="size-4" aria-hidden /> Confirm &amp; assign shops</Button>
         </div>
       )}
-      {plan.status === "ASSIGNED" && <LoginAssign projectId={projectId} canEdit={can("sites:write") && !closed} />}
+      {head && approval.data && approval.data.versions.length > 0 && <ApprovalVersions view={approval.data} />}
+      {(plan.status === "ASSIGNED" || (head && !!plan.assignedAt)) && <LoginAssign projectId={projectId} canEdit={can("sites:write") && !closed} />}
       {plan.status === "ASSIGNED" && <Button asChild variant="outline"><Link href={`/operations/allocation/${projectId}`}>See the allocation <ArrowRight className="size-4" aria-hidden /></Link></Button>}
 
       {submitted && view.clientCost && (

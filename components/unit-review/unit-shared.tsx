@@ -8,7 +8,15 @@ export type UnitWs = Pick<Workspace, "id" | "status" | "me" | "project" | "categ
 
 const REVIEWABLE = ["SUBMITTED", "UNDER_REVIEW"];
 
-export const unitTitle = (b: ReviewBoard, u: ReviewUnit) => `${b.name} · ${u.unitId ?? u.key ?? `Unit ${u.unitNo}`}`;
+/** Display only: "DS-01" → "Double Side - 01", "SS-01" → "Single Side - 01". Other ids stay as they are; the stored id never changes. */
+export const unitName = (u: Pick<ReviewUnit, "unitId" | "key" | "unitNo">) => {
+  const id = u.unitId ?? u.key ?? `Unit ${u.unitNo}`;
+  const m = /^(DS|SS)-?(\d+)$/i.exec(id.trim());
+  return m ? `${m[1]!.toUpperCase() === "DS" ? "Double" : "Single"} Side - ${m[2]}` : id;
+};
+/** True when the display name already says the side, so the "· Double side" line is not repeated. */
+export const nameHasSide = (u: Pick<ReviewUnit, "unitId" | "key" | "unitNo">) => / Side - /.test(unitName(u));
+export const unitTitle = (b: ReviewBoard, u: ReviewUnit) => `${b.name} · ${unitName(u)}`;
 export const catLabel = (w: Pick<Workspace, "categories">, key: string) => w.categories.find((c) => c.key === key)?.label ?? key;
 export const allUnits = (w: Pick<Workspace, "unitBoards">) => (w.unitBoards ?? []).flatMap((board) => (board.units ?? []).map((unit) => ({ board, unit })));
 

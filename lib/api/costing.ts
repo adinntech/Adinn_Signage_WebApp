@@ -84,6 +84,8 @@ export interface CostView {
     reviewRemark?: string;
     reviewedAt?: string;
     assignedAt?: string;
+    /** HEAD: sent through the Operation Head approval (versions). */
+    approvalFlow?: "HEAD" | null;
     clientDecision: ClientDecision;
     clientRemark?: string;
     legs: PlanLeg[];
@@ -174,7 +176,9 @@ const post = <R = CostView>(url: string, body?: unknown) => api<R>(url, { method
 export const useSyncPlan = (pid: string) => usePlanMutation(pid, () => post(`/projects/${pid}/cost/sync`));
 export const useSavePlan = (pid: string) => usePlanMutation(pid, (b: { legs: LegInput[]; refreshRates?: boolean }) => api<CostView>(`/projects/${pid}/cost`, { method: "PUT", body: JSON.stringify(b) }));
 export const useRouteLeg = (pid: string) => usePlanMutation(pid, (legKey: string) => post<CostView & { route: RouteInfo }>(`/projects/${pid}/cost/legs/${encodeURIComponent(legKey)}/route`));
-export const useSubmitPlan = (pid: string) => usePlanMutation(pid, (b: { justification?: string }) => post(`/projects/${pid}/cost/submit`, b));
+/** Send for Approval (Operation Head). In-house areas name their person; several people = each with their own shops. Returns the approval view. */
+export const useSubmitPlan = (pid: string) => usePlanMutation(pid, (b: { justification?: string; inhouse: { legKey: string; userId: string; siteIds?: string[] }[] }) => post<unknown>(`/projects/${pid}/cost/submit`, b));
+export const costKey = (pid: string) => key(pid);
 export const useDecidePlan = (pid: string) => usePlanMutation(pid, (b: { approve: boolean; remark?: string }) => post(`/projects/${pid}/cost/decide`, b));
 export const useAssignPlan = (pid: string) => usePlanMutation(pid, () => post<CostView & { assigned: number; skipped: string[]; stage: string | null; vendorsWithoutLogin: { id: string; name: string; email: string | null; mobile: string | null }[] }>(`/projects/${pid}/cost/assign`));
 
@@ -183,9 +187,11 @@ export interface LegLogins {
   key: string; name: string; channel: Channel; vendorName: string | null; vendorId?: string | null; shops: number; unassigned: number;
   logins: { id: string; name: string; phone: string | null; employeeId: string | null }[];
   holders: { userId: string; shops: number; assignedAt: string | null; assignedBy: string | null }[];
+  /** Head approval flow: the approved people (in-house) or vendor of the area. */
+  approved?: { userId: string | null; name: string | null; shops: number; amount: number }[];
 }
 export const useLegLogins = (pid: string, enabled: boolean) => useQuery({ queryKey: [...key(pid), "logins"], queryFn: () => api<LegLogins[]>(`/projects/${pid}/cost/logins`), enabled: enabled && !!pid });
-export const useAssignLogins = (pid: string) => usePlanMutation(pid, (b: { legs: { key: string; userId: string }[] }) => post<{ given: number; legs: LegLogins[] }>(`/projects/${pid}/cost/assign-logins`, b));
+export const useAssignLogins = (pid: string) => usePlanMutation(pid, (b: { legs: { key: string; userId: string }[]; suspense?: unknown; idempotencyKey?: string }) => post<{ given: number; legs: LegLogins[] }>(`/projects/${pid}/cost/assign-logins`, b));
 export const useClientDecision = (pid: string) => usePlanMutation(pid, (b: { decision: ClientDecision; remark?: string }) => post(`/projects/${pid}/cost/client-decision`, b));
 
 /** Company rates (admin fixes them; everyone who plans reads them). */

@@ -409,6 +409,12 @@ export async function openSubmissionReport(id: string, r: RecceReport, download?
   }
 }
 
+/** In-page preview: a blob URL of the report PDF. The caller revokes it when the preview closes. */
+export async function submissionReportUrl(id: string, r: RecceReport) {
+  const { blob } = await apiBlob(`${B}/submissions/${id}/reports/${r.id}/file?disposition=inline`);
+  return URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+}
+
 export const useInbox = (f: InboxFilters) =>
   useQuery({ queryKey: [KEY, "inbox", f], queryFn: () => apiPage<InboxRow>(`${B}/inbox${qs({ ...f, limit: 20 })}`), placeholderData: keepPreviousData, refetchInterval: 60_000 });
 /** Refreshed at once by the live notification of the other team's answer (see LiveNotifications); the 15 s poll is the fallback when that stream is down. */

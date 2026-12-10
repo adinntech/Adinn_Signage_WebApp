@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, apiBlob, apiPage, saveBlob, type PageMeta } from "@/lib/api";
 import { qs } from "./common";
 import type { Decision, RecceStatus } from "./recceReview";
+import type { ShopContactBlock } from "./shopContact";
 
 /**
  * Project Tracking (Client Servicing): allocation mind map, shop-wise progress and activity of one project. Reads the same shops
@@ -85,6 +86,8 @@ export interface TrackShop {
   submittedAt: string | null;
   cs: { decision: Decision; decidedAt: string | null } | null;
   ops: { decision: Decision; decidedAt: string | null } | null;
+  /** Shop contact verification (newer servers; null when not allocated). */
+  contact?: ShopContactBlock | null;
 }
 export interface TrackShopFilters {
   channel?: "all" | Channel;

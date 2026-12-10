@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Download, ExternalLink, FileText, IdCard, Layers, Mail, Phone, UserRound } from "lucide-react";
+import { Download, Expand, FileText, IdCard, Layers, Mail, Phone, ExternalLink, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
-import { allUnits, DecisionChip, UnitBadge } from "@/components/unit-review/unit-shared";
+import { allUnits, DecisionChip, nameHasSide, UnitBadge, unitName } from "@/components/unit-review/unit-shared";
 import { errorMessage } from "@/lib/api";
-import { openSubmissionReport, useSubmissionReports, type RecceReport, type Workspace } from "@/lib/api/recceReview";
+import { openSubmissionReport, submissionReportUrl, useSubmissionReports, type RecceReport, type Workspace } from "@/lib/api/recceReview";
 import { fmtAt, RED } from "./ui";
 
 /** Shop Information extras of Recce Tracking: the units summary, the sales manager contact and the report PDFs the phone made (all read only). */
@@ -14,31 +15,47 @@ import { fmtAt, RED } from "./ui";
 /** "GSB Board (Glow Sign Board)" → "GSB Board". */
 const shortName = (n: string) => n.replace(/\s*\(.*\)\s*$/, "").trim() || n;
 
-/** One line per unit: board · unit id, its version, each stage's decision on that version and the unit status. */
+/** Compact card per unit: board, side + unit number, version, OPS / CS decision and status, with an approval progress bar. */
 export function UnitsSummary({ w }: { w: Workspace }) {
   const units = allUnits(w);
   const approved = units.filter((x) => x.unit.status === "APPROVED").length;
+  const pct = units.length ? Math.round((approved / units.length) * 100) : 0;
   return (
     <section className="rounded-2xl border border-[#EEF0F3] bg-white p-4">
-      <h3 className="flex items-center gap-2 text-base font-bold text-[#111827]"><Layers className="size-4" style={{ color: RED }} aria-hidden />Units{units.length ? ` · ${approved} of ${units.length} approved` : ""}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-base font-bold text-[#111827]"><Layers className="size-4" style={{ color: RED }} aria-hidden />Units{units.length ? ` · ${approved} of ${units.length} approved` : ""}</h3>
+        {units.length > 0 && <span className="text-xs font-semibold text-[#6B7280]">{pct}%</span>}
+      </div>
+      {units.length > 0 && (
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#F1F5F9]" role="progressbar" aria-valuemin={0} aria-valuemax={units.length} aria-valuenow={approved} aria-label="Units approved">
+          <div className="h-full rounded-full bg-[#16A34A] transition-[width]" style={{ width: `${pct}%` }} />
+        </div>
+      )}
       {!units.length ? <p className="mt-2 text-xs text-[#6B7280]">No units submitted yet.</p> : (
-        <ul className="mt-2 divide-y divide-[#F1F5F9]">
+        <ul className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {units.map(({ board, unit }) => {
             const reviews = unit.versions.at(-1)?.reviews ?? [];
+            const chips = (["OPS", "CS"] as const).map((st) => {
+              const r = reviews.find((x) => x.stage === st);
+              // A stage that is not needed for this unit shows no chip.
+              return r && r.decision !== "VOID" ? <DecisionChip key={st} stage={st} decision={r.decision} /> : null;
+            });
             return (
-              <li key={`${board.key}/${unit.key}`} className="flex flex-wrap items-center gap-2 py-2.5">
-                <p className="min-w-0 flex-1 text-sm font-semibold text-[#111827]">
-                  {shortName(board.name)} · {unit.unitId ?? unit.key}
-                  {unit.currentVersion > 0 && <span className="ml-1.5 text-xs font-semibold text-[#9CA3AF]">V{unit.currentVersion}</span>}
-                </p>
-                <span className="flex flex-wrap items-center gap-1.5">
-                  {(["OPS", "CS"] as const).map((st) => {
-                    const r = reviews.find((x) => x.stage === st);
-                    // A stage that is not needed for this unit shows no chip.
-                    return r && r.decision !== "VOID" ? <DecisionChip key={st} stage={st} decision={r.decision} /> : null;
-                  })}
+              <li key={`${board.key}/${unit.key}`} className="flex min-w-0 flex-col gap-2 rounded-xl border border-[#EEF0F3] bg-[#FAFBFC] p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium text-[#6B7280]" title={board.name}>{shortName(board.name)}</p>
+                    <p className="text-sm font-bold text-[#111827]">
+                      {unitName(unit)}
+                      {board.sideType && !nameHasSide(unit) && <span className="ml-1 font-medium text-[#6B7280]">· {board.sideType === "DOUBLE" ? "Double Side" : "Single Side"}</span>}
+                    </p>
+                  </div>
                   <UnitBadge status={unit.status} />
-                </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-md bg-[#F3F4F6] px-1.5 py-0.5 text-[11px] font-bold text-[#374151]">{unit.currentVersion ? `V${unit.currentVersion}` : "Not submitted"}</span>
+                  {chips}
+                </div>
               </li>
             );
           })}
@@ -59,6 +76,7 @@ function Card({ icon: Icon, title, children }: { icon: typeof FileText; title: s
 
 export function SalesManagerCard({ w }: { w: Workspace }) {
   const sm = w.salesManager;
+  const [zoom, setZoom] = useState(false);
   return (
     <Card icon={UserRound} title="Sales Manager">
       {!sm ? <p className="text-xs text-[#6B7280]">No sales manager details added by the recce person.</p> : (
@@ -72,14 +90,20 @@ export function SalesManagerCard({ w }: { w: Workspace }) {
           <div className="w-40 shrink-0">
             <p className="mb-1 flex items-center gap-1 text-xs text-[#6B7280]"><IdCard className="size-3.5" aria-hidden />Visiting card</p>
             {sm.cardUrl ? (
-              <a href={sm.cardUrl} target="_blank" rel="noreferrer" className="group relative block overflow-hidden rounded-xl border border-[#EEF0F3]" aria-label="Open visiting card">
+              <button type="button" onClick={() => setZoom(true)} className="group relative block w-full overflow-hidden rounded-xl border border-[#EEF0F3] focus-visible:outline-2 focus-visible:outline-offset-2" aria-label="Preview visiting card">
                 {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
                 <img src={sm.cardUrl} alt="Sales manager visiting card" loading="lazy" className="aspect-[16/10] w-full bg-[#F8FAFC] object-cover" />
-                <span className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-md bg-black/45 text-white" aria-hidden><ExternalLink className="size-3.5" /></span>
-              </a>
+                <span className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-md bg-black/45 text-white" aria-hidden><Expand className="size-3.5" /></span>
+              </button>
             ) : <div className="grid aspect-[16/10] place-items-center rounded-xl border border-dashed border-[#E5E7EB] bg-[#F9FAFB] text-[11px] text-[#9CA3AF]">Not added</div>}
           </div>
         </div>
+      )}
+      {sm?.cardUrl && (
+        <Modal open={zoom} onOpenChange={setZoom} className="max-w-4xl" title="Visiting card" description={sm.name || undefined}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
+          <img src={sm.cardUrl} alt="Sales manager visiting card" className="mx-auto max-h-[75dvh] w-auto max-w-full rounded-lg object-contain" />
+        </Modal>
       )}
     </Card>
   );
@@ -91,10 +115,15 @@ export function RecceReports({ id }: { id: string }) {
   const q = useSubmissionReports(id);
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [view, setView] = useState<{ r: RecceReport; url: string } | null>(null);
   const run = async (r: RecceReport, download: boolean) => {
     setBusy(`${r.id}:${download}`);
-    try { await openSubmissionReport(id, r, download); } catch (e) { toast(errorMessage(e), "error"); } finally { setBusy(null); }
+    try {
+      if (download) await openSubmissionReport(id, r, true);
+      else setView({ r, url: await submissionReportUrl(id, r) });
+    } catch (e) { toast(errorMessage(e), "error"); } finally { setBusy(null); }
   };
+  const closeView = () => { if (view) URL.revokeObjectURL(view.url); setView(null); };
   const list = q.data ?? [];
   return (
     <Card icon={FileText} title={`Recce Report PDF${list.length ? ` (${list.length})` : ""}`}>
@@ -102,7 +131,7 @@ export function RecceReports({ id }: { id: string }) {
         : q.isError ? <p className="text-xs text-[#B91C1C]">{errorMessage(q.error)}</p>
         : !list.length ? <p className="text-xs text-[#6B7280]">No report PDF yet. The phone uploads it after the recce is submitted.</p>
         : (
-          <ul className="space-y-2">
+          <ul className="max-h-72 space-y-2 overflow-y-auto overscroll-contain pr-1">
             {list.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#EEF0F3] px-3 py-2">
                 <FileText className="size-5 shrink-0" style={{ color: RED }} aria-hidden />
@@ -121,6 +150,12 @@ export function RecceReports({ id }: { id: string }) {
             ))}
           </ul>
         )}
+      {view && (
+        <Modal open onOpenChange={(o) => !o && closeView()} className="h-[90dvh] max-w-5xl" title={`V${view.r.versionNo} · ${view.r.scope === "SHOP" ? "Shop report" : view.r.scope}`} description={view.r.name}
+          headerAction={<Button size="sm" variant="outline" loading={busy === `${view.r.id}:true`} onClick={() => run(view.r, true)}><Download className="size-3.5" aria-hidden /> Download</Button>}>
+          <iframe src={view.url} title={view.r.name} className="h-full min-h-[60dvh] w-full rounded-lg border border-[#EEF0F3]" />
+        </Modal>
+      )}
     </Card>
   );
 }

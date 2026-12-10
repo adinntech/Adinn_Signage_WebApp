@@ -9,11 +9,12 @@ import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage, fieldErrorsOf } from "@/lib/api";
 import { fetchLegLinks, legToInput, useCost, useReadiness, useRouteLeg, useSavePlan, useSuggestPlan, useSyncPlan, type LegInput, type LegLinks, type PlanStatus, type RouteInfo } from "@/lib/api/costing";
+import { useApproval } from "@/lib/api/planApproval";
 import { useActiveVendors } from "@/lib/api/vendors";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ExpenseClaims } from "./expense-claims";
-import { LegCard, inr } from "./plan/leg-card";
+import { LegCard, inr, type LegRejection } from "./plan/leg-card";
 import { PlanReview } from "./plan/plan-review";
 import { PlanShops } from "./plan/plan-shops";
 import { SmartSuggest } from "./plan/smart-suggest";
@@ -84,6 +85,26 @@ export function CostComparison({ projectId, closed }: { projectId: string; close
   // The editable copy follows the server; once something is typed it is kept until it is saved or discarded.
   const legs = draft && draft.base === base ? draft.legs : serverLegs;
   const dirty = JSON.stringify(legs) !== base;
+  // Lines the Operation Head / CMD rejected in the latest version, by area (the Head's suggested vendor included).
+  const approval = useApproval(projectId, !!view && view.plan.legs.length > 0);
+  const rejected = useMemo(() => {
+    const out: Record<string, LegRejection[]> = {};
+    const latest = approval.data?.versions[0];
+    if (!latest || approval.data?.plan?.approvalFlow !== "HEAD") return out;
+    for (const it of latest.items) {
+      if (it.status !== "REJECTED") continue;
+      const d = [...it.decisions].reverse().find((x) => x.decision === "REJECTED");
+      (out[it.legKey] ??= []).push({
+        who: it.kind === "IN_HOUSE" ? (it.employeeName ?? "In-house person") : (it.vendorName ?? "Vendor"),
+        stage: d?.stage ?? "HEAD",
+        byName: d?.byName ?? null,
+        reason: d?.comment ?? null,
+        suggestedVendorId: d?.suggestedVendor ?? null,
+        suggestedVendorName: d?.suggestedVendorName ?? null,
+      });
+    }
+    return out;
+  }, [approval.data]);
 
   if (q.isPending) return <RowsSkeleton rows={6} />;
   if (q.isError || !view) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recce plan" />;
@@ -182,9 +203,19 @@ export function CostComparison({ projectId, closed }: { projectId: string; close
                   <span>Stay {inr(view.rates.stayPerNight)}/night</span><span>· Food {inr(view.rates.foodPerDay)}/day (3 meals)</span><span>· Fuel ₹{view.rates.fuelRatePerKm}/km</span><span>· Vendor {inr(view.rates.vendorRatePerShop)}/shop</span><span>· Limit {inr(view.rates.thresholdPerShop)}/shop</span>
                   {canEdit && <label className="ml-auto flex items-center gap-1.5"><input type="checkbox" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} /> Use the latest rates when saving</label>}
                 </div>
-                {plan.legs.map((leg) => {
+                {plan.legs.some((l) => rejected[l.key]) && (
+                  <div role="alert" className="rounded-xl border border-loss/40 bg-[#fef2f2] px-4 py-3 text-sm text-navy">
+                    <p className="font-semibold text-loss">Rejected areas, shown first. Change them and send again; approved areas stay approved.</p>
+                    <p className="mt-1 flex flex-wrap gap-2">
+                      {plan.legs.filter((l) => rejected[l.key]).map((l) => (
+                        <a key={l.key} href={`#leg-${l.key}`} className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-loss ring-1 ring-loss/30 hover:underline">{l.name} · {rejected[l.key]!.map((r) => r.who).join(", ")}</a>
+                      ))}
+                    </p>
+                  </div>
+                )}
+                {[...plan.legs].sort((a, b) => Number(!!rejected[b.key]) - Number(!!rejected[a.key])).map((leg) => {
                   const d = legs.find((l) => l.key === leg.key) ?? legToInput(leg);
-                  return <LegCard key={leg.key} leg={leg} draft={d} rates={view.rates} vendors={vendors.data ?? []} canEdit={canEdit} unsaved={changed.has(leg.key)} routing={routing === leg.key} route={routes[leg.key]} links={links[leg.key]} linking={linking === leg.key} errors={errors[leg.key] ?? {}} onChange={(p) => setLeg(leg.key, p)} onRoute={() => void calcRoute(leg.key)} onLinks={() => void showLinks(leg.key)} />;
+                  return <LegCard key={leg.key} rejected={rejected[leg.key]} leg={leg} draft={d} rates={view.rates} vendors={vendors.data ?? []} canEdit={canEdit} unsaved={changed.has(leg.key)} routing={routing === leg.key} route={routes[leg.key]} links={links[leg.key]} linking={linking === leg.key} errors={errors[leg.key] ?? {}} onChange={(p) => setLeg(leg.key, p)} onRoute={() => void calcRoute(leg.key)} onLinks={() => void showLinks(leg.key)} />;
                 })}
                 {canEdit && (
                   <div className={cn("sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 shadow-card", dirty ? "border-royal/40 bg-[#e8f0ff]" : "border-border bg-surface")}>

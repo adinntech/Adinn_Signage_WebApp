@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, BadgeCheck, Building2, CalendarClock, ExternalLink, Home, Route as RouteIcon, ShieldAlert } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Building2, CalendarClock, ExternalLink, Home, Lightbulb, Route as RouteIcon, ShieldAlert, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,15 @@ import type { Vendor } from "@/lib/api/vendors";
 import { cn } from "@/lib/utils";
 
 export const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+/** A line of this area that the Operation Head / CMD rejected in the latest version, with the vendor the Head suggested. */
+export interface LegRejection {
+  who: string;
+  stage: "HEAD" | "CMD";
+  byName: string | null;
+  reason: string | null;
+  suggestedVendorId: string | null;
+  suggestedVendorName: string | null;
+}
 const hm = (m: number | null) => (m == null ? "" : m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`);
 
 function Row({ label, value, strong, hint }: { label: string; value: string; strong?: boolean; hint?: string }) {
@@ -35,7 +44,7 @@ function Mini({ label, htmlFor, children, error }: { label: string; htmlFor: str
  * What is typed here is saved with the plan; every rupee shown comes back from the server.
  */
 export function LegCard({
-  leg, draft, rates, vendors, canEdit, unsaved, routing, route, links, linking, errors, onChange, onRoute, onLinks,
+  leg, draft, rates, vendors, canEdit, unsaved, routing, route, links, linking, errors, onChange, onRoute, onLinks, rejected = [],
 }: {
   leg: PlanLeg;
   draft: LegInput;
@@ -52,6 +61,8 @@ export function LegCard({
   onChange: (patch: Partial<LegInput>) => void;
   onRoute: () => void;
   onLinks: () => void;
+  /** Rejected in the latest approval version: shown on top so Operations can change it and send again. */
+  rejected?: LegRejection[] | undefined;
 }) {
   const c = leg.calc;
   const id = (f: string) => `${leg.key}-${f}`;
@@ -62,7 +73,7 @@ export function LegCard({
   const vendorPick = vendors.find((v) => v._id === draft.vendorId);
 
   return (
-    <article aria-label={`${leg.name} plan`} className={cn("overflow-hidden rounded-2xl border bg-surface shadow-soft", picked ? "border-royal/40" : "border-border")}>
+    <article id={`leg-${leg.key}`} aria-label={`${leg.name} plan`} className={cn("scroll-mt-4 overflow-hidden rounded-2xl border bg-surface shadow-soft", rejected.length ? "border-loss/60 ring-1 ring-loss/30" : picked ? "border-royal/40" : "border-border")}>
       <header className="flex flex-wrap items-center gap-3 border-b border-border bg-[#f4f8ff] px-4 py-3">
         <div className="min-w-0 flex-1">
           <h3 className="flex flex-wrap items-center gap-2 text-base font-bold text-navy">{leg.name} <span className="rounded-full bg-royal px-2.5 py-0.5 text-xs font-semibold text-white">{leg.shops} shops</span>{leg.autoSelected && !unsaved && <Badge tone="info"><BadgeCheck className="size-3" aria-hidden />Auto-selected</Badge>}{unsaved && <Badge tone="warning">Unsaved changes</Badge>}</h3>
@@ -80,6 +91,29 @@ export function LegCard({
           ))}
         </div>
       </header>
+
+      {rejected.length > 0 && (
+        <div role="note" aria-label={`Why ${leg.name} was rejected`} className="space-y-2 border-b border-loss/20 bg-[#fef2f2] px-4 py-3">
+          {rejected.map((r, i) => {
+            const sv = r.suggestedVendorId ? vendors.find((v) => v._id === r.suggestedVendorId) : undefined;
+            const using = !!sv && picked === "VENDOR" && draft.vendorId === sv._id;
+            return (
+              <div key={i} className="flex flex-wrap items-start gap-x-3 gap-y-1.5 text-sm">
+                <XCircle className="mt-0.5 size-4 shrink-0 text-loss" aria-hidden />
+                <p className="min-w-0 flex-1 text-navy">
+                  <strong className="text-loss">{r.who} rejected</strong>{r.byName ? ` by ${r.byName}` : ""} ({r.stage === "CMD" ? "CMD" : "Operation Head"}){r.reason ? <>: <span className="italic">“{r.reason}”</span></> : null}
+                  {r.suggestedVendorName && <span className="mt-0.5 flex items-center gap-1 text-xs text-approval"><Lightbulb className="size-3.5" aria-hidden /> Head suggests vendor <strong>{r.suggestedVendorName}</strong>. You decide.</span>}
+                </p>
+                {sv && canEdit && (using
+                  ? <Badge tone="success"><BadgeCheck className="size-3" aria-hidden />Using {sv.name}</Badge>
+                  : <Button size="sm" variant="outline" className="border-vendor/40 text-vendor" onClick={() => onChange({ channel: "VENDOR", vendorId: sv._id })}><Building2 className="size-4" aria-hidden /> Use suggested vendor</Button>)}
+                {r.suggestedVendorId && !sv && <span className="text-xs text-muted-foreground">Suggested vendor is not active now.</span>}
+              </div>
+            );
+          })}
+          {canEdit && <p className="pl-7 text-xs text-muted-foreground">Change this area (another person or vendor), save, then send for approval again in step 3.</p>}
+        </div>
+      )}
 
       <div className="grid gap-px bg-border md:grid-cols-2">
         {/* ------------------------------------------------------------- in-house */}
