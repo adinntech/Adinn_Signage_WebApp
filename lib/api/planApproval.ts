@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { ApprovalPolicy } from "./inhouseApproval";
 
@@ -78,9 +78,34 @@ export interface VendorLoad {
   projects: number;
   activeProjects: number;
   shops: number;
+  /** Submitted from the phone (completed). */
+  submitted: number;
+  /** Approved by Operations in Recce Review. */
   approved: number;
-  list: { projectId: string; code: string; campaign: string | null; status: string; shops: number; submitted: number; approved: number; districts: string[]; thisProject: boolean }[];
+  /** Given but not submitted yet. */
+  pending: number;
+  list: { projectId: string; code: string; campaign: string | null; status: string; shops: number; submitted: number; approved: number; pending: number; districts: string[]; thisProject: boolean }[];
 }
+
+/** An in-house recce person and their work. completed = submitted from the mobile app (SUBMITTED / UNDER_REVIEW / APPROVED). */
+export interface StaffLoad {
+  id: string;
+  name: string;
+  employeeId: string | null;
+  phone: string | null;
+  activeProjects: number;
+  openShops: number;
+  completed: number;
+  /** Shops Operations approved in Recce Review. */
+  approved: number;
+  rework: number;
+  lastSubmitAt: string | null;
+  workedHere: string[];
+  suspense: Suspense;
+  list: { projectId: string; code: string; campaign: string | null; status: string; shops: number; completed: number; approved: number; rework: number; open: number; districts: string[]; thisProject: boolean; suspense: Suspense }[];
+}
+/** Trip cash in rupees. Balance = issued - settled (bills accepted) - returned = what the person still holds. */
+export interface Suspense { issued: number; settled: number; returned: number; balance: number }
 
 export const STATUS_LOOK: Record<ItemStatus, { label: string; tone: "warning" | "info" | "success" | "danger" }> = {
   PENDING_HEAD: { label: "Waiting for Operation Head", tone: "warning" },
@@ -95,6 +120,9 @@ const akey = (pid: string) => ["cost", pid, "approval"] as const;
 export const useApproval = (pid: string, enabled = true) => useQuery({ queryKey: akey(pid), queryFn: () => api<ApprovalView>(`/projects/${pid}/cost/approval`), enabled: enabled && !!pid });
 export const useVendorWorkload = (pid: string, enabled = true) =>
   useQuery({ queryKey: ["cost", pid, "vendor-workload"], queryFn: () => api<VendorLoad[]>(`/projects/${pid}/cost/vendor-workload`), enabled: enabled && !!pid, staleTime: 60_000 });
+
+export const useInhouseWorkload = (pid: string, enabled = true) =>
+  useQuery({ queryKey: ["cost", pid, "inhouse-workload"], queryFn: () => api<StaffLoad[]>(`/projects/${pid}/cost/inhouse-workload`), enabled: enabled && !!pid, staleTime: 60_000 });
 
 export type HeadDecisionBody = { itemKey: string; versionNo: number; fingerprint: string; decision: "APPROVE" | "REJECT" | "CHANGE_VENDOR"; comment?: string; vendorId?: string; suggestedVendorId?: string };
 export type CmdDecisionBody = { itemKey: string; versionNo: number; fingerprint: string; decision: "APPROVE" | "REJECT"; comment?: string };
@@ -111,6 +139,21 @@ function useDecision<B>(pid: string, stage: "head" | "cmd") {
 }
 export const useHeadDecision = (pid: string) => useDecision<HeadDecisionBody>(pid, "head");
 export const useCmdDecision = (pid: string) => useDecision<CmdDecisionBody>(pid, "cmd");
+
+/** Bulk approve (2026-12-10): several ticked lines at once. Lines decided meanwhile come back in `skipped`. */
+export type BulkBody = { versionNo: number; items: { itemKey: string; fingerprint: string }[]; comment?: string };
+export interface BulkResult { approved: number; skipped: { itemKey: string; reason: string }[]; view: ApprovalView }
+export function useBulkApprove(pid: string, stage: "head" | "cmd") {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: BulkBody) => api<BulkResult>(`/projects/${pid}/cost/approval/${stage}/bulk`, { method: "POST", body: JSON.stringify(b) }),
+    onSuccess: (data) => {
+      qc.setQueryData(akey(pid), data.view);
+      qc.invalidateQueries({ queryKey: ["cost", pid] });
+      qc.invalidateQueries({ queryKey: ["plan-approvals"] });
+    },
+  });
+}
 
 // ---------- Approver queues (Operation Head / CMD, every project) ----------
 export type QueueTab = "pending" | "cmd" | "approved" | "rejected";
@@ -141,6 +184,11 @@ export interface ApprovalSummary {
   lines: { pendingHead: number; pendingCmd: number; approved: number; rejected: number };
   amounts: { pendingHead: number; pendingCmd: number; approved: number };
 }
-export const useApprovalQueue = (tab: QueueTab, q?: string) =>
-  useQuery({ queryKey: ["plan-approvals", tab, q ?? ""], queryFn: () => api<QueueRow[]>(`/plan-approvals?tab=${tab}${q ? `&q=${encodeURIComponent(q)}` : ""}`), refetchInterval: 60_000 });
+/** Queue filters (2026-12-10): search, line type, district, staff / vendor name, date sent (YYYY-MM-DD). */
+export interface QueueFilter { q?: string; type?: "IN_HOUSE" | "VENDOR"; district?: string; who?: string; from?: string; to?: string }
+export const useApprovalQueue = (tab: QueueTab, f: QueueFilter = {}) => {
+  const p = new URLSearchParams({ tab });
+  for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
+  return useQuery({ queryKey: ["plan-approvals", tab, p.toString()], queryFn: () => api<QueueRow[]>(`/plan-approvals?${p.toString()}`), refetchInterval: 60_000, placeholderData: keepPreviousData });
+};
 export const useApprovalSummary = (enabled = true) => useQuery({ queryKey: ["plan-approvals", "summary"], queryFn: () => api<ApprovalSummary>("/plan-approvals/summary"), refetchInterval: 60_000, enabled });

@@ -5,8 +5,11 @@ import { Home, Plus, Scissors, Trash2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useInhouseLogins } from "@/lib/api/allocation";
-import { usePlanShops, type PlanLeg, type PlanShop } from "@/lib/api/costing";
+import { usePlanShops, useSplitPreview, type PlanLeg, type PlanShop } from "@/lib/api/costing";
+import { formatDateTime } from "@/lib/format";
+import { useInhouseWorkload } from "@/lib/api/planApproval";
 import { inr } from "./leg-card";
+import { StaffStats, StaffWorkloadButton } from "./staff-workload";
 
 /** Per in-house area: the people chosen, and (when several) which shops each one takes. */
 export type PeoplePick = Record<string, { userId: string; siteIds: string[] }[]>;
@@ -32,6 +35,41 @@ export function toInhouse(legs: PlanLeg[], pick: PeoplePick, shops: PlanShop[] |
 }
 
 /**
+ * Split area: each person's own trip worked out by the server with the recce engine's rules (their own road km, days,
+ * nights, travel, food and stay), not a share of the whole area. Shown once every person has shops.
+ */
+function SplitCosts({ projectId, leg, rows, nameOf }: { projectId: string; leg: PlanLeg; rows: { userId: string; siteIds: string[] }[]; nameOf: (id: string) => string }) {
+  const q = useSplitPreview(projectId, leg.key, rows);
+  if (rows.some((r) => !r.siteIds.length)) return <p className="text-xs text-muted-foreground">Give each person their shops to see their own days, travel, food and stay.</p>;
+  if (q.isError) return <p className="text-xs text-loss">Could not work out each person&apos;s cost. It is worked out again when you send.</p>;
+  if (!q.data) return <p className="text-xs text-muted-foreground">Working out each person&apos;s trip…</p>;
+  return (
+    <div className="overflow-x-auto rounded-lg border border-border">
+      <table className="w-full min-w-[720px] text-xs">
+        <thead className="bg-[#eef4ff] text-left text-navy"><tr><th className="px-3 py-1.5">Person</th><th className="px-3 py-1.5 text-right">Shops</th><th className="px-3 py-1.5">Trip</th><th className="px-3 py-1.5 text-right">Days / nights</th><th className="px-3 py-1.5 text-right">Km</th><th className="px-3 py-1.5 text-right">Travel</th><th className="px-3 py-1.5 text-right">Food</th><th className="px-3 py-1.5 text-right">Stay</th><th className="px-3 py-1.5 text-right">Total</th></tr></thead>
+        <tbody className="divide-y divide-border">
+          {q.data.parts.map((p, i) => (
+            <tr key={i}>
+              <td className="px-3 py-1.5 font-semibold text-navy">{rows[i]?.userId ? nameOf(rows[i]!.userId) : `Person ${i + 1}`}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{p.shops}</td>
+              <td className="px-3 py-1.5 text-muted-foreground">{formatDateTime(p.tripStart)} → {formatDateTime(p.tripEnd)}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{p.days} / {p.nights}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{p.routeKm}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{inr(p.travel)}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{inr(p.food)}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{inr(p.stay)}</td>
+              <td className="px-3 py-1.5 text-right font-bold tabular-nums">{inr(p.total)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot className="border-t border-border bg-muted/40 font-bold"><tr><td className="px-3 py-1.5" colSpan={8}>Area total ({q.data.parts.length} people{q.isFetching ? ", updating…" : ""})</td><td className="px-3 py-1.5 text-right tabular-nums">{inr(q.data.total)}</td></tr></tfoot>
+      </table>
+      <p className="px-3 py-1.5 text-[11px] text-muted-foreground">Each person: road km from the start point through their own shops and back; days from that km and their shop count; the trip starts with the recce window. Whole area as one trip: {leg.calc.inHouse.days} / {leg.calc.inHouse.nights}, {inr(leg.calc.inHouse.total)}.</p>
+    </div>
+  );
+}
+
+/**
  * Step before "Send for Approval": who does each in-house area. One person takes the whole area; "Split" adds people and each
  * shop is given to one of them. The amount shown is a preview (the area's in-house cost shared by shop count); the server works
  * out the real one.
@@ -41,6 +79,9 @@ export function InhousePeople({ projectId, legs, value, onChange, disabled }: { 
   const people = useInhouseLogins(projectId, inhouse.length > 0);
   const shopsQ = usePlanShops(projectId, inhouse.length > 0);
   const nameOf = useMemo(() => new Map((people.data ?? []).map((u) => [u.id, u.name])), [people.data]);
+  // Each person's work in hand (projects, open shops, completed on the phone): choose by history, not by guess.
+  const work = useInhouseWorkload(projectId, inhouse.length > 0);
+  const loadOf = useMemo(() => new Map((work.data ?? []).map((s) => [s.id, s])), [work.data]);
   if (!inhouse.length) return null;
 
   const set = (legKey: string, rows: { userId: string; siteIds: string[] }[]) => onChange({ ...value, [legKey]: rows });
@@ -49,7 +90,8 @@ export function InhousePeople({ projectId, legs, value, onChange, disabled }: { 
     <section className="overflow-hidden rounded-xl border border-border bg-surface shadow-soft">
       <div className="flex items-center gap-2 border-b border-border px-4 py-3">
         <UserRound className="size-4 text-finance" aria-hidden />
-        <div><h3 className="text-sm font-bold text-navy">In-house people</h3><p className="text-xs text-muted-foreground">Choose who does each in-house area. The Operation Head approves each person&apos;s amount separately.</p></div>
+        <div className="min-w-0 flex-1"><h3 className="text-sm font-bold text-navy">In-house people</h3><p className="text-xs text-muted-foreground">Choose who does each in-house area. Each person shows their work in hand; the Operation Head approves each person separately.</p></div>
+        <StaffWorkloadButton projectId={projectId} highlight={Object.values(value).flat().map((r) => r.userId).filter(Boolean)} />
       </div>
       {people.isSuccess && people.data.length === 0 && (
         <p role="alert" className="border-b border-border bg-[#fef2f2] px-4 py-2.5 text-sm text-loss">No active in-house recce login found, so there is no one to choose. Create a Recce (mobile) login first, then come back.</p>
@@ -83,19 +125,21 @@ export function InhousePeople({ projectId, legs, value, onChange, disabled }: { 
                       <label className="sr-only" htmlFor={`ih-${leg.key}-${idx}`}>Person {idx + 1} for {leg.name}</label>
                       <Select id={`ih-${leg.key}-${idx}`} className="min-w-0 flex-1" disabled={disabled || people.isPending} value={r.userId} onChange={(e) => set(leg.key, rows.map((x, i) => (i === idx ? { ...x, userId: e.target.value } : x)))}>
                         <option value="">{people.isPending ? "Loading…" : "Choose a person"}</option>
-                        {(people.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` · ${u.employeeId}` : ""}</option>)}
+                        {(people.data ?? []).map((u) => { const l = loadOf.get(u.id); return <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` · ${u.employeeId}` : ""}{l ? ` · ${l.openShops} pending · ${l.completed} done · bal ₹${Math.round(l.suspense?.balance ?? 0)}${l.workedHere.length ? " · worked here" : ""}` : ""}</option>; })}
                       </Select>
                       <span className="text-xs text-muted-foreground">{n} shop{n === 1 ? "" : "s"}</span>
-                      <span className="text-sm font-bold tabular-nums text-navy">{inr(Math.round(amount * 100) / 100)}</span>
+                      {!split && <span className="text-sm font-bold tabular-nums text-navy">{inr(Math.round(amount * 100) / 100)}</span>}
                       {split && !disabled && (
                         <button type="button" aria-label={`Remove person ${idx + 1}`} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-loss" onClick={() => { const left = rows.filter((_, i) => i !== idx); set(leg.key, left.length === 1 ? [{ ...left[0]!, siteIds: [] }] : left); }}>
                           <Trash2 className="size-4" aria-hidden />
                         </button>
                       )}
+                      {r.userId && loadOf.get(r.userId) && <StaffStats s={loadOf.get(r.userId)!} className="w-full border-t border-border pt-1.5" />}
                     </div>
                   );
                 })}
               </div>
+              {split && <SplitCosts projectId={projectId} leg={leg} rows={rows} nameOf={(id) => nameOf.get(id) ?? "Person"} />}
               {split && (
                 <div className="max-h-72 overflow-auto rounded-lg border border-border">
                   <table className="w-full min-w-[480px] text-sm">

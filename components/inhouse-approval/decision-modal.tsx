@@ -57,7 +57,8 @@ export function DecisionModal({ projectId, stage, item, version, mode, onClose }
       footer={<><Button variant="outline" onClick={onClose}>Back</Button><Button className={mode === "REJECT" ? "bg-loss hover:bg-loss/90" : "bg-finance hover:bg-finance/90"} loading={busy} onClick={send}>{TITLE[mode]}</Button></>}
     >
       <div className="space-y-4">
-        {stage === "HEAD" && mode === "APPROVE" && item.needsCmd && <p className="rounded-lg bg-[#fff7ed] p-3 text-sm text-approval">Above the {inr(version.policy?.limit ?? 0)} limit: after your approval it goes to CMD.</p>}
+        {stage === "HEAD" && mode !== "REJECT" && item.needsCmd && <p className="rounded-lg bg-[#fff7ed] p-3 text-sm text-approval">Operation Head + CMD: after your approval it goes to CMD.</p>}
+        {mode !== "REJECT" && (stage === "CMD" || !item.needsCmd) && <p className="rounded-lg bg-[#e7f9ef] p-3 text-sm text-finance">This is the final approval: once every line of {item.legName ?? "this area"} is approved, its shops go to the recce mobile app automatically.</p>}
         {vendorsNeeded && (
           <div className="space-y-2">
             <Field label={mode === "CHANGE_VENDOR" ? "New vendor" : "Suggest a vendor (optional; Operations decides)"} htmlFor="dec-vendor" required={mode === "CHANGE_VENDOR"} error={err.vendorId}>

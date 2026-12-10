@@ -39,6 +39,8 @@ export function LoginAssign({ projectId, canEdit }: { projectId: string; canEdit
         <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden /> Loading logins…</p>
       ) : q.isError ? (
         <p className="p-4 text-sm text-loss">{errorMessage(q.error)}</p>
+      ) : rows.length === 0 ? (
+        <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Smartphone className="size-4 shrink-0 text-recce" aria-hidden /> No area is fully approved yet. Once the final approval is given, its shops go to the recce mobile app by themselves and show here.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-sm">
@@ -84,6 +86,10 @@ export function LoginAssign({ projectId, canEdit }: { projectId: string; canEdit
                         <div key={h.userId} className="mb-1 last:mb-0"><Badge tone="warning">In progress</Badge> <span className="text-muted-foreground">{r.logins.find((u) => u.id === h.userId)?.name ?? "Login"} · {h.shops} shop{h.shops === 1 ? "" : "s"}{h.assignedAt ? ` · ${formatDateTime(h.assignedAt)}` : ""}{h.assignedBy ? ` · by ${h.assignedBy}` : ""}</span></div>
                       ))}
                       {mixed && r.unassigned > 0 && r.holders.length > 0 && <span className="text-approval">{r.unassigned} not given yet</span>}
+                      {/* Split area: people not approved yet keep their shops off the phone until their own approval. */}
+                      {r.notReady?.map((n, idx) => (
+                        <div key={idx} className="mt-1"><Badge tone={n.status === "REJECTED" ? "danger" : "neutral"}>{n.status === "REJECTED" ? "Rejected · reassign" : n.status === "PENDING_CMD" ? "Waiting for CMD" : "Waiting for Head"}</Badge> <span className="text-muted-foreground">{n.name ?? "-"} · {n.shops} shop{n.shops === 1 ? "" : "s"} (not on the phone yet)</span></div>
+                      ))}
                     </td>
                   </tr>
                 );

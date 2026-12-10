@@ -111,7 +111,7 @@ export function LegCard({
               </div>
             );
           })}
-          {canEdit && <p className="pl-7 text-xs text-muted-foreground">Change this area (another person or vendor), save, then send for approval again in step 3.</p>}
+          {canEdit && <p className="pl-7 text-xs text-muted-foreground">Easier: use "Reassign" in the last step (Allocate shops); it keeps approved areas as they are.</p>}
         </div>
       )}
 

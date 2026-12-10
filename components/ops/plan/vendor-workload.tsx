@@ -11,6 +11,45 @@ import { useVendorWorkload, type VendorLoad } from "@/lib/api/planApproval";
 import { cn } from "@/lib/utils";
 import { inr } from "./leg-card";
 
+/** A vendor's numbers in one line: projects, shops, completed on the phone, approved by Operations, pending. */
+export function VendorStats({ v, className }: { v: VendorLoad; className?: string }) {
+  return (
+    <span className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground", className)}>
+      <span><strong className="text-navy">{v.activeProjects}</strong> active / {v.projects} projects</span>
+      <span><strong className="text-navy">{v.shops}</strong> shops</span>
+      <span><strong className="text-finance">{v.submitted ?? 0}</strong> completed</span>
+      <span><strong className="text-royal">{v.approved}</strong> approved by Ops</span>
+      <span><strong className={(v.pending ?? 0) > 20 ? "text-approval" : "text-navy"}>{v.pending ?? 0}</strong> pending</span>
+    </span>
+  );
+}
+
+/** Every project of the vendor with its shops and progress. */
+export function VendorDetails({ v }: { v: VendorLoad }) {
+  if (!v.list.length) return <p className="text-xs text-muted-foreground">No shops given to this vendor yet.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[560px] text-xs">
+        <thead className="text-left text-muted-foreground"><tr><th className="py-1">Project</th><th className="py-1">Status</th><th className="py-1">Districts</th><th className="py-1 text-right">Shops</th><th className="py-1 text-right">Completed</th><th className="py-1 text-right">Approved</th><th className="py-1 text-right">Pending</th></tr></thead>
+        <tbody className="divide-y divide-border">
+          {v.list.map((p) => (
+            <tr key={p.projectId} className={p.thisProject ? "font-semibold text-royal" : undefined}>
+              <td className="py-1">{p.code}{p.campaign ? ` · ${p.campaign}` : ""}{p.thisProject ? " (this project)" : ""}</td>
+              <td className="py-1">{p.status.replace(/_/g, " ").toLowerCase()}</td>
+              <td className="py-1">{p.districts.join(", ") || "-"}</td>
+              <td className="py-1 text-right tabular-nums">{p.shops}</td>
+              <td className="py-1 text-right tabular-nums">{p.submitted}</td>
+              <td className="py-1 text-right tabular-nums">{p.approved}</td>
+              <td className="py-1 text-right tabular-nums">{p.pending ?? Math.max(0, p.shops - p.submitted)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-1 text-[11px] text-muted-foreground">Completed = submitted from the recce mobile app. Approved = approved by Operations in Recce Review. Pending = given but not submitted yet.</p>
+    </div>
+  );
+}
+
 function VendorRow({ v, highlight }: { v: VendorLoad; highlight?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
@@ -23,29 +62,11 @@ function VendorRow({ v, highlight }: { v: VendorLoad; highlight?: boolean }) {
         </span>
         {v.workingHere.length > 0 && <Badge tone="success"><MapPin className="size-3" aria-hidden />Working in {v.workingHere.join(", ")}</Badge>}
         {v.basedHere && !v.workingHere.length && <Badge tone="info">Based in this area</Badge>}
-        <span className="text-xs tabular-nums text-muted-foreground"><strong className="text-navy">{v.activeProjects}</strong> active / {v.projects} projects · {v.approved} / {v.shops} shops done</span>
+        <VendorStats v={v} className="w-full sm:w-auto" />
         <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       {open && (
-        <div className="border-t border-border px-3 py-2">
-          {!v.list.length ? <p className="text-xs text-muted-foreground">No shops given to this vendor yet.</p> : (
-            <table className="w-full text-xs">
-              <thead className="text-left text-muted-foreground"><tr><th className="py-1">Project</th><th className="py-1">Status</th><th className="py-1">Districts</th><th className="py-1 text-right">Shops</th><th className="py-1 text-right">Submitted</th><th className="py-1 text-right">Approved</th></tr></thead>
-              <tbody className="divide-y divide-border">
-                {v.list.map((p) => (
-                  <tr key={p.projectId} className={p.thisProject ? "font-semibold text-royal" : undefined}>
-                    <td className="py-1">{p.code}{p.campaign ? ` · ${p.campaign}` : ""}{p.thisProject ? " (this project)" : ""}</td>
-                    <td className="py-1">{p.status.replace(/_/g, " ").toLowerCase()}</td>
-                    <td className="py-1">{p.districts.join(", ") || "-"}</td>
-                    <td className="py-1 text-right tabular-nums">{p.shops}</td>
-                    <td className="py-1 text-right tabular-nums">{p.submitted}</td>
-                    <td className="py-1 text-right tabular-nums">{p.approved}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <div className="border-t border-border px-3 py-2"><VendorDetails v={v} /></div>
       )}
     </li>
   );

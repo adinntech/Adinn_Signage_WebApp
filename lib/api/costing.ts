@@ -109,6 +109,17 @@ export interface RouteInfo { key: string; located: number; missing: number; road
 export interface LegLinks { key: string; shops: number; days: { day: number; stops: number; googleUrl: string }[] }
 export const fetchLegLinks = (pid: string, legKey: string) => api<LegLinks>(`/projects/${pid}/cost/legs/${encodeURIComponent(legKey)}/map-links`);
 
+/** The recce engine's list for one area (used to reassign a rejected line): in-house cost and every priced vendor. */
+export interface LegOptionVendor { vendorId: string; name: string; place: string | null; covers: boolean; nearKm: number | null; busy: boolean; perShopRate: number; total: number; perShop: number; tags: string[] }
+export interface LegOptions {
+  key: string; name: string; shops: number; channel: Channel | null; vendorId: string | null;
+  inHouse: { total: number; perShop: number; days: number; nights: number };
+  recommended: { channel: Channel; vendorId: string | null };
+  vendors: LegOptionVendor[];
+}
+export const useLegOptions = (pid: string, legKey: string | null) =>
+  useQuery({ queryKey: ["cost", pid, "options", legKey], queryFn: () => api<LegOptions>(`/projects/${pid}/cost/legs/${encodeURIComponent(legKey!)}/options`), enabled: !!pid && !!legKey });
+
 /** The real road route (Google, two-wheeler) through shops in order and back to the start. `ok: false` carries the reason, never a made-up line. */
 export type RoadPath = { stops: number; missing: number } & ({ ok: true; provider: string | null; mode: string | null; km: number; minutes: number; path: [number, number][]; /** Per shop: `pin` = the exact spot of its address (like the Google Maps pin), `road` = where the road line meets it. */ stopsAt: { siteId: string; pin: { lat: number; lng: number }; road: { lat: number; lng: number }; exact: boolean }[]; /** Where the road line starts, in front of the start point. */ originRoad: { lat: number; lng: number } | null; /** What Google calls the spot the start point sits on. */ originAddress: string | null } | { ok: false; issue: string });
 /** Fetched once per route and kept for an hour (the server also caches it), because every road lookup is a paid Google call. */
@@ -189,6 +200,8 @@ export interface LegLogins {
   holders: { userId: string; shops: number; assignedAt: string | null; assignedBy: string | null }[];
   /** Head approval flow: the approved people (in-house) or vendor of the area. */
   approved?: { userId: string | null; name: string | null; shops: number; amount: number }[];
+  /** Head flow, in-house split: people of the area not approved yet (their shops wait). */
+  notReady?: { name: string | null; shops: number; status: "PENDING_HEAD" | "PENDING_CMD" | "REJECTED" }[];
 }
 export const useLegLogins = (pid: string, enabled: boolean) => useQuery({ queryKey: [...key(pid), "logins"], queryFn: () => api<LegLogins[]>(`/projects/${pid}/cost/logins`), enabled: enabled && !!pid });
 export const useAssignLogins = (pid: string) => usePlanMutation(pid, (b: { legs: { key: string; userId: string }[]; suspense?: unknown; idempotencyKey?: string }) => post<{ given: number; legs: LegLogins[] }>(`/projects/${pid}/cost/assign-logins`, b));
@@ -275,6 +288,20 @@ export type PlannerMode = "BOTH" | "VENDOR" | "IN_HOUSE";
 export interface PlanShop { id: string; name: string; location: string; district: string; planArea: string | null; lat: number | null; lng: number | null; pincode?: string; address?: string }
 export interface PlanHistoryRow { _id: string; action: string; reason?: string; at: string; user?: { name?: string; role?: string } | null; changes: { field: string; oldValue: unknown; newValue: unknown }[] }
 export const usePlanShops = (pid: string, enabled = true) => useQuery({ queryKey: [...key(pid), "shops"], queryFn: () => api<PlanShop[]>(`/projects/${pid}/cost/shops`), enabled: enabled && !!pid });
+
+/** A split in-house area: each person's own trip (own km, days, travel, food, stay), worked out by the server. */
+export interface PersonTrip { userId: string | null; shops: number; routeKm: number; days: number; nights: number; tripStart: string; tripEnd: string; travel: number; food: number; stay: number; local: number; other: number; total: number }
+export function useSplitPreview(pid: string, legKey: string, parts: { userId?: string; siteIds: string[] }[]) {
+  const ok = parts.length > 1 && parts.every((p) => p.siteIds.length > 0);
+  const body = { parts: parts.map((p) => ({ ...(p.userId ? { userId: p.userId } : {}), siteIds: p.siteIds })) };
+  return useQuery({
+    queryKey: [...key(pid), "split", legKey, JSON.stringify(body)],
+    queryFn: () => post<{ key: string; parts: PersonTrip[]; total: number }>(`/projects/${pid}/cost/legs/${encodeURIComponent(legKey)}/split-preview`, body),
+    enabled: !!pid && ok,
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
+  });
+}
 export const usePlanHistory = (pid: string, enabled = true) => useQuery({ queryKey: [...key(pid), "history"], queryFn: () => api<PlanHistoryRow[]>(`/projects/${pid}/cost/history`), enabled: enabled && !!pid });
 export interface BasePlace { _id: string; name: string; lat: number; lng: number }
 export const useBases = () => useQuery({ queryKey: ["cost-bases"], queryFn: () => api<BasePlace[]>("/base-locations"), staleTime: 60_000 });

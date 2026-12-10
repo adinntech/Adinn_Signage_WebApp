@@ -223,7 +223,7 @@ const low = (s?: string) => (s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
  * first from the start point, and inside a stop shops with the same pincode / street text sit together. A shop without a point
  * is placed next to the shops of its pincode (else its town); the rest go last, grouped the same way.
  */
-function routeOrder(ids: string[], byId: Map<string, OrderShop>, origin: { lat: number; lng: number } | null): string[] {
+export function routeOrder(ids: string[], byId: Map<string, OrderShop>, origin: { lat: number; lng: number } | null): string[] {
   const get = (id: string) => byId.get(id);
   const sortKey = (id: string) => `${get(id)?.pincode ?? ""}|${low(get(id)?.address)}|${low(get(id)?.name)}`;
   const byKey = (a: string, b: string) => sortKey(a).localeCompare(sortKey(b));

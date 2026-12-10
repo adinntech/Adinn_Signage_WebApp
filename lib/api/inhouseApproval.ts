@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-/** HEAD_ONLY: Operation Head is final. HEAD_CMD: an in-house amount above the limit also needs CMD (exactly the limit = Head only). */
+/** HEAD_ONLY: Operation Head is final. HEAD_CMD: every line (in-house and vendor) needs CMD after the Head. `limit` is no longer used (2026-12-10). */
 export type ApprovalMode = "HEAD_ONLY" | "HEAD_CMD";
 export interface ApprovalPolicy { limit: number; mode: ApprovalMode; updatedAt: string | null; updatedBy: string | null }
 export interface PolicyChange { id: string; at: string | null; by: string | null; role: string | null; changes: { field: string; oldValue: unknown; newValue: unknown }[] }
@@ -17,7 +17,7 @@ export const usePolicyHistory = (enabled = true) => useQuery({ queryKey: [...KEY
 export function useSaveApprovalPolicy() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: Partial<Pick<ApprovalPolicy, "limit" | "mode">>) => api<ApprovalPolicy>(P, { method: "PUT", body: JSON.stringify(b) }),
+    mutationFn: (b: Pick<ApprovalPolicy, "mode">) => api<ApprovalPolicy>(P, { method: "PUT", body: JSON.stringify(b) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }

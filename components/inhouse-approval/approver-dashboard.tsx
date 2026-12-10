@@ -8,7 +8,6 @@ import { useApprovalSummary, type QueueTab } from "@/lib/api/planApproval";
 import { useAuth } from "@/lib/auth";
 import { inr } from "@/components/ops/plan/leg-card";
 import { ApprovalQueue, TAB_TITLE } from "./approval-queue";
-import { rupees } from "./policy-page";
 
 export const approverBase = (stage: "HEAD" | "CMD") => (stage === "HEAD" ? "/operation-head" : "/cmd");
 
@@ -35,7 +34,7 @@ export function ApproverDashboard({ stage }: { stage: "HEAD" | "CMD" }) {
           <h1 className="text-lg font-bold">{title} dashboard</h1>
           <p className="text-sm text-white/80">Welcome{user?.name ? `, ${user.name}` : ""}. Recce allocation approvals of every project.</p>
         </div>
-        {q.data && <p className="text-sm text-white/85">Limit <strong>{rupees(q.data.limit)}</strong> per in-house person · {MODE_LABEL[q.data.mode]}</p>}
+        {q.data && <p className="text-sm text-white/85">Approval: <strong>{MODE_LABEL[q.data.mode]}</strong></p>}
       </header>
 
       {s.isError ? <ErrorState error={s.error} onRetry={() => s.refetch()} title="Could not load the counts" />
