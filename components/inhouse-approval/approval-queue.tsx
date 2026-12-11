@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Pencil, RotateCcw, Search } from "lucide-react";
+import { Eye, Pencil, RotateCcw, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
-import { useApprovalQueue, type QueueFilter, type QueueTab } from "@/lib/api/planApproval";
+import { useApprovalQueue, type QueueRow, type QueueTab } from "@/lib/api/planApproval";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { inr } from "@/components/ops/plan/leg-card";
 
@@ -25,11 +25,13 @@ const STORE = "approval-queue-filter";
  * One filter for every tab (Pending, CMD pending, Approved, Rejected) of the Operation Head and CMD: kept for the browser tab
  * session, so switching tabs or opening a project and coming back keeps it. "Reset filters" clears it everywhere.
  */
+type Filter = { q?: string; from?: string; to?: string; dueFrom?: string; dueTo?: string };
+const KEYS: (keyof Filter)[] = ["q", "from", "to", "dueFrom", "dueTo"];
 function useSharedFilter() {
-  const [f, setF] = useState<QueueFilter>({});
+  const [f, setF] = useState<Filter>({});
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    try { const s = sessionStorage.getItem(STORE); if (s) setF(JSON.parse(s) as QueueFilter); } catch { /* ignore a bad saved value */ }
+    try { const s = sessionStorage.getItem(STORE); if (s) { const o = JSON.parse(s) as Record<string, string>; setF(Object.fromEntries(KEYS.filter((k) => o[k]).map((k) => [k, o[k]]))); } } catch { /* ignore a bad saved value */ }
     setReady(true);
   }, []);
   useEffect(() => { if (ready) sessionStorage.setItem(STORE, JSON.stringify(f)); }, [f, ready]);
@@ -39,38 +41,50 @@ function useSharedFilter() {
 /** Every project's current plan version in one tab, newest first; a row opens the project's approval screen. */
 export function ApprovalQueue({ tab, detailHref, compact }: { tab: QueueTab; detailHref: (projectId: string) => string; compact?: boolean }) {
   const [f, setF] = useSharedFilter();
-  const q = f.q ?? "";
-  const setQ = (v: string) => setF((o) => ({ ...o, q: v || undefined }));
-  const set = (k: keyof QueueFilter, v: string) => setF((o) => ({ ...o, [k]: v || undefined }));
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(10);
+  const set = (k: keyof Filter, v: string) => setF((o) => ({ ...o, [k]: v || undefined }));
   const badRange = !!(f.from && f.to && f.from > f.to);
-  const data = useApprovalQueue(tab, compact ? {} : { ...f, q: q.trim() || undefined, ...(badRange ? { from: undefined, to: undefined } : {}), district: f.district?.trim() || undefined, who: f.who?.trim() || undefined });
-  const active = Object.values(f).filter((x) => !!x && String(x).trim()).length;
+  const badDue = !!(f.dueFrom && f.dueTo && f.dueFrom > f.dueTo);
+  // Submitted dates filter on the server (the version's own submit date); search and due date filter the loaded rows.
+  const data = useApprovalQueue(tab, compact || badRange ? {} : { from: f.from, to: f.to });
+  const active = KEYS.filter((k) => !!f[k]?.trim()).length;
   const filtered = active > 0;
+  const needle = (f.q ?? "").trim().toLowerCase();
+  const due = (r: QueueRow) => (r.targetDate ? new Date(r.targetDate).toLocaleDateString("en-CA") : "");
+  const all = (data.data ?? []).filter((r) => {
+    if (compact) return true;
+    if (!badDue && (f.dueFrom || f.dueTo)) { const d = due(r); if (!d || (f.dueFrom && d < f.dueFrom) || (f.dueTo && d > f.dueTo)) return false; }
+    if (!needle) return true;
+    const words = [r.client, r.code, r.campaign, `V${r.versionNo}`, r.submittedBy, `${r.people} in-house`, `${r.vendors} vendor`, String(r.shops), String(r.total), String(r.waitingAmount), inr(r.total), inr(r.waitingAmount),
+      r.counts.pendingHead ? "head pending waiting" : "", r.counts.pendingCmd ? "cmd pending waiting" : "", r.counts.approved ? "approved" : "", r.counts.rejected ? "rejected" : "", r.editing ? "operations editing" : ""];
+    return words.join(" ").toLowerCase().includes(needle);
+  });
+  useEffect(() => setPage(1), [f, tab, size]);
+  const pages = Math.max(1, Math.ceil(all.length / size));
+  const pg = Math.min(page, pages);
   // The dashboard's short list is not filtered.
-  const rows = compact ? (data.data ?? []).slice(0, 5) : (data.data ?? []);
+  const rows = compact ? all.slice(0, 5) : all.slice((pg - 1) * size, pg * size);
+  const pick = (e: React.MouseEvent<HTMLInputElement>) => { try { e.currentTarget.showPicker?.(); } catch { /* not supported */ } };
+  const dateBox = (k: keyof Filter, label: string) => (
+    <label className="text-xs font-medium text-muted-foreground">{label}<Input aria-label={label} type="date" className="mt-1 w-40 cursor-pointer" value={f[k] ?? ""} onClick={pick} onChange={(e) => set(k, e.target.value)} /></label>
+  );
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
       {!compact && (
-        <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
-          <h2 className="mr-auto text-sm font-bold text-navy">{TAB_TITLE[tab]}{data.data ? ` (${data.data.length})` : ""}</h2>
-          <div className="relative w-full sm:w-72">
+        <div className="flex flex-wrap items-end gap-2 border-b border-border px-4 py-3">
+          <h2 className="w-full text-sm font-bold text-navy">{TAB_TITLE[tab]}{data.data ? ` (${all.length})` : ""}</h2>
+          <div className="relative min-w-[240px] flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input aria-label="Search projects" className="pl-8" placeholder="Project code, client or campaign" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Input aria-label="Search" className="pl-8" placeholder="Search project, code, version, allocation, amount, status" value={f.q ?? ""} onChange={(e) => set("q", e.target.value)} />
           </div>
-          <div className="flex w-full flex-wrap items-end gap-2">
-            <label className="text-xs font-medium text-muted-foreground">Type
-              <Select aria-label="Allocation type" className="mt-1 w-36" value={f.type ?? ""} onChange={(e) => set("type", e.target.value)}>
-                <option value="">All</option><option value="IN_HOUSE">In-house</option><option value="VENDOR">Vendor</option>
-              </Select>
-            </label>
-            <label className="text-xs font-medium text-muted-foreground">District / area<Input aria-label="District or area" className="mt-1 w-40" placeholder="e.g. Madurai" value={f.district ?? ""} onChange={(e) => set("district", e.target.value)} /></label>
-            <label className="text-xs font-medium text-muted-foreground">Staff / vendor<Input aria-label="Staff or vendor name" className="mt-1 w-44" placeholder="Name" value={f.who ?? ""} onChange={(e) => set("who", e.target.value)} /></label>
-            <label className="text-xs font-medium text-muted-foreground">Sent from<Input aria-label="Sent from" type="date" className="mt-1 w-40" value={f.from ?? ""} onChange={(e) => set("from", e.target.value)} /></label>
-            <label className="text-xs font-medium text-muted-foreground">to<Input aria-label="Sent to" type="date" className="mt-1 w-40" value={f.to ?? ""} onChange={(e) => set("to", e.target.value)} /></label>
-            <Button size="sm" variant="outline" disabled={!filtered} onClick={() => setF({})}><RotateCcw className="size-3.5" aria-hidden /> Reset filters{active ? ` (${active})` : ""}</Button>
-            <p className="w-full text-[11px] text-muted-foreground">These filters apply to every tab and stay while you switch tabs.</p>
-            {badRange && <p role="alert" className="w-full text-xs text-danger">From date must be on or before the To date</p>}
-          </div>
+          {dateBox("from", "Submitted from")}
+          {dateBox("to", "Submitted to")}
+          {dateBox("dueFrom", "Due date from")}
+          {dateBox("dueTo", "Due date to")}
+          <Button size="sm" variant="outline" className="h-10" disabled={!filtered} onClick={() => setF({})}><RotateCcw className="size-3.5" aria-hidden /> Reset filters{active ? ` (${active})` : ""}</Button>
+          {badRange && <p role="alert" className="w-full text-xs text-danger">Submitted from must be on or before Submitted to</p>}
+          {badDue && <p role="alert" className="w-full text-xs text-danger">Due date from must be on or before Due date to</p>}
         </div>
       )}
       {data.isPending ? <RowsSkeleton rows={4} className="p-4" />
@@ -80,11 +94,12 @@ export function ApprovalQueue({ tab, detailHref, compact }: { tab: QueueTab; det
           <div className="max-h-[70dvh] overflow-auto">
             <table className="w-full min-w-[900px] text-sm">
               <thead className="sticky top-0 z-10 bg-[#eef4ff] text-left text-xs uppercase tracking-wide text-navy">
-                <tr><th className="px-4 py-2.5">Project</th><th className="px-4 py-2.5">Version</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5">Allocations</th><th className="px-4 py-2.5 text-right">{tab === "pending" || tab === "cmd" ? "Waiting" : "Total"}</th><th className="px-4 py-2.5">Status</th><th className="px-4 py-2.5" /></tr>
+                <tr>{!compact && <th className="w-14 px-4 py-2.5">S.No</th>}<th className="px-4 py-2.5">Project</th><th className="px-4 py-2.5">Version</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5">Allocations</th><th className="px-4 py-2.5 text-right">{tab === "pending" || tab === "cmd" ? "Waiting" : "Total"}</th><th className="px-4 py-2.5">Status</th><th className="w-16 px-4 py-2.5 text-center">View</th></tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {rows.map((r) => (
+                {rows.map((r, n) => (
                   <tr key={r.projectId} className="hover:bg-[#f8fafc]">
+                    {!compact && <td className="px-4 py-2.5 tabular-nums text-muted-foreground">{(pg - 1) * size + n + 1}</td>}
                     <td className="px-4 py-2.5">
                       <Link href={detailHref(r.projectId)} className="font-semibold text-navy hover:underline">{r.client ?? "-"} · {r.code}</Link>
                       <p className="text-xs text-muted-foreground">{r.campaign ?? ""}{r.targetDate ? ` · due ${formatDate(r.targetDate)}` : ""}</p>
@@ -102,13 +117,14 @@ export function ApprovalQueue({ tab, detailHref, compact }: { tab: QueueTab; det
                         {r.editing && <Badge tone="neutral"><Pencil className="size-3" aria-hidden />Operations editing</Badge>}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-right"><Link href={detailHref(r.projectId)} className="inline-flex items-center gap-1 text-sm font-semibold text-royal hover:underline">Open <ArrowRight className="size-3.5" aria-hidden /></Link></td>
+                    <td className="px-4 py-2.5 text-center"><Link href={detailHref(r.projectId)} aria-label={`View ${r.code}`} title="View approval" className="inline-grid size-8 place-items-center rounded-lg text-royal hover:bg-[#eef4ff]"><Eye className="size-4" aria-hidden /></Link></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
+      {!compact && data.data && all.length > 0 && <Pagination meta={{ page: pg, limit: size, total: all.length, totalPages: pages }} onPage={setPage} onLimit={setSize} sizes={[10, 25, 50]} />}
     </section>
   );
 }

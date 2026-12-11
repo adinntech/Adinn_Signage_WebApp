@@ -1,7 +1,7 @@
 "use client";
 import { showMobile } from "@/lib/input-format";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -90,6 +90,16 @@ export function ProjectDetails() {
   });
   const reduce = useReducedMotion();
   const planRef = useRef<HTMLElement>(null);
+  // Height of the sticky project header, so sections below (e.g. the step 4 tabs) can stick right under it.
+  const headRo = useRef<ResizeObserver | null>(null);
+  const stickHead = useCallback((el: HTMLDivElement | null) => {
+    headRo.current?.disconnect();
+    if (!el) return;
+    const set = () => el.parentElement?.style.setProperty("--ops-head", `${el.offsetHeight + (parseFloat(getComputedStyle(el).top) || 0)}px`);
+    set();
+    headRo.current = new ResizeObserver(set);
+    headRo.current.observe(el);
+  }, []);
   const [leaving, setLeaving] = useState(false);
   // The project and POC cards show on the first step only; later steps fold them away (the header button brings them back).
   const [detailsOpen, setDetailsOpen] = useState(step === 0);
@@ -154,7 +164,7 @@ export function ProjectDetails() {
 
   return (
     <div className="mx-auto min-w-0 max-w-[1400px] space-y-4">
-      <div className="sticky -top-4 z-40 -mx-4 -mt-4 bg-background px-4 pb-1 pt-4 lg:-top-6 lg:-mx-6 lg:-mt-6 lg:px-6 lg:pt-6">
+      <div ref={stickHead} className="sticky -top-4 z-40 -mx-4 -mt-4 bg-background px-4 pb-1 pt-4 lg:-top-6 lg:-mx-6 lg:-mt-6 lg:px-6 lg:pt-6">
       <header className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-2.5 shadow-soft">
         <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-royal text-white shadow-soft"><Building2 className="size-5" aria-hidden /></span>
         <div className="min-w-0 flex-1">

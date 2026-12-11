@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { BedDouble, Building2, CalendarDays, Car, Check, GitCompare, History, Home, Info, LayoutGrid, Layers, List, MapPin, Phone, RefreshCw, Search, Send, Store, UserRound, Users, Utensils, XCircle } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { BedDouble, Building2, CalendarDays, Car, Check, GitCompare, History, Home, Info, LayoutGrid, Layers, List, MapPin, RefreshCw, Search, Send, Store, UserRound, Users, Utensils, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
+import { Pagination } from "@/components/ui/pagination";
 import type { PlanShop } from "@/lib/api/costing";
 import { formatDateTime } from "@/lib/format";
 import { CHANGE_LABEL, STATUS_LOOK, type ApprovalView, type PlanDecision, type PlanItem, type PlanVersionView, type StaffLoad } from "@/lib/api/planApproval";
@@ -116,28 +117,16 @@ const statusOk = (i: PlanItem, s: StatusF) => !s || (s === "WAITING" ? i.status 
 /** Summary tile of a version: optional icon, small label, value. */
 function SumTile({ icon: Icon, label, children }: { icon?: typeof Layers; label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start gap-3 rounded-xl bg-[#F4F7FC] px-3.5 py-3">
-      {Icon && <Icon className="mt-0.5 size-5 shrink-0 text-navy" aria-hidden />}
+    <div className="flex items-center gap-2.5 rounded-xl bg-[#F4F7FC] px-3 py-2">
+      {Icon && <Icon className="size-[18px] shrink-0 text-navy" aria-hidden />}
       <div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p>{children}</div>
     </div>
   );
 }
 
-function Chips<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: [T, string, number][] }) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1">
-      <span className="mr-1 text-[13px] font-medium text-muted-foreground">{label}</span>
-      {options.map(([k, text, n]) => (
-        <button key={k || "all"} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className={cn("rounded-full border px-3 py-1 text-xs font-semibold transition-colors", value === k ? "border-royal bg-royal text-white" : "border-border bg-surface text-navy hover:bg-[#F4F7FC]")}>
-          {text} <span className="tabular-nums opacity-80">{n}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export function ApprovalVersions({ view, actions, title = "Approval & versions", staff, select, shops, part }: { view: ApprovalView; actions?: (item: PlanItem, v: PlanVersionView) => ReactNode; title?: string; staff?: StaffLoad[] | undefined; select?: LineSelect | undefined; shops?: Map<string, PlanShop> | undefined; /** Show only the table or only the in-house people cards (Operations tabs). Both by default. */ part?: "table" | "people" }) {
-  const [sel, setSel] = useState<number | null>(null);
+export function ApprovalVersions({ view, actions, title = "Approval & versions", staff, select, shops, part, version }: { view: ApprovalView; actions?: (item: PlanItem, v: PlanVersionView) => ReactNode; title?: string; staff?: StaffLoad[] | undefined; select?: LineSelect | undefined; shops?: Map<string, PlanShop> | undefined; /** Show only the table or only the in-house people cards (Operations tabs). Both by default. */ part?: "table" | "people"; /** Version picked outside (Head / CMD sticky bar): the version chips here are hidden. */ version?: number | null | undefined }) {
+  const [own, setSel] = useState<number | null>(null);
+  const sel = version !== undefined ? version : own;
   const [onlyChanges, setOnlyChanges] = useState(false);
   // Filters (2026-12-10): in-house / vendor, status. A name opens that line's shops.
   const [kind, setKind] = useState<KindF>("");
@@ -150,10 +139,20 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
   const [pSort, setPSort] = useState<"amount-desc" | "amount-asc" | "name" | "shops">("amount-desc");
   const [pView, setPView] = useState<"grid" | "list">("grid");
   const [card, setCard] = useState<PlanItem | null>(null);
+  // Approval table (2026-12-11): one toolbar: search, type, status, area.
+  const [tq, setTq] = useState("");
+  const [tArea, setTArea] = useState("");
+  // People: 10 per page by default; back to page 1 when a filter changes.
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(10);
+  useEffect(() => setPage(1), [pq, pSt, pArea, pSort, sel, size]);
   if (!view.versions.length) return null;
   const v = view.versions.find((x) => x.versionNo === sel) ?? view.versions[0]!;
   const latest = v === view.versions[0];
-  const items = (onlyChanges ? v.items.filter((i) => i.change !== "SAME") : v.items).filter((i) => (!kind || i.kind === kind) && statusOk(i, st));
+  const tNeedle = tq.trim().toLowerCase();
+  const tHit = (i: PlanItem) => !tNeedle || [i.legName ?? i.legKey, who(i), String(i.amount), inr(i.amount), STATUS_LOOK[i.status]?.label ?? i.status, String(i.shops)].join(" ").toLowerCase().includes(tNeedle);
+  const items = (onlyChanges ? v.items.filter((i) => i.change !== "SAME") : v.items).filter((i) => (!kind || i.kind === kind) && statusOk(i, st) && (!tArea || i.legKey === tArea) && tHit(i));
+  const allAreas = [...new Map(v.items.map((i) => [i.legKey, i.legName ?? i.legKey])).entries()];
   const people = part === "people";
   const areas = [...new Map(v.items.filter((i) => i.kind === "IN_HOUSE").map((i) => [i.legKey, i.legName ?? i.legKey])).entries()];
   const needle = pq.trim().toLowerCase();
@@ -161,14 +160,18 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
   const inhouse = kind === "VENDOR" ? [] : v.items
     .filter((i) => i.kind === "IN_HOUSE" && statusOk(i, people ? pSt : st) && (!people || ((!pArea || i.legKey === pArea) && hit(i))))
     .sort((a, b) => !people ? 0 : pSort === "amount-asc" ? a.amount - b.amount : pSort === "name" ? who(a).localeCompare(who(b)) : pSort === "shops" ? b.shops - a.shops : b.amount - a.amount);
-  const count = (f: (i: PlanItem) => boolean) => v.items.filter(f).length;
+  const pages = Math.max(1, Math.ceil(inhouse.length / size));
+  const pg = Math.min(page, pages);
+  const shownPeople = people ? inhouse.slice((pg - 1) * size, pg * size) : inhouse;
+  const pFiltered = !!(pq || pSt || pArea || pSort !== "amount-desc");
+  const tActive = [kind, st, onlyChanges, tq.trim(), tArea].filter(Boolean).length;
   const ticks = !!select && latest && v.status === "OPEN";
 
   return (
     <section className="space-y-3">
       <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
         <SectionHead icon={part === "people" ? Home : History} tone={part === "people" ? "finance" : "royal"} title={part === "people" ? `In-house people · V${v.versionNo}` : title} sub={part === "people" ? "Each person's trip, cost, work in hand and decisions" : view.policy.mode === "HEAD_CMD" ? "Every line: Operation Head, then CMD" : "Operation Head approves every line"} className="border-b border-border"
-          right={
+          right={version !== undefined ? undefined :
             <div role="tablist" aria-label="Versions" className="flex flex-wrap gap-1.5">
               {view.versions.map((x) => {
                 const on = x === v;
@@ -203,16 +206,19 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
                 <button key={k} type="button" aria-pressed={pView === k} aria-label={name} onClick={() => setPView(k)} className={cn("grid size-9 place-items-center rounded-lg transition-colors", pView === k ? "bg-royal text-white" : "text-navy hover:bg-[#F4F7FC]")}><Icon className="size-4" aria-hidden /></button>
               ))}
             </div>
+            <button type="button" disabled={!pFiltered} onClick={() => { setPq(""); setPSt(""); setPArea(""); setPSort("amount-desc"); }} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-[13px] font-semibold text-navy hover:bg-[#F4F7FC] disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-surface">
+              <RefreshCw className="size-3.5" aria-hidden />Reset filters
+            </button>
           </div>
         )}
         {!people && <>
 
-        <div className="grid gap-3 p-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
-          <SumTile icon={Layers} label="Total"><p className="text-2xl font-bold tabular-nums text-navy">{inr(v.totals.amount)}</p></SumTile>
-          <SumTile icon={Users} label="In-house / vendor"><p className="text-base font-bold tabular-nums text-navy">{inr(v.totals.inHouse)} / {inr(v.totals.vendor)}</p></SumTile>
-          <SumTile icon={Store} label="Shops"><p className="text-xl font-bold tabular-nums text-navy">{v.totals.shops}</p></SumTile>
-          <SumTile label="Status"><div className="mt-0.5 flex flex-col items-start gap-1"><Badge dot tone="success" className="font-semibold">{v.totals.approved} Approved</Badge>{v.totals.pending > 0 && <Badge dot tone="warning" className="font-semibold">{v.totals.pending} Waiting</Badge>}{v.totals.rejected > 0 && <Badge dot tone="danger" className="font-semibold">{v.totals.rejected} Rejected</Badge>}</div></SumTile>
-          <SumTile icon={Send} label="Sent"><p className="text-[13px] font-semibold text-navy">{v.submittedBy ?? "-"} · {formatDateTime(v.submittedAt)}</p><p className="text-[11px] text-muted-foreground">{v.reason}</p></SumTile>
+        <div className="grid gap-2.5 px-4 py-3 text-sm sm:grid-cols-2 lg:grid-cols-[1fr_1.3fr_0.7fr_1.5fr_1.5fr]">
+          <SumTile icon={Layers} label="Total cost"><p className="text-lg font-bold leading-tight tabular-nums text-navy">{inr(v.totals.amount)}</p></SumTile>
+          <SumTile icon={Users} label="In-house / vendor"><p className="text-[15px] font-bold leading-tight tabular-nums text-navy">{inr(v.totals.inHouse)} / {inr(v.totals.vendor)}</p></SumTile>
+          <SumTile icon={Store} label="Shops"><p className="text-lg font-bold leading-tight tabular-nums text-navy">{v.totals.shops}</p></SumTile>
+          <SumTile label="Status"><div className="mt-0.5 flex flex-wrap gap-1"><Badge dot tone="success" className="font-semibold">{v.totals.approved} Approved</Badge>{v.totals.pending > 0 && <Badge dot tone="warning" className="font-semibold">{v.totals.pending} Waiting</Badge>}{v.totals.rejected > 0 && <Badge dot tone="danger" className="font-semibold">{v.totals.rejected} Rejected</Badge>}</div></SumTile>
+          <SumTile icon={Send} label="Submitted"><p className="truncate text-[13px] font-semibold text-navy" title={v.submittedBy ?? undefined}>{v.submittedBy ?? "-"}</p><p className="text-[11px] text-muted-foreground">{formatDateTime(v.submittedAt)}{v.reason ? ` · ${v.reason}` : ""}</p></SumTile>
         </div>
         {v.justification && <p className="mx-4 mb-3 flex items-center gap-2 rounded-xl border border-[#cfe0ff] bg-[#f3f7ff] px-3 py-2 text-[13px] text-navy"><Info className="size-4 shrink-0 text-royal" aria-hidden />Note from Operations: {v.justification}</p>}
 
@@ -225,20 +231,24 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
           </div>
         )}
 
-        <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3", v.versionNo <= 1 && "border-t border-border")}>
-          <Chips label="Type" value={kind} onChange={setKind} options={[["", "All", v.items.length], ["IN_HOUSE", "In-house", count((i) => i.kind === "IN_HOUSE")], ["VENDOR", "Vendor", count((i) => i.kind === "VENDOR")]]} />
-          <span className="hidden h-6 border-l border-border sm:block" aria-hidden />
-          <Chips label="Status" value={st} onChange={setSt} options={[["", "All", v.items.length], ["WAITING", "Waiting", count((i) => statusOk(i, "WAITING"))], ["APPROVED", "Approved", count((i) => i.status === "APPROVED")], ["REJECTED", "Rejected", count((i) => i.status === "REJECTED")]]} />
-          {shops && <span className="text-xs text-muted-foreground">Click a name to see its shops</span>}
-          <button type="button" disabled={!kind && !st && !onlyChanges} onClick={() => { setKind(""); setSt(""); setOnlyChanges(false); }} className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-navy shadow-soft hover:bg-[#F4F7FC] disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-surface">
-            <RefreshCw className="size-3.5" aria-hidden />Reset filters{[kind, st, onlyChanges].filter(Boolean).length ? ` (${[kind, st, onlyChanges].filter(Boolean).length})` : ""}
+        <div className={cn("flex flex-wrap items-center gap-2 px-4 py-3", v.versionNo <= 1 && "border-t border-border")}>
+          <div className="relative min-w-[220px] flex-[2]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input aria-label="Search allocations" className="pl-9" placeholder="Search area, person / vendor, amount, status, shops…" value={tq} onChange={(e) => setTq(e.target.value)} />
+          </div>
+          <div className="min-w-[150px] flex-1"><Select aria-label="Type" value={kind} onChange={(e) => setKind(e.target.value as KindF)}><option value="">Type: All</option><option value="IN_HOUSE">Type: In-house</option><option value="VENDOR">Type: Vendor</option></Select></div>
+          <div className="min-w-[150px] flex-1"><Select aria-label="Status" value={st} onChange={(e) => setSt(e.target.value as StatusF)}><option value="">Status: All</option><option value="WAITING">Status: Waiting</option><option value="APPROVED">Status: Approved</option><option value="REJECTED">Status: Rejected</option></Select></div>
+          <div className="min-w-[150px] flex-1"><Select aria-label="Area" value={tArea} onChange={(e) => setTArea(e.target.value)}><option value="">Area: All</option>{allAreas.map(([k, n]) => <option key={k} value={k}>Area: {n}</option>)}</Select></div>
+          <button type="button" disabled={!tActive} onClick={() => { setKind(""); setSt(""); setOnlyChanges(false); setTq(""); setTArea(""); }} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-[13px] font-semibold text-navy hover:bg-[#F4F7FC] disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-surface">
+            <RefreshCw className="size-3.5" aria-hidden />Reset filters{tActive ? ` (${tActive})` : ""}
           </button>
+          {shops && <p className="w-full text-xs text-muted-foreground">Click a name to see its shops</p>}
         </div>
 
         <div className="overflow-x-auto px-4 pb-4">
           <table className="w-full min-w-[960px] overflow-hidden rounded-xl text-[13px]">
             <thead className="bg-[#eef3fb] text-left text-[11px] font-bold uppercase tracking-wide text-navy">
-              <tr>{ticks && <th className="w-10 px-3 py-2.5"><span className="sr-only">Select</span></th>}<th className="px-4 py-2.5">Area</th><th className="px-4 py-2.5">Done by</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5 text-right">Amount</th><th className="px-4 py-2.5">Operation Head</th><th className="px-4 py-2.5">CMD</th><th className="px-4 py-2.5">Phone</th><th className="px-4 py-2.5">Change</th>{actions && <th className="px-4 py-2.5">Action</th>}</tr>
+              <tr>{ticks && <th className="w-10 px-3 py-2.5"><span className="sr-only">Select</span></th>}<th className="px-4 py-2.5">Area</th><th className="px-4 py-2.5">Done by</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5 text-right">Amount</th><th className="px-4 py-2.5">Operation Head</th><th className="px-4 py-2.5">CMD</th><th className="px-4 py-2.5">Change</th>{actions && <th className="px-4 py-2.5">Action</th>}</tr>
             </thead>
             <tbody className="divide-y divide-border">
               {items.map((i) => {
@@ -248,28 +258,28 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
                   <tr key={i.key} className={cn("align-top transition-colors hover:bg-[#F8FAFC]", i.status === "REJECTED" && "bg-[#fdf0f0]", ticks && select!.picked.has(i.key) && "bg-[#eef4ff]")}>
                     {ticks && <td className="px-3 py-2.5">{select!.can(i) && <input type="checkbox" className="size-4 accent-[#2563EB]" aria-label={`Select ${i.legName ?? i.legKey}: ${who(i)}`} checked={select!.picked.has(i.key)} onChange={() => select!.toggle(i.key)} />}</td>}
                     <td className="px-4 py-2.5 font-semibold text-navy">{i.legName ?? i.legKey}</td>
-                    <td className="px-4 py-2.5">
+                    <td className="min-w-[280px] px-4 py-2.5">
                       {shops ? (
                         <button type="button" onClick={() => setOpen(i)} className="inline-flex items-center gap-1.5 font-medium text-royal hover:underline">{i.kind === "IN_HOUSE" ? <Home className="size-4 text-finance" aria-hidden /> : <Building2 className="size-4 text-vendor" aria-hidden />}{who(i)}</button>
                       ) : <span className="inline-flex items-center gap-1.5 font-medium">{i.kind === "IN_HOUSE" ? <Home className="size-4 text-finance" aria-hidden /> : <Building2 className="size-4 text-vendor" aria-hidden />}{who(i)}</span>}
                       {rejected && (
-                        <p className="mt-1.5 inline-flex max-w-xs items-start gap-1 rounded-full border border-[#f5c2c2] bg-[#fdecec] px-2.5 py-0.5 text-xs text-loss"><XCircle className="mt-0.5 size-3 shrink-0" aria-hidden />{rejected.comment}{rejected.suggestedVendorName ? ` · Suggested vendor: ${rejected.suggestedVendorName}` : ""}</p>
+                        <p className="mt-1.5 flex w-fit max-w-[360px] items-start gap-1.5 rounded-lg border border-[#f5c2c2] bg-[#fdecec] px-2.5 py-1 text-xs leading-snug text-loss"><XCircle className="mt-0.5 size-3 shrink-0" aria-hidden />{rejected.comment}{rejected.suggestedVendorName ? ` · Suggested vendor: ${rejected.suggestedVendorName}` : ""}</p>
                       )}
-                      {h?.decision === "VENDOR_CHANGED" && <p className="mt-1 max-w-[200px] text-xs text-muted-foreground">Head changed vendor: <span className="font-medium text-royal">{h.fromVendorName}</span> → <span className="font-medium text-royal">{h.toVendorName}</span></p>}
+                      {h?.decision === "VENDOR_CHANGED" && <p className="mt-1 max-w-[360px] text-xs text-muted-foreground">Head changed vendor: <span className="font-medium text-royal">{h.fromVendorName}</span> → <span className="font-medium text-royal">{h.toVendorName}</span></p>}
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{i.shops}</td>
                     <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{inr(i.amount)}</td>
                     <td className="px-4 py-2.5"><DecisionCell d={h} waiting={i.status === "PENDING_HEAD"} /></td>
                     <td className="px-4 py-2.5"><DecisionCell d={cmd(i)} waiting={i.status === "PENDING_CMD"} notNeeded={!i.needsCmd} /></td>
-                    <td className="px-4 py-2.5">{latest && i.onPhone ? <span className="inline-flex items-center gap-1 rounded-full bg-[#e7f9ef] px-2.5 py-0.5 text-xs font-semibold text-finance"><Phone className="size-3" aria-hidden />{i.onPhone} / {i.shops}</span> : i.status === "APPROVED" && latest ? <span className="text-xs text-muted-foreground">Not yet</span> : <span className="text-xs text-muted-foreground">–</span>}</td>
+                    
                     <td className="px-4 py-2.5">{i.change === "SAME" ? <Badge dot tone="neutral">Same{i.carriedFrom ? ` (V${i.carriedFrom})` : ""}</Badge> : <Badge dot tone={i.change === "NEW" ? "info" : "warning"}>{CHANGE_LABEL[i.change]}</Badge>}</td>
                     {actions && <td className="px-4 py-2.5">{latest && v.status === "OPEN" ? actions(i, v) : null}</td>}
                   </tr>
                 );
               })}
-              {!items.length && <tr><td colSpan={(actions ? 9 : 8) + (ticks ? 1 : 0)} className="px-4 py-6 text-center text-sm text-muted-foreground">No allocation matches these filters.</td></tr>}
-              {v.removed.length > 0 && !onlyChanges && !kind && !st && v.removed.map((r) => (
-                <tr key={`rm-${r.key}`} className="bg-[#F8FAFC] text-muted-foreground"><td className="px-4 py-2.5 line-through" colSpan={(actions ? 8 : 7) + (ticks ? 1 : 0)}>{r.label}</td><td className="px-4 py-2.5"><Badge tone="neutral" className="font-semibold">Removed</Badge></td></tr>
+              {!items.length && <tr><td colSpan={(actions ? 8 : 7) + (ticks ? 1 : 0)} className="px-4 py-6 text-center text-sm text-muted-foreground">No allocation matches these filters.</td></tr>}
+              {v.removed.length > 0 && !onlyChanges && !kind && !st && !tArea && !tNeedle && v.removed.map((r) => (
+                <tr key={`rm-${r.key}`} className="bg-[#F8FAFC] text-muted-foreground"><td className="px-4 py-2.5 line-through" colSpan={(actions ? 7 : 6) + (ticks ? 1 : 0)}>{r.label}</td><td className="px-4 py-2.5"><Badge tone="neutral" className="font-semibold">Removed</Badge></td></tr>
               ))}
             </tbody>
           </table>
@@ -284,11 +294,12 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
             <div className="overflow-x-auto rounded-2xl border border-border bg-surface shadow-soft">
               <table className="w-full min-w-[900px] text-[13px]">
                 <thead className="bg-[#eef3fb] text-left text-[11px] font-bold uppercase tracking-wide text-navy">
-                  <tr><th className="px-4 py-2.5">Person</th><th className="px-4 py-2.5">Area</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5">Dates</th><th className="px-4 py-2.5">Days / nights</th><th className="px-4 py-2.5 text-right">Km</th><th className="px-4 py-2.5 text-right">Total</th><th className="px-4 py-2.5">Head</th><th className="px-4 py-2.5">CMD</th></tr>
+                  <tr><th className="w-14 px-4 py-2.5">S.No</th><th className="px-4 py-2.5">Person</th><th className="px-4 py-2.5">Area</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5">Dates</th><th className="px-4 py-2.5">Days / nights</th><th className="px-4 py-2.5 text-right">Km</th><th className="px-4 py-2.5 text-right">Total</th><th className="px-4 py-2.5">Head</th><th className="px-4 py-2.5">CMD</th></tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {inhouse.map((i) => (
+                  {shownPeople.map((i, n) => (
                     <tr key={i.key} onClick={() => setCard(i)} className={cn("cursor-pointer align-top transition-colors hover:bg-[#F8FAFC]", i.status === "REJECTED" && "bg-[#fdf0f0]")}>
+                      <td className="px-4 py-3 tabular-nums text-muted-foreground">{(pg - 1) * size + n + 1}</td>
                       <td className="px-4 py-3"><button type="button" onClick={(e) => { e.stopPropagation(); setCard(i); }} className="font-semibold text-royal hover:underline">{who(i)}</button></td>
                       <td className="px-4 py-3 text-navy">{i.legName ?? i.legKey}</td>
                       <td className="px-4 py-3 text-right tabular-nums">{i.shops}</td>
@@ -302,11 +313,15 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
                   ))}
                 </tbody>
               </table>
+              <Pagination meta={{ page: pg, limit: size, total: inhouse.length, totalPages: pages }} onPage={setPage} onLimit={setSize} sizes={[10, 25, 50]} />
             </div>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {inhouse.map((i) => <ExpenseCard key={i.key} item={i} staff={staff} />)}
-            </div>
+            <>
+              <div className="grid gap-4 lg:grid-cols-2">
+                {shownPeople.map((i) => <ExpenseCard key={i.key} item={i} staff={staff} />)}
+              </div>
+              {people && inhouse.length > 10 && <div className="mt-3 overflow-hidden rounded-2xl border border-border bg-surface"><Pagination meta={{ page: pg, limit: size, total: inhouse.length, totalPages: pages }} onPage={setPage} onLimit={setSize} sizes={[10, 25, 50]} /></div>}
+            </>
           )}
         </div>
       ) : people ? <p className="rounded-2xl border border-dashed border-border bg-surface p-6 text-center text-sm text-muted-foreground">{v.items.some((i) => i.kind === "IN_HOUSE") ? "No person matches these filters." : `No in-house person in V${v.versionNo}.`}</p> : null)}

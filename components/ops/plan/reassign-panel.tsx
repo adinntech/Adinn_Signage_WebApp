@@ -104,18 +104,26 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
   // A split in-house area: the other people's lines stay, so only another person can take this share (a vendor needs the whole area).
   const shared = latest.items.some((i) => i.legKey === item.legKey && i.key !== item.key && i.status !== "REJECTED");
   const rec = opts.data?.recommended;
-  const [tab, setTab] = useState<"IN_HOUSE" | "VENDOR">(shared ? "IN_HOUSE" : r?.suggestedVendor ? "VENDOR" : item.kind === "IN_HOUSE" ? "VENDOR" : "IN_HOUSE");
-  const [pick, setPick] = useState<string>("");
+  // "Change again": what was already chosen for this rejected line (shown, ticked and listed first).
+  const others = new Set(latest.items.filter((i) => i.legKey === item.legKey && i.key !== item.key && i.status !== "REJECTED").map((i) => i.employee));
+  const curVendor = leg.channel === "VENDOR" && leg.vendor && !(item.kind === "VENDOR" && leg.vendor === item.vendor) ? leg.vendor : null;
+  const curPerson = leg.channel === "IN_HOUSE" && !(people[item.legKey] ?? []).some((p) => p.userId === item.employee)
+    ? (people[item.legKey] ?? []).find((p) => p.userId && !others.has(p.userId))?.userId ?? null : null;
+  const current = curVendor ?? curPerson;
+  const curName = curVendor ? leg.vendorName ?? "Vendor" : curPerson ? staff?.find((s) => s.id === curPerson)?.name ?? "Person" : null;
+  const [tab, setTab] = useState<"IN_HOUSE" | "VENDOR">(curVendor ? "VENDOR" : curPerson ? "IN_HOUSE" : shared ? "IN_HOUSE" : r?.suggestedVendor ? "VENDOR" : item.kind === "IN_HOUSE" ? "VENDOR" : "IN_HOUSE");
+  const [pick, setPick] = useState<string>(current ?? "");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const match = (s: string) => !q.trim() || s.toLowerCase().includes(q.trim().toLowerCase());
 
   // People already on this area (other shares) cannot take this share too.
-  const onLeg = new Set((people[item.legKey] ?? []).map((p) => p.userId).filter((id) => id !== item.employee));
-  const staffList = (staff ?? []).filter((s) => s.id !== item.employee && !onLeg.has(s.id) && match(`${s.name} ${s.employeeId ?? ""}`));
+  const onLeg = new Set((people[item.legKey] ?? []).map((p) => p.userId).filter((id) => id !== item.employee && id !== curPerson));
+  const staffList = (staff ?? []).filter((s) => s.id !== item.employee && !onLeg.has(s.id) && match(`${s.name} ${s.employeeId ?? ""}`))
+    .sort((a, b) => Number(b.id === curPerson) - Number(a.id === curPerson));
   const vendors = (opts.data?.vendors ?? [])
     .filter((v) => !(item.kind === "VENDOR" && v.vendorId === item.vendor) && match(`${v.name} ${v.place ?? ""}`))
-    .sort((a, b) => Number(b.vendorId === r?.suggestedVendor) - Number(a.vendorId === r?.suggestedVendor));
+    .sort((a, b) => Number(b.vendorId === curVendor) - Number(a.vendorId === curVendor) || Number(b.vendorId === r?.suggestedVendor) - Number(a.vendorId === r?.suggestedVendor));
   const inhouseAmount = item.kind === "IN_HOUSE" ? item.amount : opts.data?.inHouse.total;
 
   const save = async () => {
@@ -143,6 +151,7 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
   };
 
   const selected = <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#bbf0d3] bg-[#e7f9ef] px-2 py-0.5 text-xs font-semibold text-finance"><Check className="size-3.5" aria-hidden />Selected</span>;
+  const currentTag = <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#eef4ff] px-2 py-0.5 text-xs font-semibold text-royal">Current choice</span>;
   const card = (on: boolean) => cn("overflow-hidden rounded-2xl border transition-colors", on ? "border-[#9dbcf5] bg-[#f3f7ff] shadow-soft" : "border-border bg-surface hover:border-[#cfe0ff]");
   const divided = "sm:[&>*+*]:border-l sm:[&>*+*]:border-border sm:[&>*+*]:pl-3";
 
@@ -151,7 +160,7 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
       titleClassName="text-lg font-bold text-navy"
       icon={<span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#eef4ff] text-royal"><Users className="size-5" aria-hidden /></span>}
       description={`${item.shops} shops • Rejected: ${item.employeeName ?? item.vendorName ?? "-"}. The list is from the recce engine for this area.`}
-      footer={<div className="flex justify-end gap-3"><Button variant="outline" className="px-5" onClick={onClose}>Cancel</Button><Button className="border border-[#cfe0ff] bg-[#eef4ff] px-5 text-royal shadow-none hover:bg-[#dfe9ff]" disabled={!pick} loading={busy} onClick={save}><ArrowLeftRight className="size-4" aria-hidden /> Use this</Button></div>}>
+      footer={<div className="flex justify-end gap-3"><Button variant="outline" className="px-5" onClick={onClose}>Cancel</Button><Button className="border border-[#cfe0ff] bg-[#eef4ff] px-5 text-royal shadow-none hover:bg-[#dfe9ff]" disabled={!pick || pick === current} loading={busy} onClick={save}><ArrowLeftRight className="size-4" aria-hidden /> Use this</Button></div>}>
       <div className="space-y-4">
         {r && (
           <div className="flex items-center gap-2.5 rounded-xl border border-[#f5c2c2] bg-[#fdecec] px-3 py-2.5">
@@ -162,14 +171,21 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
             </div>
           </div>
         )}
+        {curName && (
+          <div className="flex items-center gap-2.5 rounded-xl border border-[#bbf0d3] bg-[#e7f9ef] px-3 py-2.5 text-sm text-navy">
+            <CheckCircle2 className="size-5 shrink-0 text-finance" aria-hidden />
+            <p>Your current choice: <strong className="text-finance">{curVendor ? "Vendor" : "In-house person"} · {curName}</strong>. Pick another below to change it.</p>
+          </div>
+        )}
         {rec && <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-navy"><Settings2 className="size-4 text-royal" aria-hidden /> Recce engine pick for this area: <strong className="text-royal">{rec.channel === "IN_HOUSE" ? `In-house team (${inr(opts.data!.inHouse.total)})` : opts.data!.vendors.find((v) => v.vendorId === rec.vendorId)?.name ?? "Vendor"}</strong></p>}
 
         <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-[#F4F7FC] p-1" role="tablist">
           {(["IN_HOUSE", "VENDOR"] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setPick(""); }}
+            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setPick((t === "VENDOR" ? curVendor : curPerson) ?? ""); }}
               className={cn("flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors", tab === t ? "bg-white text-royal shadow-soft ring-1 ring-[#cfe0ff]" : "text-muted-foreground hover:bg-surface hover:text-navy")}>
               {t === "IN_HOUSE" ? <Home className="size-4" aria-hidden /> : <Building2 className="size-4" aria-hidden />}
               {t === "IN_HOUSE" ? `In-house person${inhouseAmount != null ? ` · ${inr(inhouseAmount)}` : ""}` : "Vendor"}
+              {((t === "VENDOR" && curVendor) || (t === "IN_HOUSE" && curPerson)) && <span className="rounded-md bg-[#e7f9ef] px-1.5 py-0.5 text-[11px] font-semibold text-finance">Current</span>}
             </button>
           ))}
         </div>
@@ -192,7 +208,7 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
                         <span className="block text-[15px] font-bold text-navy">{s.name}<span className="font-medium">{s.employeeId ? ` · ${s.employeeId}` : ""}</span></span>
                         <StaffStats s={s} className={cn("mt-1", divided)} />
                       </span>
-                      {pick === s.id ? selected : null}
+                      <span className="flex shrink-0 flex-col items-end gap-1">{s.id === curPerson && currentTag}{pick === s.id ? selected : null}</span>
                     </button>
                     <DetailsToggle open={detail === s.id} label="Suspense (All Projects)" onClick={() => setDetail(detail === s.id ? null : s.id)} />
                     {detail === s.id && <div className="mx-3 mb-3 rounded-xl bg-surface p-3"><StaffDetails s={s} bare /></div>}
@@ -223,6 +239,7 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
                       {vloadOf.get(v.vendorId) && <VendorStats v={vloadOf.get(v.vendorId)!} className="mt-1.5" />}
                     </span>
                     <span className="flex flex-col items-end gap-1 text-right">
+                      {v.vendorId === curVendor && currentTag}
                       {pick === v.vendorId && selected}
                       <span className="block text-[15px] font-bold tabular-nums text-navy">{inr(v.total)}</span>
                       <span className="block text-xs text-muted-foreground">{inr(v.perShopRate)} / shop</span>

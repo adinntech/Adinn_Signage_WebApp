@@ -124,7 +124,7 @@ export function StaffWorkloadButton({ projectId, highlight, label = "Staff workl
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Users className="size-3.5" aria-hidden /> {label}</Button>
-      <Modal open={open} onOpenChange={setOpen} title="In-house staff workload" description="Click a person to see every project, shops and suspense. Completed = submitted from the recce mobile app; Pending = given but not submitted yet." className="max-w-4xl">
+      <Modal open={open} onOpenChange={setOpen} title="In-house staff workload" description="Click a person to see every project, shops and suspense. Completed = submitted from the recce mobile app; Pending = given but not submitted yet." variant="drawer" className="max-w-5xl">
         <div className="relative mb-3">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input aria-label="Search staff" className="pl-8" placeholder="Search name or employee ID" value={q} onChange={(e) => setQ(e.target.value)} />

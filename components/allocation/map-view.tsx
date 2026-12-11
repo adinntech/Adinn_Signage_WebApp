@@ -27,6 +27,8 @@ export interface MapViewProps {
   height?: number | string;
   /** A pin to zoom to and highlight (its popup opens). While set, the map does not re-fit to all pins. */
   focusId?: string | null;
+  /** Optional: a click on a pin reports its id (for example to highlight the shop in a list). */
+  onPinClick?: ((id: string) => void) | undefined;
 }
 
 function Fit({ pins, origin, paused }: { pins: MapPin[]; origin?: MapViewProps["origin"]; paused: boolean }) {
@@ -60,7 +62,7 @@ function Picker({ onPick }: { onPick: (lat: number, lng: number) => void }) {
 }
 
 /** OpenStreetMap view. Tiles come from OpenStreetMap (no key needed); markers are drawn as circles. */
-export default function MapView({ pins, origin, routes = [], onPick, height = 460, focusId = null }: MapViewProps) {
+export default function MapView({ pins, origin, routes = [], onPick, height = 460, focusId = null, onPinClick }: MapViewProps) {
   const markers = useRef(new Map<string, L.CircleMarker>());
   const focused = focusId ? pins.find((p) => p.id === focusId) : undefined;
   const centre: [number, number] = origin ? [origin.lat, origin.lng] : pins[0] ? [pins[0].lat, pins[0].lng] : [10.8505, 78.6866]; // Tamil Nadu
@@ -78,7 +80,7 @@ export default function MapView({ pins, origin, routes = [], onPick, height = 46
           return <Marker key={`a${i}-${j}`} position={[(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]} icon={legArrow(from, to, r.color)} interactive={false} keyboard={false} />;
         }) : []))}
         {pins.map((p) => (
-          <CircleMarker key={p.id} ref={(m) => { if (m) markers.current.set(p.id, m); else markers.current.delete(p.id); }} center={[p.lat, p.lng]} radius={p.id === focusId ? 11 : p.label ? 11 : 7} pathOptions={{ color: p.id === focusId ? "#102449" : "#ffffff", weight: p.id === focusId ? 3 : 2, fillColor: p.color, fillOpacity: 0.95 }}>
+          <CircleMarker key={p.id} ref={(m) => { if (m) markers.current.set(p.id, m); else markers.current.delete(p.id); }} center={[p.lat, p.lng]} radius={p.id === focusId ? 11 : p.label ? 11 : 7} pathOptions={{ color: p.id === focusId ? "#102449" : "#ffffff", weight: p.id === focusId ? 3 : 2, fillColor: p.color, fillOpacity: 0.95 }} eventHandlers={onPinClick ? { click: () => onPinClick(p.id) } : undefined}>
             {p.label && <Tooltip permanent direction="center" className="map-label">{p.label}</Tooltip>}
             <Popup><strong>{p.name}</strong>{p.sub ? <><br />{p.sub}</> : null}</Popup>
           </CircleMarker>
