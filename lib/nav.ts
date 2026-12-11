@@ -131,6 +131,7 @@ export const NAV: NavItem[] = [
   { label: "Reply Test Lab", icon: FlaskConical, href: "/admin/reply-test-lab", permission: "mail:manage" },
   { label: "Media Catalog", icon: Boxes, href: "/admin/media-catalog", permission: "catalog:manage" },
   { label: "In-house Amount Approval", icon: ShieldCheck, href: "/admin/inhouse-approval", permission: "inhouse:policy" },
+  { label: "In-house Allowance", icon: ReceiptIndianRupee, href: "/inhouse-allowance" },
   { label: "Recce Price Management", icon: ReceiptIndianRupee, href: "/recce-cost" },
   { label: "Settings", icon: Settings, href: "/settings" },
 ];
@@ -237,6 +238,7 @@ const OPERATIONS_NAV: NavItem[] = [
   // { label: "Movement", icon: Route, href: "/operations/movement", permission: "sites:read" },
   { label: "Vendors", icon: Store, href: "/operations/vendors", permission: "vendors:manage" },
   { label: "Recce Review", icon: ClipboardCheck, href: "/recce-review", permission: "verification:manage" },
+  { label: "In-house Allowance", icon: ReceiptIndianRupee, href: "/inhouse-allowance", permission: "verification:manage" },
   { label: "Approvals", icon: AlertTriangle, href: "/operations/approvals", permission: "verification:manage" },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
   { label: "Settings", icon: Settings, href: "/settings" },

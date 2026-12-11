@@ -26,8 +26,8 @@ const GROUPS: { title: string; icon: LucideIcon; tone: string; items: Item[] }[]
     title: "Vendor", icon: Store, tone: "from-[#6d28d9] to-[#9333ea]",
     items: [
       { key: "vendorRatePerShop", label: "Price per shop", hint: "Standard price when the vendor has no rate card", unit: "₹ / shop" },
-      { key: "vendorFarRatePerShop", label: "Far-area price per shop", hint: "Used when the area is far from the start point", unit: "₹ / shop" },
-      { key: "vendorFarKm", label: "Counts as far from", hint: "One-way distance from the start point", unit: "km" },
+      { key: "vendorFarRatePerShop", label: "Far-area price per shop", hint: "Used when the vendor is based far from the shops", unit: "₹ / shop" },
+      { key: "vendorFarKm", label: "Counts as far from", hint: "Road distance from the vendor's place (address or district) to the shops", unit: "km" },
     ],
   },
   {

@@ -39,6 +39,7 @@ export default function GoogleMapView({ pins, origin, routes = [], onPick, heigh
   const overlays = useRef<Overlay[]>([]);
   const info = useRef<google.maps.InfoWindow | null>(null);
   const markers = useRef(new Map<string, google.maps.Marker>());
+  const fitSig = useRef("");
   const pick = useRef(onPick);
   useEffect(() => { pick.current = onPick; }, [onPick]);
   const focused = focusId ? pins.find((p) => p.id === focusId) : undefined;
@@ -129,6 +130,10 @@ export default function GoogleMapView({ pins, origin, routes = [], onPick, heigh
     const pts = pins.map((p) => ({ lat: p.lat, lng: p.lng }));
     if (origin) pts.push({ lat: origin.lat, lng: origin.lng });
     if (!pts.length) return;
+    // Fit only when the points really changed. Re-renders, hover/focus clearing or a refetch must not undo the user's zoom and pan.
+    const sig = pts.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join("|");
+    if (sig === fitSig.current) return;
+    fitSig.current = sig;
     const b = new google.maps.LatLngBounds();
     pts.forEach((p) => b.extend(p));
     map.fitBounds(b, 40);

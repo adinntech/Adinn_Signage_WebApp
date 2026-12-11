@@ -249,7 +249,7 @@ export function ProjectDetails() {
           <motion.div initial={false} animate={{ opacity: leaving ? 0 : 1, y: leaving ? 8 : 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>
           <div className="p-4">
             <h2 className="text-base font-semibold text-navy">{step + 1}. {STEPS[step]!.title}</h2>
-            <p className="mb-3 text-sm text-muted-foreground">{STEPS[step]!.hint}</p>
+            <div className="mb-3" />
             {step === 0 && (
               <div className="space-y-3">
                 <BdAttachments project={p} canEdit={canWork} readOnly={cancelled} />

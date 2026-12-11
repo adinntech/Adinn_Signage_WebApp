@@ -1,16 +1,18 @@
 "use client";
 import { showMobile } from "@/lib/input-format";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { LocateShops } from "@/components/allocation/locate-shops";
 import { AllocationMap } from "@/components/allocation/map-loader";
 import { useSetCoords, useSetOrigin } from "@/lib/api/allocation";
-import { History, Pencil, Save } from "lucide-react";
+import { BedDouble, CheckCircle2, History, Loader2, Pencil, Save, Sun } from "lucide-react";
+import { BudgetStrip, HowItWorks, MapBusy, SkillPicker } from "./pre-setup-parts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
@@ -20,14 +22,14 @@ import { errorMessage } from "@/lib/api";
 import { findPlace, useAddBase, useBases, useChoosePlan, useCost, useEditLegTrip, useEditPlanShops, usePlanHistory, usePlanShops, useReadiness, useRoadPath, useSuggestPlan, type Channel, type PlanLeg, type PlannerMode, type SuggestResult } from "@/lib/api/costing";
 import { useRates } from "@/lib/api/recce-cost";
 import { useActiveVendors, useVendorSkills, type Vendor } from "@/lib/api/vendors";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, todayIst } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const MODES: { key: PlannerMode; label: string; hint: string }[] = [
-  { key: "BOTH", label: "Vendors + in-house", hint: "Cheaper one for each area" },
-  { key: "VENDOR", label: "Vendors only", hint: "Always a vendor where one covers the area" },
-  { key: "IN_HOUSE", label: "In-house only", hint: "Recce team does every area" },
+  { key: "BOTH", label: "Both", hint: "Cheaper one for each area" },
+  { key: "VENDOR", label: "Vendors", hint: "Always a vendor where one covers the area" },
+  { key: "IN_HOUSE", label: "In-house", hint: "Recce team does every area" },
 ];
 
 /** What changed, as readable lines (used here and in the admin project view). */
@@ -44,7 +46,7 @@ export function PlanHistory({ projectId }: { projectId: string }) {
             <span className="font-semibold text-navy">{r.user?.name ?? "User"}</span>
             {r.user?.role && <span className="text-xs text-muted-foreground">{r.user.role.replace(/_/g, " ").toLowerCase()}</span>}
             <span className="text-xs text-muted-foreground">{formatDateTime(r.at)}</span>
-            <Badge>{r.action === "PLAN_SHOPS_EDIT" ? "Shops edited" : r.action === "PLAN_TRIP_EDIT" ? "Trip & stay edited" : r.action === "COST_SUGGEST_APPLY" ? "Suggestion used" : r.action === "COST_ASSIGN" ? "Assigned" : "Plan updated"}</Badge>
+            <Badge>{r.action === "PLAN_SHOPS_EDIT" ? "Shops edited" : r.action === "PLAN_TRIP_EDIT" ? "Trip, travel & stay edited" : r.action === "COST_SUGGEST_APPLY" ? "Suggestion used" : r.action === "COST_ASSIGN" ? "Assigned" : "Plan updated"}</Badge>
           </p>
           {r.reason && <p className="mt-1 text-muted-foreground">{r.reason}</p>}
           {r.changes.length > 0 && (
@@ -65,28 +67,24 @@ const addDays = (wall: string, n: number) => { const d = new Date(`${wall.slice(
 const nightsOf = (start: string, end: string) => (start.length >= 10 && end.length >= 10 ? Math.max(0, Math.round((Date.parse(`${end.slice(0, 10)}T00:00:00Z`) - Date.parse(`${start.slice(0, 10)}T00:00:00Z`)) / 86_400_000)) : 0);
 type Sched = { sd: string; st: string; ed: string; et: string };
 
-/** The recce window: start and end date and time. Every area's trip starts here; food and stay follow the Recce cost rate settings. */
-function ScheduleCard({ value, onChange, canEdit, busy, windows }: { value: Sched; onChange: (v: Sched) => void; canEdit: boolean; busy: boolean; windows: string | null }) {
-  const set = (k: keyof Sched, v: string) => onChange({ ...value, [k]: v });
-  const filled = value.sd && value.st && value.ed && value.et;
+/** The recce dates. The day's start and end time are set once by Admin (Recce Cost), so only the two dates are asked here. */
+function RecceDates({ value, onChange, canEdit, busy, dayText }: { value: Sched; onChange: (v: Sched) => void; canEdit: boolean; busy: boolean; dayText: string | null }) {
+  const set = (k: "sd" | "ed", v: string) => onChange({ ...value, [k]: v });
+  const filled = !!(value.sd && value.ed);
   const bad = filled && `${value.ed}T${value.et}` <= `${value.sd}T${value.st}`;
   return (
-    <section className="rounded-lg border border-border bg-surface p-4" aria-label="Recce schedule">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-navy">Recce schedule</h3>
-          <p className="text-xs text-muted-foreground">When the recce starts and ends. Each area&apos;s trip starts on the start date and lasts the days it needs; food and stay are worked out from these dates.</p>
-        </div>
-        {busy && <span role="status" className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-navy">Recalculating…</span>}
+    <div aria-label="Recce dates">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Recce dates</p>
+        {busy && <span role="status" className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-navy">Recalculating…</span>}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-3 2xl:grid-cols-4">
-        <Field label="Recce start date" htmlFor="sc-sd"><Input id="sc-sd" type="date" disabled={!canEdit} value={value.sd} onChange={(e) => set("sd", e.target.value)} /></Field>
-        <Field label="Start time" htmlFor="sc-st"><Input id="sc-st" type="time" disabled={!canEdit} value={value.st} onChange={(e) => set("st", e.target.value)} /></Field>
-        <Field label="Recce end date" htmlFor="sc-ed" error={bad ? "End must be after the start" : undefined}><Input id="sc-ed" type="date" disabled={!canEdit} min={value.sd} value={value.ed} onChange={(e) => set("ed", e.target.value)} /></Field>
-        <Field label="End time" htmlFor="sc-et"><Input id="sc-et" type="time" disabled={!canEdit} value={value.et} onChange={(e) => set("et", e.target.value)} /></Field>
+      {/* The app's one date box: click opens the calendar, past days are greyed (a date already saved in the past is still shown). */}
+      <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+        <div><label htmlFor="sc-sd" className="mb-1 block text-xs font-medium text-muted-foreground">From</label><DateInput id="sc-sd" disabled={!canEdit} value={value.sd} allowPast={!!value.sd && value.sd < todayIst()} onChange={(v) => set("sd", v)} /></div>
+        <div><label htmlFor="sc-ed" className="mb-1 block text-xs font-medium text-muted-foreground">To</label><DateInput id="sc-ed" disabled={!canEdit} value={value.ed} {...(value.sd ? { min: value.sd } : {})} allowPast={!!value.ed && value.ed < todayIst()} onChange={(v) => set("ed", v)} aria-invalid={bad || undefined} />{bad && <p role="alert" className="mt-1 text-xs text-danger">End must be after the start</p>}</div>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{filled && !bad ? `${nightsOf(`${value.sd}T${value.st}`, `${value.ed}T${value.et}`) + 1} calendar day(s) in the window.` : "Fill all four to use these dates. Until then the earlier day estimate is used."}{windows ? ` Meal times (Rate settings): ${windows}.` : ""}</p>
-    </section>
+      <p className="mt-1.5 text-xs text-muted-foreground">{filled && !bad ? `${nightsOf(`${value.sd}T${value.st}`, `${value.ed}T${value.et}`) + 1} calendar day(s). ` : ""}{dayText}</p>
+    </div>
   );
 }
 
@@ -101,11 +99,17 @@ function EditTrip({ projectId, leg, plan, edits, onClose }: { projectId: string;
   const [stay, setStay] = useState<"RULE" | "ALLOW" | "REFUSE">(leg.stayOverride === true ? "ALLOW" : leg.stayOverride === false ? "REFUSE" : "RULE");
   const [amount, setAmount] = useState(leg.stayAmountOverride != null ? String(leg.stayAmountOverride) : "");
   const [stayWhy, setStayWhy] = useState(leg.stayReason ?? "");
+  const [travel, setTravel] = useState<"AUTO" | "BIKE" | "BUS">(leg.transport ?? "AUTO");
+  const [busClass, setBusClass] = useState<"NORMAL" | "DELUXE" | "SUPERFAST">(leg.busClass ?? "NORMAL");
+  const [fare, setFare] = useState(leg.busFareOverride != null ? String(leg.busFareOverride) : "");
+  const [travelWhy, setTravelWhy] = useState(leg.transportReason ?? "");
   const [why, setWhy] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const nights = nightsOf(start, end);
   const c = leg.calc.inHouse;
   const needStayWhy = stay !== "RULE" || amount !== "";
+  const needTravelWhy = (travel !== "AUTO" && travel !== c.suggestedTransport) || fare !== "";
+  const fareHint = c.busFareSource === "MASTER" ? "From the Admin bus fare master for this route" : c.busFareSource === "EDITED" ? "Fixed by hand" : "Estimate from the distance table: this route is not in the Admin bus fare master";
   const mine = edits.filter((e) => e.changes.some((x) => String(x.field).startsWith(`${leg.name}: `)));
   const submit = () => {
     const e: Record<string, string> = {};
@@ -113,25 +117,33 @@ function EditTrip({ projectId, leg, plan, edits, onClose }: { projectId: string;
     if (!end) e.tripEnd = "Pick the end";
     if (start && end && end <= start) e.tripEnd = "The trip must end after it starts";
     if (needStayWhy && stayWhy.trim().length < 3) e.stayReason = "Say why the stay is changed";
+    if (needTravelWhy && travelWhy.trim().length < 3) e.travelReason = "Say why the travel is changed";
     if (why.trim().length < 5) e.reason = "Say why you are changing it (at least 5 characters)";
     setErrors(e);
     if (Object.keys(e).length) return;
-    save.mutate({ key: leg.key, body: { tripStart: start, tripEnd: end, stayOverride: stay === "ALLOW" ? true : stay === "REFUSE" ? false : null, stayAmountOverride: amount === "" ? null : Number(amount), stayReason: needStayWhy ? stayWhy.trim() : null, reason: why.trim() } }, {
+    save.mutate({ key: leg.key, body: { tripStart: start, tripEnd: end, stayOverride: stay === "ALLOW" ? true : stay === "REFUSE" ? false : null, stayAmountOverride: amount === "" ? null : Number(amount), stayReason: needStayWhy ? stayWhy.trim() : null, transport: travel === "AUTO" ? null : travel, busClass, busFareOverride: fare === "" ? null : Number(fare), transportReason: needTravelWhy ? travelWhy.trim() : null, reason: why.trim() } }, {
       onSuccess: () => { toast("Trip and stay updated. The cost is worked out again"); onClose(); },
       onError: (er) => { const m = errorMessage(er); setErrors({ reason: m }); toast(m, "error"); },
     });
   };
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} persistent title={`Trip & stay · ${leg.name}`} description={`Now: ${c.days} day(s), ${c.nights} night(s), ${c.meals} meal(s) · food ${inr(c.food)} · stay ${inr(c.stay)} · in-house ${inr(c.total)}`}
+    <Modal open onOpenChange={(o) => !o && onClose()} persistent title={`Trip, travel & stay · ${leg.name}`} description={`Now: ${c.days} day(s), ${c.nights} night(s), ${c.meals} meal(s) · food ${inr(c.food)} · stay ${inr(c.stay)} · in-house ${inr(c.total)}`}
       footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button onClick={submit} loading={save.isPending}>Save and recalculate</Button></div>}>
       <div className="space-y-3 text-sm">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Trip starts" htmlFor="et-s" error={errors.tripStart}><Input id="et-s" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
           <Field label="Trip ends" htmlFor="et-e" error={errors.tripEnd}><Input id="et-e" type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
           <Field label="Nights away" htmlFor="et-n" hint="Changing the nights moves the end date to match"><Input id="et-n" inputMode="numeric" maxLength={2} value={String(nights)} onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, "").slice(0, 2) || 0); if (start) setEnd(addDays(start, n).slice(0, 10) + (end.slice(10) || "T18:00")); }} /></Field>
-          <Field label="Stay" htmlFor="et-stay" hint="Normally follows the rule (enough shops in the area)"><Select id="et-stay" value={stay} onChange={(e) => setStay(e.target.value as typeof stay)}><option value="RULE">Follow the rule</option><option value="ALLOW">Allow stay</option><option value="REFUSE">Do not allow stay</option></Select></Field>
+          <Field label="Stay" htmlFor="et-stay" hint="Allow stay adds a night: food is counted for each day and the night rate is added"><Select id="et-stay" value={stay} onChange={(e) => { const v = e.target.value as typeof stay; setStay(v); if (v === "ALLOW" && start && end && nightsOf(start, end) === 0) setEnd(addDays(start, 1).slice(0, 10) + (end.slice(10) || "T18:00")); }}><option value="RULE">Follow the rule</option><option value="ALLOW">Allow stay</option><option value="REFUSE">Do not allow stay</option></Select></Field>
           <Field label="Fix the stay amount (₹, whole trip)" htmlFor="et-amt" hint="Leave blank to use nights × the night rate"><Input id="et-amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} /></Field>
           {needStayWhy && <Field label="Why is the stay changed? *" htmlFor="et-sw" error={errors.stayReason}><Input id="et-sw" maxLength={500} value={stayWhy} onChange={(e) => setStayWhy(e.target.value)} /></Field>}
+        </div>
+        <div className="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2">
+          <p className="text-xs text-muted-foreground sm:col-span-2">Travel: bike up to 150 km one way, bus beyond. Suggested here: <b className="text-navy">{c.suggestedTransport === "BUS" ? "Bus" : "Bike"}</b> ({Math.round(leg.distanceKm)} km). Now: {c.transport === "BUS" ? `bus ${inr(c.busFarePerSeat)} per seat each way (${inr(c.bus)} there and back)` : `bike, fuel ${inr(c.fuel)}`}. {c.transport === "BUS" ? fareHint : ""}</p>
+          <Field label="Travel by" htmlFor="et-tr"><Select id="et-tr" value={travel} onChange={(e) => setTravel(e.target.value as typeof travel)}><option value="AUTO">Follow the suggestion</option><option value="BIKE">Bike</option><option value="BUS">Bus</option></Select></Field>
+          <Field label="Bus type" htmlFor="et-bc"><Select id="et-bc" value={busClass} onChange={(e) => setBusClass(e.target.value as typeof busClass)}><option value="NORMAL">Ordinary</option><option value="DELUXE">Deluxe</option><option value="SUPERFAST">Express / Superfast</option></Select></Field>
+          <Field label="Fix the bus fare (₹, one way, per seat)" htmlFor="et-bf" hint="Leave blank to use the Admin fare for this route"><Input id="et-bf" inputMode="decimal" value={fare} onChange={(e) => setFare(e.target.value.replace(/[^\d.]/g, "").slice(0, 6))} /></Field>
+          {needTravelWhy && <Field label="Why is the travel changed? *" htmlFor="et-tw" error={errors.travelReason}><Input id="et-tw" maxLength={500} value={travelWhy} onChange={(e) => setTravelWhy(e.target.value)} /></Field>}
         </div>
         <Field label="Reason for this change *" htmlFor="et-why" error={errors.reason} hint="Saved in the history with your name and the time"><Input id="et-why" maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Field>
         <div className="rounded-lg border border-border">
@@ -262,7 +274,8 @@ const PALETTE = ["#1e3a8a", "#b45309", "#047857", "#6d28d9", "#be123c", "#0e7490
 const IN_COLOR = "#1e3a8a";
 const VENDOR_COLOR = "#0f766e";
 
-interface Option { total: number; perShop: number; lines: { label: string; amount: number }[]; note?: string }
+type FieldPlan = NonNullable<SuggestResult["proposals"][number]["fieldPlan"]>;
+interface Option { total: number; perShop: number; lines: { label: string; amount: number; how?: string; edited?: string }[]; shopCount?: number; note?: string; plan?: FieldPlan | null; firstKm?: number | null; byBus?: boolean; stayForced?: boolean; nights?: number }
 interface AreaCard {
   key: string; name: string; district: string; shops: string[]; routeKm: number; saved: boolean;
   channel: Channel | null; vendorId: string | null; vendorName: string | null;
@@ -280,117 +293,64 @@ const F = {
   big: "text-xl",
 };
 
-function Tile({ label, value, hint, strong }: { label: string; value: string; hint?: string; strong?: boolean }) {
-  return (
-    <div className={cn("rounded-xl border p-4", strong ? "border-navy/40 bg-muted/40 shadow-soft" : "border-border bg-surface")}>
-      <p className={cn("font-medium uppercase tracking-wide text-muted-foreground", F.small)}>{label}</p>
-      <p className={cn("mt-1 font-semibold tabular-nums text-navy", F.big)}>{value}</p>
-      {hint && <p className={cn("mt-0.5 text-muted-foreground", F.small)}>{hint}</p>}
-    </div>
-  );
-}
-
-interface Slice { key: string; label: string; sub: string; value: number; color: string }
-
-/** Ring chart: a slice lifts out and the middle shows its cost when it is hovered (here or in the list beside it). */
-function Donut({ parts, total, hover, onHover }: { parts: Slice[]; total: number; hover: string | null; onHover: (k: string | null) => void }) {
-  const R = 68, W = 26, C = 2 * Math.PI * R;
-  let acc = 0;
-  const active = parts.find((p) => p.key === hover);
-  return (
-    <svg viewBox="0 0 200 200" role="img" aria-label={`Budget ${inr(total)} split by area`} className="size-44 shrink-0 2xl:size-52">
-      <circle cx="100" cy="100" r={R} fill="none" stroke="#e5e7eb" strokeWidth={W} />
-      {total > 0 && parts.map((p) => {
-        const len = (p.value / total) * C;
-        const mid = ((acc + len / 2) / C) * 2 * Math.PI - Math.PI / 2;
-        const on = hover === p.key;
-        const dx = on ? Math.cos(mid) * 7 : 0, dy = on ? Math.sin(mid) * 7 : 0;
-        const el = (
-          <g key={p.key} style={{ transform: `translate(${dx}px, ${dy}px)`, transition: "transform 220ms ease, opacity 220ms ease", opacity: hover && !on ? 0.4 : 1 }} onMouseEnter={() => onHover(p.key)} onMouseLeave={() => onHover(null)} className="cursor-pointer">
-            <circle cx="100" cy="100" r={R} fill="none" stroke={p.color} strokeWidth={on ? W + 6 : W} strokeDasharray={`${Math.max(0, len - 2)} ${C}`} strokeDashoffset={-acc} transform="rotate(-90 100 100)" style={{ transition: "stroke-width 220ms ease" }}><title>{p.label}: {inr(p.value)}</title></circle>
-          </g>
-        );
-        acc += len;
-        return el;
-      })}
-      {active ? (
-        <>
-          <text x="100" y="86" textAnchor="middle" className="fill-muted-foreground" style={{ fontSize: 9 }}>{active.label.length > 22 ? `${active.label.slice(0, 21)}…` : active.label}</text>
-          <text x="100" y="108" textAnchor="middle" className="fill-navy font-semibold" style={{ fontSize: 20 }}>{inr(active.value)}</text>
-          <text x="100" y="124" textAnchor="middle" className="fill-muted-foreground" style={{ fontSize: 9 }}>{total ? Math.round((active.value / total) * 100) : 0}% of budget</text>
-        </>
-      ) : (
-        <>
-          <text x="100" y="92" textAnchor="middle" className="fill-muted-foreground" style={{ fontSize: 10 }}>BUDGET</text>
-          <text x="100" y="116" textAnchor="middle" className="fill-navy font-semibold" style={{ fontSize: 22 }}>{inr(total)}</text>
-        </>
-      )}
-    </svg>
-  );
-}
-
-/** A border of light running round the edge, so the cheaper way is seen at once. Still when the user prefers less motion. */
+/** A gradient border that runs round the edge and blinks, so the cheaper way is seen at once. Still when the user prefers less motion. */
 function Glow({ on, children }: { on: boolean; children: React.ReactNode }) {
-  if (!on) return <div className="h-full min-w-0 rounded-xl border border-border">{children}</div>;
+  if (!on) return <div className="h-full min-w-0 rounded-xl">{children}</div>;
   return (
-    <div className="relative h-full min-w-0 overflow-hidden rounded-xl p-[2px]">
-      <span aria-hidden className="absolute -inset-[60%] animate-[spin_3.2s_linear_infinite] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_250deg,#0f766e_320deg,#1e3a8a_350deg,transparent_360deg)] motion-reduce:animate-none" />
+    <div className="relative h-full min-w-0 overflow-hidden rounded-xl p-[2px] animate-pulse motion-reduce:animate-none">
+      <span aria-hidden className="absolute -inset-[60%] animate-[spin_2.6s_linear_infinite] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_200deg,#0f766e_290deg,#2563eb_330deg,#f59e0b_352deg,transparent_360deg)] motion-reduce:animate-none" />
       <div className="relative h-full rounded-[10px] bg-surface">{children}</div>
     </div>
   );
 }
 
-/** Two bars on one scale, so the gap between the team and the vendor is seen at once, with the difference in words. */
-function Compare({ c }: { c: AreaCard }) {
-  if (!c.vendor) return null;
-  const a = c.inHouse.total, b = c.vendor.total, max = Math.max(a, b, 1);
-  const diff = Math.abs(a - b);
-  const pct = Math.round((diff / Math.max(a, b, 1)) * 100);
-  const cheaper = a === b ? null : a < b ? "In-house team" : c.vendorName ?? "Vendor";
+/** One way of doing the route as a tile to pick: who, the price, and a short badge. The picked tile is outlined. */
+function ChoiceTile({ title, sub, total, perShop, color, active, cheapest, badge, onPick, empty }: { title: string; sub?: string | undefined; total?: number; perShop?: number; color: string; active: boolean; cheapest?: boolean; badge?: string | undefined; onPick?: (() => void) | undefined; empty?: string }) {
+  const body = empty ? <p className="mt-1 text-xs text-muted-foreground">{empty}</p> : (
+    <>
+      <span className="truncate text-xs text-muted-foreground" title={sub}>{sub}</span>
+      <span className="mt-1 flex items-baseline gap-2">
+        <span className="text-lg font-semibold tabular-nums text-navy">{inr(total ?? 0)}</span>
+        <span className="text-xs text-muted-foreground">{inr(perShop ?? 0)} / shop</span>
+        {cheapest && <span className="ml-auto rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">Cheapest</span>}
+      </span>
+    </>
+  );
   return (
-    <div className="mt-3 rounded-xl bg-muted/40 p-3" aria-label="Cost comparison">
-      {([["In-house", a, IN_COLOR], [`${c.vendorName ?? "Vendor"}`, b, VENDOR_COLOR]] as const).map(([label, v, color]) => (
-        <div key={label} className={cn("mb-1.5 flex items-center gap-2", F.small)}>
-          <span className="w-40 shrink-0 truncate text-muted-foreground" title={label}>{label}</span>
-          <span className="h-3 flex-1 overflow-hidden rounded-full bg-white"><span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${(v / max) * 100}%`, background: color }} /></span>
-          <span className="w-16 text-right font-semibold tabular-nums text-navy">{inr(v)}</span>
-        </div>
-      ))}
-      <p className={cn("mt-1.5 font-medium text-navy", F.body)}>{cheaper ? <>{cheaper} saves <strong>{inr(diff)}</strong> <span className="font-normal text-muted-foreground">({pct}% less)</span></> : "Both cost the same"}</p>
-    </div>
+    <Glow on={!!cheapest}><button type="button" role="radio" aria-checked={active} disabled={!onPick} onClick={onPick}
+      className={cn("flex h-full w-full min-w-0 flex-col gap-0.5 rounded-xl border p-3 text-left transition-colors", cheapest && "border-transparent", active ? "border-navy bg-muted/50 ring-2 ring-navy/15" : "border-border hover:bg-muted/30", !onPick && "cursor-default hover:bg-transparent")}>
+      <span className="flex items-center gap-1.5 text-sm font-semibold text-navy">
+        <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
+        <span className="truncate">{title}</span>
+        {badge && <span className="ml-auto shrink-0 rounded-full bg-navy px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">{badge}</span>}
+      </span>
+      {body}
+    </button></Glow>
   );
 }
 
-function OptionPanel({ title, sub, opt, color, tag, cheapest, active, onPick, children }: { title: string; sub?: string; opt: Option | null; color: string; tag?: string; cheapest: boolean; active: boolean; onPick?: () => void; children?: React.ReactNode }) {
-  const inner = (
-    <div className={cn("flex h-full flex-col rounded-[inherit] p-3.5", active && "bg-muted/40")}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className={cn("flex items-center gap-1.5 font-semibold text-navy", F.body)}><span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden /><span className="truncate">{title}</span></p>
-          {sub && <p className={cn("line-clamp-2 break-words text-muted-foreground", F.small)} title={sub}>{sub}</p>}
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          {cheapest && <span className="animate-pulse rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white motion-reduce:animate-none">Budget friendly</span>}
-          {tag && <span className="rounded-full bg-navy px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">{tag}</span>}
-        </div>
+/** The rows that make up the price of the picked way, each with how it was worked out, then the total and the price per shop. */
+function CostTable({ opt, title }: { opt: Option; title: string }) {
+  const lines = opt.lines.length ? opt.lines : [{ label: "Recce charge", how: opt.note, amount: opt.total } as Option["lines"][number]];
+  const sum = lines.reduce((a, l) => a + l.amount, 0);
+  return (
+    <details open className={cn("mt-3 text-muted-foreground", F.small)} onClick={(e) => e.stopPropagation()}>
+      <summary className="cursor-pointer select-none font-medium text-navy">How {inr(opt.total)} is worked out · {title}</summary>
+      <div className="mt-2 overflow-hidden rounded-lg border border-border">
+        {lines.map((l) => (
+          <div key={l.label} className="flex items-start justify-between gap-3 border-b border-border/70 px-3 py-2 last:border-b-0">
+            <div className="min-w-0">
+              <p className="flex flex-wrap items-center gap-1.5 font-medium text-navy">{l.label}{l.edited && <span className="rounded bg-[#fff7ed] px-1.5 text-[10px] font-semibold uppercase text-approval" title={l.edited}>edited</span>}</p>
+              {l.how && <p className="mt-0.5 break-words text-xs leading-snug">{l.how}</p>}
+            </div>
+            <span className="shrink-0 font-semibold tabular-nums text-navy">{inr(l.amount)}</span>
+          </div>
+        ))}
+        <div className="flex items-center justify-between gap-3 bg-muted/60 px-3 py-2 font-semibold text-navy"><span>{Math.abs(sum - opt.total) > 0.5 ? "Total (shared with other clients)" : "Total"}</span><span className="tabular-nums">{inr(opt.total)}</span></div>
+        {opt.shopCount ? <div className="flex items-center justify-between gap-3 px-3 py-1.5 text-xs"><span>Per shop: {inr(opt.total)} ÷ {opt.shopCount} shop{opt.shopCount === 1 ? "" : "s"}</span><span className="tabular-nums">{inr(opt.perShop)}</span></div> : null}
       </div>
-      {opt ? (
-        <>
-          {opt.lines.length > 0 && (
-            <details className={cn("mt-2 text-muted-foreground", F.small)} onClick={(e) => e.stopPropagation()}>
-              <summary className="cursor-pointer select-none text-navy">Cost breakdown</summary>
-              <ul className="mt-1 space-y-0.5">{opt.lines.map((l) => <li key={l.label} className="flex justify-between gap-3"><span>{l.label}</span><span className="tabular-nums">{inr(l.amount)}</span></li>)}</ul>
-            </details>
-          )}
-          {/* The price is the last line of the card, so it sits at the same level in both cards and no empty space is left under it. */}
-          <p className={cn("mt-auto border-t border-border pt-3 font-semibold tabular-nums text-navy", F.big)}>{inr(opt.total)}<span className={cn("ml-2 font-normal text-muted-foreground", F.small)}>{inr(opt.perShop)} / shop</span></p>
-        </>
-      ) : <p className={cn("mt-3 text-muted-foreground", F.body)}>No vendor with a cost in Vendor master for this route. Add costs in Vendors → Vendor master</p>}
-      {children}
-    </div>
+    </details>
   );
-  const clickable = onPick ? { role: "button" as const, tabIndex: 0, onClick: onPick, onKeyDown: (e: React.KeyboardEvent) => (e.key === "Enter" || e.key === " ") && onPick(), className: "cursor-pointer" } : {};
-  return <div {...clickable} className={cn("h-full min-w-0", clickable.className)}><Glow on={cheapest}>{inner}</Glow></div>;
 }
 
 /** Type-to-filter vendor list: matches the vendor name, vendor ID (code), mobile number or cost, cheapest first. */
@@ -431,9 +391,54 @@ function VendorPicker({ label, vendors, disabled, onPick }: { label: string; ven
   );
 }
 
-function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, focusId, placingId, onFocusShop, onMap, canEdit, vendors, onChoose, onPreview, onEdit, onTrip, edits, busy }: {
+/** The in-house trip at a glance: the days and shops of each day, and the accommodation switch (the night away and its cost). */
+function TripPlan({ c, canEdit, busy, onStay, onTrip }: { c: AreaCard; canEdit: boolean; busy: boolean; onStay: (on: boolean) => void; onTrip: () => void }) {
+  const p = c.inHouse.plan;
+  const nights = c.saved ? (c.inHouse.nights ?? 0) : (p?.nights ?? c.inHouse.nights ?? 0);
+  const on = nights > 0;
+  const needed = !c.saved && !!p?.stayNeeded;
+  const why = needed
+    ? (c.inHouse.byBus && c.inHouse.firstKm ? `Needed: the first shop is ${c.inHouse.firstKm} km away, so the day goes in travel` : `Needed: ${c.shops.length} shops do not fit one day`)
+    : on ? (c.saved ? `${nights} night${nights > 1 ? "s" : ""} away. Change it in Edit trip & stay` : "Added by you: one night away, food for each day")
+    : p ? `Not needed: the shops fit one day, back the same evening` : "Switch on if the team must stay overnight";
+  const canToggle = canEdit && !busy && !needed && (c.saved ? c.channel === "IN_HOUSE" : true);
+  const toggle = () => (c.saved ? onTrip() : onStay(!on));
+  return (
+    <div className={cn("mt-3 rounded-xl border border-border bg-muted/30 p-3", F.small)} onClick={(e) => e.stopPropagation()}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className={cn("font-semibold text-navy", F.body)}>Trip plan</p>
+        {p && <p className="text-muted-foreground">{p.workStart}–{p.workEnd} a day · {p.minutesPerShop} min a shop · {p.shopsPerFullDay} shops fit a full day</p>}
+      </div>
+      {p && (
+        <ol className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Shops each day">
+          {p.perDay.map((n, i) => (
+            <li key={i} className="flex items-center gap-1.5">
+              <span className="rounded-lg bg-white px-2.5 py-1 font-medium text-navy shadow-soft"><Sun className="mr-1 inline size-3.5 text-planning" aria-hidden />Day {i + 1} · {n} shop{n === 1 ? "" : "s"}</span>
+              {i < p.perDay.length - 1 && <span className="flex items-center gap-1 text-muted-foreground"><BedDouble className="size-3.5" aria-hidden />night</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {c.channel !== "VENDOR" && (
+        <div className="mt-3 flex items-center gap-3 rounded-lg border border-border bg-white px-3 py-2">
+          <BedDouble className="size-5 shrink-0 text-navy" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className={cn("font-semibold text-navy", F.body)}>Accommodation</p>
+            <p className="text-muted-foreground">{why}</p>
+          </div>
+          <button type="button" role="switch" aria-checked={on} aria-label="Accommodation needed" disabled={!canToggle} onClick={toggle}
+            className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60", on ? "bg-navy" : "bg-border")}>
+            <span className={cn("absolute top-0.5 size-5 rounded-full bg-white shadow transition-all", on ? "left-[22px]" : "left-0.5")} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, focusId, placingId, onFocusShop, onMap, canEdit, vendors, onChoose, onPreview, onEdit, onTrip, onStay, stayBusy, edits, busy }: {
   c: AreaCard; color: string; hot: boolean; onHot: (on: boolean) => void; selected: boolean; onSelect: () => void; shopNames: string[]; shopList: { id: string; name: string; pinned: boolean }[]; focusId: string | null; placingId: string | null; onFocusShop: (id: string) => void; onMap: number; canEdit: boolean; vendors: Vendor[];
-  onChoose: (channel: Channel, vendorId?: string) => void; onPreview: (channel: Channel, vendorId?: string) => void; onEdit: () => void; onTrip: () => void; edits: HistRow[]; busy: boolean;
+  onChoose: (channel: Channel, vendorId?: string) => void; onPreview: (channel: Channel, vendorId?: string) => void; onEdit: () => void; onTrip: () => void; onStay: (on: boolean) => void; stayBusy: boolean; edits: HistRow[]; busy: boolean;
 }) {
   /** A saved plan changes at once; on the unsaved suggestion the pick is kept until "Use this plan". */
   const pick = (channel: Channel, vendorId?: string) => (c.saved ? onChoose(channel, vendorId) : onPreview(channel, vendorId));
@@ -448,9 +453,9 @@ function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, f
         {canEdit && c.saved && <Button size="sm" variant="outline" className="ml-auto" onClick={(e) => { e.stopPropagation(); onEdit(); }}><Pencil className="size-3.5" aria-hidden /> Edit shops</Button>}
         {canEdit && c.saved && c.channel === "IN_HOUSE" && <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); onTrip(); }}><Pencil className="size-3.5" aria-hidden /> Edit trip & stay</Button>}
       </header>
-      <details className={cn("mt-2 text-muted-foreground", F.small)} onClick={(e) => e.stopPropagation()}>
+      <details data-shop-list className={cn("mt-2 text-muted-foreground", F.small)} onClick={(e) => e.stopPropagation()}>
         <summary className="cursor-pointer select-none truncate">{shopNames.slice(0, 3).join(" · ")}{shopNames.length > 3 ? ` +${shopNames.length - 3} more` : ""}</summary>
-        <p className="mt-1 text-xs">Click a shop to see its point on the map.</p>
+        
         <ol className="mt-1 list-decimal space-y-0.5 pl-5">
           {shopList.map((s) => (
             <li key={s.id}>
@@ -464,15 +469,19 @@ function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, f
         </ol>
       </details>
 
-      <div className="mt-3 grid grid-cols-1 items-stretch gap-3 2xl:grid-cols-2" onClick={(e) => e.stopPropagation()}>
-        <OptionPanel title="In-house team" sub={c.inHouse.note} color={IN_COLOR} opt={c.inHouse} cheapest={inCheaper && !!c.vendor} tag={c.channel === "IN_HOUSE" ? (c.saved ? "Selected" : "Suggested") : undefined} active={c.channel === "IN_HOUSE"} onPick={canEdit && !busy ? () => pick("IN_HOUSE") : undefined} />
-        <OptionPanel title={c.vendorName ?? "Vendor"} sub={c.vendor?.note} color={VENDOR_COLOR} opt={c.vendor} cheapest={!!c.vendor && !inCheaper} tag={c.channel === "VENDOR" ? (c.saved ? "Selected" : "Suggested") : undefined} active={c.channel === "VENDOR"} onPick={canEdit && !busy && c.vendorId ? () => pick("VENDOR", c.vendorId!) : undefined}>
-          {c.saved && canEdit && (
-            <VendorPicker label={`Vendor for ${c.name}`} disabled={busy} vendors={vendors} onPick={(id) => onChoose("VENDOR", id)} />
-          )}
-        </OptionPanel>
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Who does this route" onClick={(e) => e.stopPropagation()}>
+        <ChoiceTile title="In-house team" sub={c.inHouse.note} total={c.inHouse.total} perShop={c.inHouse.perShop} color={IN_COLOR} active={c.channel === "IN_HOUSE"} cheapest={inCheaper && !!c.vendor} badge={c.channel === "IN_HOUSE" ? (c.saved ? "Selected" : "★ Suggested") : undefined} onPick={canEdit && !busy ? () => pick("IN_HOUSE") : undefined} />
+        <ChoiceTile title={c.vendorName ?? "Vendor"} sub={c.vendor?.note} {...(c.vendor ? { total: c.vendor.total, perShop: c.vendor.perShop } : { empty: "No vendor with a cost in Vendor master for this route. Add costs in Vendors → Vendor master" })} color={VENDOR_COLOR} active={c.channel === "VENDOR"} cheapest={!!c.vendor && !inCheaper} badge={c.channel === "VENDOR" ? (c.saved ? "Selected" : "★ Suggested") : undefined} onPick={canEdit && !busy && c.vendorId ? () => pick("VENDOR", c.vendorId!) : undefined} />
       </div>
-      <Compare c={c} />
+      {c.saved && canEdit && <VendorPicker label={`Vendor for ${c.name}`} disabled={busy} vendors={vendors} onPick={(id) => onChoose("VENDOR", id)} />}
+      {c.vendor && (
+        <p className={cn("mt-2 flex items-center gap-1.5 font-medium text-navy", F.small)} onClick={(e) => e.stopPropagation()}>
+          <CheckCircle2 className="size-4 text-finance" aria-hidden />
+          {c.inHouse.total === c.vendor.total ? "Both cost the same" : <>{c.inHouse.total < c.vendor.total ? "In-house team" : c.vendorName ?? "Vendor"} saves {inr(Math.abs(c.inHouse.total - c.vendor.total))} <span className="font-normal text-muted-foreground">({Math.round((Math.abs(c.inHouse.total - c.vendor.total) / Math.max(c.inHouse.total, c.vendor.total, 1)) * 100)}% less)</span></>}
+        </p>
+      )}
+      {(c.inHouse.plan || !c.saved || c.channel === "IN_HOUSE") && <TripPlan c={c} canEdit={canEdit} busy={busy || stayBusy} onStay={onStay} onTrip={onTrip} />}
+      <CostTable opt={c.channel === "VENDOR" && c.vendor ? c.vendor : c.inHouse} title={c.channel === "VENDOR" && c.vendor ? (c.vendorName ?? "Vendor") : "In-house team"} />
       {edits.length > 0 && (
         <details className={cn("mt-2 rounded-xl border border-border", F.small)} onClick={(e) => e.stopPropagation()}>
           <summary className="cursor-pointer select-none px-3 py-2 font-semibold text-navy">Trip & stay changes ({edits.length})</summary>
@@ -548,15 +557,26 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   const first = useRef(false);
   /** Operations' own pick per route on the unsaved suggestion (area key -> vendor id or IN_HOUSE); sent with "Use this plan". */
   const [picks, setPicks] = useState<Record<string, string>>({});
+  /** Routes where Operations switched accommodation on (area key -> true); sent with every analysis so the plan adds the night and the stay cost. */
+  const [stays, setStays] = useState<Record<string, boolean>>({});
   const [sch, setSch] = useState<Sched>({ sd: "", st: "07:00", ed: "", et: "18:00" });
   const [tripFor, setTripFor] = useState<string | null>(null);
   const hist = usePlanHistory(projectId);
   const rateInfo = useRates();
-  const mealWindows = rateInfo.data ? (["breakfast", "lunch", "dinner"] as const).map((m) => `${rateInfo.data.rates[m].from}-${rateInfo.data.rates[m].to}`).join(" | ") : null;
+  const dayText = rateInfo.data ? `Each day ${rateInfo.data.rates.workStart}–${rateInfo.data.rates.workEnd} (set in Admin).` : null;
+  const [loc, setLoc] = useState({ busy: false, n: 0 });
+  const onLocating = useCallback((busy: boolean, n: number) => setLoc((p) => (p.busy === busy && p.n === n ? p : { busy, n })), []);
   const schedule = sch.sd && sch.st && sch.ed && sch.et && `${sch.ed}T${sch.et}` > `${sch.sd}T${sch.st}` ? { start: `${sch.sd}T${sch.st}`, end: `${sch.ed}T${sch.et}` } : undefined;
   const scheduleKey = schedule ? `${schedule.start}|${schedule.end}` : "";
   const savedSchedule = cost.data?.plan.schedule ?? null;
   const loadedSchedule = useRef(false);
+  const seededTimes = useRef(false);
+  // Before a schedule is saved, the boxes start with the Recce day set by Admin (for example 06:00 to 18:00).
+  useEffect(() => {
+    if (seededTimes.current || !rateInfo.data || savedSchedule) return;
+    seededTimes.current = true;
+    setSch((s) => ({ ...s, st: rateInfo.data!.rates.workStart, et: rateInfo.data!.rates.workEnd }));
+  }, [rateInfo.data, savedSchedule]);
   // The recce window already saved with the plan fills the boxes once.
   useEffect(() => {
     if (loadedSchedule.current || !savedSchedule) return;
@@ -565,9 +585,9 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   }, [savedSchedule]);
   const byId = useMemo(() => new Map((shops.data ?? []).map((s) => [s.id, s])), [shops.data]);
 
-  const run = (apply: boolean, over?: { mode?: PlannerMode; skills?: string[]; require?: boolean }) =>
-    suggest.mutate({ skills: over?.skills ?? picked, requireSkills: over?.require ?? require, apply, groupBy: "area", mode: over?.mode ?? mode, ...(schedule ? { schedule } : {}), ...(apply && Object.keys(picks).length ? { overrides: picks } : {}) }, {
-      onSuccess: (r) => { setPicks({}); setResult(apply ? null : r); if (apply) toast("Plan saved. Now you can change who does a route or edit its shops"); },
+  const run = (apply: boolean, over?: { mode?: PlannerMode; skills?: string[]; require?: boolean; stays?: Record<string, boolean> }) =>
+    suggest.mutate({ skills: over?.skills ?? picked, requireSkills: over?.require ?? require, apply, groupBy: "area", mode: over?.mode ?? mode, ...(schedule ? { schedule } : {}), ...(Object.keys(over?.stays ?? stays).length ? { stayAreas: over?.stays ?? stays } : {}), ...(apply && Object.keys(picks).length ? { overrides: picks } : {}) }, {
+      onSuccess: (r) => { setPicks({}); if (apply) setStays({}); setResult(apply ? null : r); if (apply) toast("Plan saved. Now you can change who does a route or edit its shops"); },
       onError: (e) => toast(errorMessage(e), "error"),
     });
   // The suggestion appears by itself as soon as verified shops exist; changing the mode or a skill refreshes it.
@@ -593,11 +613,11 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   };
 
   const rates = cost.data?.rates;
-  const inHouseLines = (days: number, nights: number, km: number, travel: number, food: number, stay: number, local = 0) => [
-    ...(local > 0 ? [{ label: `Local (${days} day${days > 1 ? "s" : ""}${rates ? ` × ₹${rates.localPerDay}` : ""})`, amount: local }] : []),
+  const inHouseLines = (days: number, nights: number, km: number, travel: number, food: number, stay: number, local = 0, bus = 0, byBus = false, fare = 0, stayAuto?: number) => [
+    ...(local > 0 ? [{ label: byBus ? `Local (${days} day${days > 1 ? "s" : ""} × ₹${rates?.localBusPerDay ?? 250} + bus stand / start location to office ₹${rates?.busHomeLocalPerTrip ?? 150})` : `Local (${days} day${days > 1 ? "s" : ""}${rates ? ` × ₹${rates.localPerDay}` : ""})`, amount: local }] : []),
     { label: `Food (${days} day${days > 1 ? "s" : ""}${rates ? ` × ₹${rates.foodPerDay}` : ""})`, amount: food },
-    ...(nights > 0 ? [{ label: `Stay (${nights} night${nights > 1 ? "s" : ""}${rates ? ` × ₹${rates.stayPerNight}` : ""})`, amount: stay }] : []),
-    { label: `Travel (${Math.round(km * 100) / 100} km${rates ? ` × ₹${rates.fuelRatePerKm}` : ""})`, amount: travel },
+    ...(nights > 0 ? [{ label: stayAuto != null && Math.abs(stayAuto - stay) > 0.005 ? `Stay (${nights} night${nights > 1 ? "s" : ""}) · edited, rule amount ${inr(stayAuto)}` : `Stay (${nights} night${nights > 1 ? "s" : ""}${rates ? ` × ₹${rates.stayPerNight}` : ""})`, amount: stay }] : []),
+    ...(byBus ? [{ label: `Bus fare (2 ways × ₹${fare})`, amount: bus }] : [{ label: `Travel (${Math.round(km * 100) / 100} km${rates ? ` × ₹${rates.fuelRatePerKm}` : ""})`, amount: travel }]),
   ];
   const cards: AreaCard[] = useMemo(() => {
     if (result) {
@@ -609,8 +629,8 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
         return {
           key: p.key, name: p.name, district: p.district, shops: p.siteIds, routeKm: p.routeKm, saved: false,
           channel: pick ? (pick === "IN_HOUSE" ? "IN_HOUSE" as const : "VENDOR" as const) : p.recommended.channel, vendorId: v?.vendorId ?? null, vendorName: v?.name ?? null,
-          inHouse: { total: p.inHouse.total, perShop: p.inHouse.perShop, note: `${p.inHouse.days} day${p.inHouse.days > 1 ? "s" : ""}, ${p.inHouse.nights} night${p.inHouse.nights === 1 ? "" : "s"}`, lines: inHouseLines(p.inHouse.days, p.inHouse.nights, p.routeKm, p.inHouse.travel, p.inHouse.food, p.inHouse.stay, p.inHouse.local) },
-          vendor: v ? { total: v.total, perShop: v.perShop, note: vendorNote(p.shops, v.perShopRate, v.rateSource, [...(v.nearKm != null ? [`nearest, about ${v.nearKm} km away`] : []), ...(v.pendingRate != null ? [`₹${v.pendingRate} waiting for approval`] : []), ...(v.days ? [`about ${v.days} day${v.days > 1 ? "s" : ""}`] : []), ...(v.skills.length ? [v.skills.join(", ")] : [])]), lines: [] } : null,
+          inHouse: { total: p.inHouse.total, perShop: p.inHouse.perShop, note: `${p.inHouse.days} day${p.inHouse.days > 1 ? "s" : ""}, ${p.inHouse.nights} night${p.inHouse.nights === 1 ? "" : "s"}`, shopCount: p.siteIds.length, lines: p.inHouse.lines ?? inHouseLines(p.inHouse.days, p.inHouse.nights, p.routeKm, p.inHouse.travel, p.inHouse.food, p.inHouse.stay, p.inHouse.local, p.inHouse.bus ?? 0, p.inHouse.transport === "BUS", p.inHouse.busFarePerSeat ?? 0), plan: p.fieldPlan ?? null, stayForced: p.stayForced ?? false, nights: p.inHouse.nights, firstKm: p.firstKm ?? null, byBus: p.inHouse.transport === "BUS" },
+          vendor: v ? { total: v.total, perShop: v.perShop, note: vendorNote(p.shops, v.perShopRate, v.rateSource, [...(v.far ? [`far rate: ${v.awayKm ?? ""} km from the shops`] : []), ...(v.nearKm != null ? [`nearest, about ${v.nearKm} km away`] : []), ...(v.pendingRate != null ? [`₹${v.pendingRate} waiting for approval`] : []), ...(v.days ? [`about ${v.days} day${v.days > 1 ? "s" : ""}`] : []), ...(v.skills.length ? [v.skills.join(", ")] : [])]), lines: [] } : null,
           reasons: p.reasons, warnings: p.warnings,
           candidates: p.vendors.map((x) => ({ vendorId: x.vendorId, name: x.name, rate: x.perShopRate, total: x.total, km: x.nearKm ?? null, tags: x.tags ?? [], place: x.place ?? null, skills: x.skills })),
         };
@@ -619,8 +639,8 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
     return saved.map((l) => ({
       key: l.key, name: l.name, district: l.district ?? "", shops: (shops.data ?? []).filter((s) => s.planArea === l.key).map((s) => s.id), routeKm: l.routeKm ?? 0, saved: true,
       channel: l.channel ?? null, vendorId: l.vendor ?? null, vendorName: l.vendorName ?? null,
-      inHouse: { total: l.calc.inHouse.total, perShop: l.calc.inHouse.perShop, note: `${l.calc.inHouse.days} day${l.calc.inHouse.days > 1 ? "s" : ""}, ${l.calc.inHouse.nights} night${l.calc.inHouse.nights === 1 ? "" : "s"}`, lines: inHouseLines(l.calc.inHouse.days, l.calc.inHouse.nights, l.calc.inHouse.routeKm, l.calc.inHouse.fuel, l.calc.inHouse.food, l.calc.inHouse.stay, l.calc.inHouse.local) },
-      vendor: l.vendorName ? { total: l.calc.vendor.total, perShop: l.calc.vendor.perShop, note: vendorNote(l.shops, l.calc.vendor.perShopRate, l.cardRate != null ? "VENDOR" : "COMPANY", []), lines: [] } : null,
+      inHouse: { nights: l.calc.inHouse.nights, total: l.calc.inHouse.total, perShop: l.calc.inHouse.perShop, note: `${l.calc.inHouse.days} day${l.calc.inHouse.days > 1 ? "s" : ""}, ${l.calc.inHouse.nights} night${l.calc.inHouse.nights === 1 ? "" : "s"}`, shopCount: l.shops, lines: l.calc.inHouse.lines ?? inHouseLines(l.calc.inHouse.days, l.calc.inHouse.nights, l.calc.inHouse.routeKm, l.calc.inHouse.fuel, l.calc.inHouse.food, l.calc.inHouse.stay, l.calc.inHouse.local, l.calc.inHouse.bus, l.calc.inHouse.transport === "BUS", l.calc.inHouse.busFarePerSeat, l.calc.inHouse.stayAuto) },
+      vendor: l.vendorName ? { total: l.calc.vendor.total, perShop: l.calc.vendor.perShop, note: vendorNote(l.shops, l.calc.vendor.perShopRate, l.cardRate != null ? "VENDOR" : "COMPANY", l.calc.vendor.far ? ["far rate (vendor is far from the shops)"] : []), lines: [] } : null,
       reasons: l.calc.reasons, warnings: [], candidates: [],
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -684,6 +704,13 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   const roadNote = !watched ? null : road.isFetching || watched !== roadFor ? "Finding the road route…" : roadOk && watched === roadFor ? `Road route (Google, two-wheeler): ${roadOk.km} km, about ${Math.floor(roadOk.minutes / 60)} h ${roadOk.minutes % 60} min, round trip` : road.data && !road.data.ok ? `Road route not found: ${road.data.issue}. The line shown is only the visiting order, not roads.` : road.isError ? "Road route could not be loaded. The line shown is only the visiting order, not roads." : null;
   // The start point pin, with the address Google gives for that spot (so a wrongly pinned start point is easy to see).
   const mapOrigin = useMemo(() => (pinned ? { name: "New place", ...pinned } : origin ? { ...origin, address: roadOk?.originAddress ?? null } : null), [pinned, origin, roadOk]);
+  // A selected shop is let go when the person clicks anywhere outside the shop list (the list box keeps its own clicks).
+  useEffect(() => {
+    if (!focusShop) return;
+    const away = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.("[data-shop-list]")) setFocusShop(null); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [focusShop]);
   // Clicking a shop in a route zooms the map to its point; a shop without a point can be placed by clicking the map.
   const onShopClick = (id: string) => {
     const s = byId.get(id);
@@ -718,93 +745,76 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   const savePlace = () => pinned && addBase.mutate({ name: placeName.trim(), ...pinned }, { onSuccess: (b) => setStart(b.name, b.lat, b.lng), onError: (e) => toast(errorMessage(e), "error") });
   const skills = (skillList.data ?? []).map((s) => s.name);
 
+  const LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+  const mapBusyText = suggest.isPending ? "Working out the plan…" : loc.busy && unlocated > 0 ? `Placing shops on the map… ${loc.n} done` : watched && watched === roadFor && road.isFetching ? "Finding the road route…" : null;
+
   return (
     <div className="space-y-4">
-      <section className="rounded-lg border border-border bg-surface p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold text-navy">Who can do the recce</h3>
-            <p className="text-xs text-muted-foreground">The best choice per route is picked from your vendors&apos; saved costs and the in-house cost. Change this only if you want to force one way.</p>
+      {/* One setup card: who does the recce, where the team starts, and the dates. Three columns on a laptop, stacked on a phone. */}
+      <section className="rounded-xl border border-border bg-surface p-4 shadow-soft" aria-label="Plan setup">
+        <div className="grid gap-5 lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-border">
+          <div className="space-y-3 lg:pr-5">
+            <p className={LABEL}>Who does the recce</p>
+            <div className="flex w-full rounded-lg border border-border p-0.5" role="radiogroup" aria-label="Planner mode">
+              {MODES.map((m) => (
+                <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} title={m.hint} onClick={() => change({ mode: m.key })} className={cn("min-w-0 flex-1 rounded-md px-2 py-1.5 text-xs sm:text-sm", mode === m.key ? "bg-navy font-medium text-white" : "text-muted-foreground hover:bg-muted/50")}>{m.label}</button>
+              ))}
+            </div>
+            {skills.length > 0 && (
+              <div className="space-y-2">
+                <SkillPicker skills={skills} picked={picked} onChange={(next) => change({ skills: next })} />
+                {picked.length > 0 && <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" className="size-3.5" checked={require} onChange={(e) => change({ require: e.target.checked })} /> Only vendors with these skills</label>}
+              </div>
+            )}
           </div>
-          <div className="inline-flex rounded-lg border border-border p-0.5" role="radiogroup" aria-label="Planner mode">
-            {MODES.map((m) => (
-              <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} title={m.hint} onClick={() => change({ mode: m.key })} className={cn("rounded-md px-3 py-1.5 text-sm", mode === m.key ? "bg-navy font-medium text-white" : "text-muted-foreground hover:bg-muted/50")}>{m.label}</button>
-            ))}
+
+          <div className="space-y-3 lg:px-5">
+            <p className={LABEL}>Start point</p>
+            {canEdit ? (
+              <div className="space-y-2">
+                <select aria-label="Saved start points" value="" onChange={(e) => { const b = bases.data?.find((x) => x._id === e.target.value); if (b) setStart(b.name, b.lat, b.lng); }} className="h-9 w-full rounded-lg border border-border bg-surface px-2 text-sm">
+                  <option value="">{origin ? `Now: ${origin.name} · choose another…` : "Choose a saved place…"}</option>
+                  {(bases.data ?? []).map((b) => <option key={b._id} value={b._id}>{b.name}</option>)}
+                </select>
+                {!moving ? <button type="button" className="text-xs font-medium text-royal hover:underline" onClick={() => setMoving(true)}>+ Pin a new place on the map</button> : (
+                  <div className="space-y-2 rounded-md border border-dashed border-border p-2">
+                    <textarea aria-label="Address" rows={3} maxLength={300} value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste the address. Add ' - Adinn Factory' at the end to name it" className="w-full rounded-md border border-border bg-surface px-2 py-1.5 text-sm" />
+                    <Button size="sm" variant="outline" disabled={addr.trim().length < 6} loading={finding} onClick={findAddress}>Find on map</Button>
+                    <p className="text-xs text-muted-foreground">{pinned ? "Position found. Check the pin on the map (you can click to move it), name it and save." : "Or click the place on the map below."}</p>
+                    <Input aria-label="Place name" maxLength={80} value={placeName} onChange={(e) => setPlaceName(e.target.value)} placeholder="e.g. Adinn Factory" />
+                    <div className="flex gap-2">
+                      <Button size="sm" disabled={!pinned || placeName.trim().length < 2} loading={addBase.isPending} onClick={savePlace}>Save place and use it</Button>
+                      <Button size="sm" variant="ghost" onClick={() => { setMoving(false); setPinned(null); setPlaceName(""); }}>Cancel</Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : <p className="text-sm text-navy">{origin?.name ?? "Default base"}</p>}
+            {unlocated > 0 && canEdit
+              ? <LocateShops auto projectId={projectId} missing={unlocated} onBusy={onLocating} onDone={() => { refresh(); run(false); }} />
+              : <p className={cn("flex items-center gap-1.5 text-xs", unlocated > 0 ? "text-approval" : "text-muted-foreground")}>{unlocated > 0 ? `${unlocated} shop(s) have no position yet.` : <><CheckCircle2 className="size-4 text-finance" aria-hidden /> All shops are on the map.</>}</p>}
+          </div>
+
+          <div className="lg:pl-5">
+            {ready && ready.verified > 0 ? <RecceDates value={sch} onChange={setSch} canEdit={canEdit} busy={suggest.isPending} dayText={dayText} /> : <p className="text-sm text-muted-foreground">No verified shops yet. Verify shops in step 2.</p>}
           </div>
         </div>
-        {skills.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-navy">Skills needed:</span>
-            {skills.map((s) => {
-              const on = picked.includes(s);
-              return <button key={s} type="button" aria-pressed={on} onClick={() => change({ skills: on ? picked.filter((x) => x !== s) : [...picked, s] })} className={cn("rounded-full border px-3 py-1 text-xs", on ? "border-navy bg-navy text-white" : "border-border text-muted-foreground hover:bg-muted/50")}>{s}</button>;
-            })}
-            {picked.length > 0 && <label className="ml-2 flex items-center gap-1.5 text-xs"><input type="checkbox" className="size-3.5" checked={require} onChange={(e) => change({ require: e.target.checked })} /> Only vendors with these skills</label>}
-          </div>
-        )}
-        {ready && !ready.verified && <p className="mt-3 text-sm text-muted-foreground">No verified shops yet. Go back to step 2 and verify the shops; the suggestion then appears here.</p>}
-        {ready && ready.verified > 0 && ready.unverified > 0 && <p className="mt-3 text-xs text-muted-foreground">{ready.unverified} shop(s) are not verified and are left out of the plan.</p>}
+        {ready && ready.verified > 0 && ready.unverified > 0 && <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">{ready.unverified} shop(s) are not verified and are left out of the plan.</p>}
       </section>
 
       {suggest.isError && <ErrorState error={suggest.error} onRetry={() => run(false)} />}
-      {suggest.isPending && !cards.length && <p role="status" className="rounded-lg border border-border bg-surface p-4 text-sm text-muted-foreground">Reading the shops, finding vendors and working out the cost…</p>}
-
-      {/* Start point and schedule share one row on a desktop, so less scrolling before the map. */}
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-      <section className="grid gap-4 rounded-lg border border-border bg-surface p-4 2xl:grid-cols-2" aria-label="Start point and shop positions">
-        <div>
-          <h3 className="text-sm font-semibold text-navy">Start point</h3>
-          <p className="text-xs text-muted-foreground">Where the in-house team starts from. Travel cost is counted from here.</p>
-          {canEdit ? (
-            <div className="mt-2 space-y-2">
-              <select aria-label="Saved start points" value="" onChange={(e) => { const b = bases.data?.find((x) => x._id === e.target.value); if (b) setStart(b.name, b.lat, b.lng); }} className="w-full rounded-md border border-border bg-surface px-2 py-2 text-sm">
-                <option value="">{origin ? `Now: ${origin.name} · choose another place…` : "Choose a saved place…"}</option>
-                {(bases.data ?? []).map((b) => <option key={b._id} value={b._id}>{b.name}</option>)}
-              </select>
-              {!moving ? <Button size="sm" variant="outline" onClick={() => setMoving(true)}>Pin a new place on the map</Button> : (
-                <div className="space-y-2 rounded-md border border-dashed border-border p-2">
-                  <textarea aria-label="Address" rows={3} maxLength={300} value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste the address. Add ' - Adinn Factory' at the end to name it" className="w-full rounded-md border border-border bg-surface px-2 py-1.5 text-sm" />
-                  <Button size="sm" variant="outline" disabled={addr.trim().length < 6} loading={finding} onClick={findAddress}>Find on map</Button>
-                  <p className="text-xs text-muted-foreground">{pinned ? "Position found. Check the pin on the map (you can click to move it), name it and save." : "Or click the place on the map below."}</p>
-                  <Input aria-label="Place name" maxLength={80} value={placeName} onChange={(e) => setPlaceName(e.target.value)} placeholder="e.g. Adinn Factory" />
-                  <div className="flex gap-2">
-                    <Button size="sm" disabled={!pinned || placeName.trim().length < 2} loading={addBase.isPending} onClick={savePlace}>Save place and use it</Button>
-                    <Button size="sm" variant="ghost" onClick={() => { setMoving(false); setPinned(null); setPlaceName(""); }}>Cancel</Button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : <p className="mt-1 text-sm text-navy">{origin?.name ?? "Default base"}</p>}
-        </div>
-        <div>
-          <h3 className="text-sm font-semibold text-navy">Shop positions</h3>
-          {unlocated > 0 && canEdit ? <div className="mt-1"><LocateShops auto projectId={projectId} missing={unlocated} onDone={() => { refresh(); run(false); }} /></div> : <p className="mt-1 text-xs text-muted-foreground">{unlocated > 0 ? `${unlocated} shop(s) have no position yet.` : "All shops are on the map."}</p>}
-        </div>
-      </section>
-
-      {ready && ready.verified > 0 && <ScheduleCard value={sch} onChange={setSch} canEdit={canEdit} busy={suggest.isPending} windows={mealWindows} />}
-      </div>
+      {suggest.isPending && !cards.length && <p role="status" className="flex items-center gap-2 rounded-lg border border-border bg-surface p-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden /> Reading the shops, finding vendors and working out the cost…</p>}
 
       {cards.length > 0 && (
         <>
-          <section className="grid gap-5 rounded-2xl border border-border bg-surface p-4 shadow-soft xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] 2xl:p-6" aria-label="Budget control">
-            <div className="flex flex-wrap items-center gap-5">
-              <Donut total={chosen} hover={hover} onHover={setHover} parts={cards.map((c, i) => ({ key: c.key, label: c.name, sub: c.channel === "VENDOR" ? c.vendorName ?? "Vendor" : "In-house", value: costOf(c), color: PALETTE[i % PALETTE.length]! }))} />
-            </div>
-            <div className="grid grid-cols-2 content-start gap-3">
-              <Tile strong label={result ? "Suggested budget" : "Chosen budget"} value={inr(chosen)} hint={`${total} shops · ${inShops} in-house, ${total - inShops} vendor`} />
-              <Tile label="If all in-house" value={inr(allIn)} hint={allIn > chosen ? `${inr(allIn - chosen)} more than the plan` : "same as the plan"} />
-              <Tile label="If all vendor" value={inr(allVendor)} hint={allVendor > chosen ? `${inr(allVendor - chosen)} more than the plan` : "same as the plan"} />
-              <Tile label="Saved vs the dearer way" value={inr(Math.max(allIn, allVendor) - chosen)} hint="what this plan keeps in budget" />
-            </div>
-          </section>
+          <BudgetStrip title={result ? "Suggested budget" : "Chosen budget"} total={chosen} hint={`${total} shops · ${inShops} in-house, ${total - inShops} vendor`} allIn={allIn} allVendor={allVendor} hover={hover} onHover={setHover}
+            parts={cards.map((c, i) => ({ key: c.key, label: c.name, sub: c.channel === "VENDOR" ? c.vendorName ?? "Vendor" : "In-house", value: costOf(c), color: PALETTE[i % PALETTE.length]! }))} />
           {/* Both sides are sticky: whichever side is taller scrolls with the page, the other one stays in view beside it (no empty gap). */}
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <div className="flex flex-col gap-2 xl:sticky xl:top-24 xl:h-[max(22rem,calc(100dvh-13rem))] xl:self-start">
-              <div className="h-[360px] min-h-0 xl:h-auto xl:flex-1"><AllocationMap pins={pins} routes={routes} origin={mapOrigin} height="100%" focusId={focusShop} onPick={canEdit && moving ? (lat, lng) => setPinned({ lat, lng }) : canEdit && placing ? placeShop : undefined} /></div>
+              <div className="relative h-[360px] min-h-0 overflow-hidden rounded-xl xl:h-auto xl:flex-1"><AllocationMap pins={pins} routes={routes} origin={mapOrigin} height="100%" focusId={focusShop} onPick={canEdit && moving ? (lat, lng) => setPinned({ lat, lng }) : canEdit && placing ? placeShop : undefined} /><MapBusy text={mapBusyText} /></div>
               {roadNote && <p className={cn("font-medium text-navy", F.small)}>{roadNote}</p>}
               <p className={cn("text-muted-foreground", F.small)}>{pins.length} of {total} shops are on the map{pins.length < total ? ". The others have no position yet; they are still counted in the cost." : "."}</p>
-              <ul className={cn("flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground", F.small)}>{cards.map((c, i) => <li key={c.key} className="flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} aria-hidden />{c.name}</li>)}</ul>
             </div>
             <div className="min-w-0 space-y-3 xl:sticky xl:top-24 xl:self-start">
               {cards.map((c, i) => (
@@ -815,25 +825,14 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
                   onPreview={(channel, vendorId) => setPicks((p) => ({ ...p, [c.key]: channel === "IN_HOUSE" ? "IN_HOUSE" : vendorId! }))}
                   onChoose={(channel, vendorId) => choose.mutate({ areaKey: c.key, channel, ...(vendorId ? { vendorId } : {}) }, { onSuccess: () => toast("Saved in the planning history"), onError: (e) => toast(errorMessage(e), "error") })}
                   onEdit={() => setEditing({ key: c.key, name: c.name })}
-                  onTrip={() => setTripFor(c.key)} edits={(hist.data ?? []).filter((r) => r.action === "PLAN_TRIP_EDIT" && r.changes.some((x) => String(x.field).startsWith(`${c.name}: `)))} />
+                  onTrip={() => setTripFor(c.key)} onStay={(on) => { const next = { ...stays, ...(on ? { [c.key]: true } : {}) }; if (!on) delete next[c.key]; setStays(next); run(false, { stays: next }); }} stayBusy={suggest.isPending} edits={(hist.data ?? []).filter((r) => r.action === "PLAN_TRIP_EDIT" && r.changes.some((x) => String(x.field).startsWith(`${c.name}: `)))} />
               ))}
             </div>
           </div>
         </>
       )}
 
-      {cards.length > 0 && rates && (
-        <section className="rounded-lg border border-border bg-muted/30 p-4 text-xs text-muted-foreground">
-          <h4 className="mb-1 font-semibold text-navy">How the cost is worked out</h4>
-          <ul className="list-disc space-y-0.5 pl-5">
-            <li>Travel km is the real two-wheeler road route from Google (start point, shops nearest first, back). Only if Google does not answer, an area shows a warning and uses a straight-line × 1.25 estimate.</li>
-            <li>Field time = drive at 40 km/h + 45 min per shop, 9 working hours a day.</li>
-            <li>In-house: food ₹{rates.foodPerDay}/day, stay ₹{rates.stayPerNight}/night, travel ₹{rates.fuelRatePerKm}/km (Recce cost km rate). Salary is not included.</li>
-            <li>Vendors: only the ones listed in Vendors → Vendor master (&ldquo;Vendors with cost&rdquo;), with the price per shop saved there. A price above the company rate (₹{rates.vendorRatePerShop}) counts only after it is approved; waiting or rejected uses the company rate. Busy vendors are left out.</li>
-            <li>If nobody works in an area, the nearest vendor that has a price saved is offered, with its distance.</li>
-          </ul>
-        </section>
-      )}
+      {cards.length > 0 && rates && <HowItWorks r={rateInfo.data?.rates ?? null} companyRate={rates.vendorRatePerShop} />}
 
       <section className="rounded-lg border border-border bg-surface">
         <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold text-navy" aria-expanded={showHistory} onClick={() => setShowHistory((s) => !s)}><History className="size-4" aria-hidden /> Planning history <span className="text-xs font-normal text-muted-foreground">who changed what (admin sees the same)</span></button>
