@@ -249,12 +249,15 @@ ROLE_NAV.OPERATION_HEAD = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/operation-head/dashboard", permission: "inhouse:approve-head" },
   // One menu; Pending / CMD pending / Approved / Rejected are tabs on the page (with counts).
   { label: "Approvals", icon: ClipboardCheck, href: "/operation-head/approvals", permission: "inhouse:approve-head" },
+  // Project Tracking (2026-12-11): every project's allocations, amounts, suspense, bills, read only.
+  { label: "Project Tracking", icon: FolderKanban, href: "/operation-head/project-tracking", permission: "inhouse:approve-head" },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
   { label: "Settings", icon: Settings, href: "/settings" },
 ];
 ROLE_NAV.CMD = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/cmd/dashboard", permission: "inhouse:approve-cmd" },
   { label: "Approvals", icon: ClipboardCheck, href: "/cmd/approvals", permission: "inhouse:approve-cmd" },
+  { label: "Project Tracking", icon: FolderKanban, href: "/cmd/project-tracking", permission: "inhouse:approve-cmd" },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
   { label: "Settings", icon: Settings, href: "/settings" },
 ];
