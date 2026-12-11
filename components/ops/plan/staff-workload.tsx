@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, MapPin, Search, UserRound, Users, Wallet } from "lucide-react";
+import { BadgeCheck, CheckCircle2, ChevronDown, Clock, Coins, FileCheck2, FileText, Info, Layers, MapPin, Scale, Search, Undo2, UserRound, Users, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,12 +16,12 @@ import { inr } from "./leg-card";
 export function StaffStats({ s, className }: { s: StaffLoad; className?: string }) {
   return (
     <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground", className)}>
-      <span><strong className="text-navy">{s.activeProjects}</strong> active project{s.activeProjects === 1 ? "" : "s"}</span>
-      <span><strong className={s.openShops > 20 ? "text-approval" : "text-navy"}>{s.openShops}</strong> pending shops</span>
-      <span><strong className="text-finance">{s.completed}</strong> completed</span>
-      <span><strong className="text-royal">{s.approved ?? 0}</strong> approved by Ops</span>
-      {s.rework > 0 && <span><strong className="text-loss">{s.rework}</strong> rework</span>}
-      {s.suspense && <span>Suspense balance <strong className={s.suspense.balance > 0 ? "text-approval" : "text-finance"}>{inr(s.suspense.balance)}</strong></span>}
+      <span className="inline-flex items-center gap-1"><Layers className="size-3.5 text-navy" aria-hidden /><strong className="text-navy">{s.activeProjects}</strong> Active project{s.activeProjects === 1 ? "" : "s"}</span>
+      <span className="inline-flex items-center gap-1"><Clock className="size-3.5 text-navy" aria-hidden /><strong className={s.openShops > 20 ? "text-approval" : "text-navy"}>{s.openShops}</strong> Pending shops</span>
+      <span className="inline-flex items-center gap-1"><CheckCircle2 className="size-3.5 fill-finance text-white" aria-hidden /><strong className="text-navy">{s.completed}</strong> Completed</span>
+      <span className="inline-flex items-center gap-1"><BadgeCheck className="size-3.5 text-royal" aria-hidden /><strong className="text-navy">{s.approved ?? 0}</strong> Approved by Ops</span>
+      {s.rework > 0 && <span><strong className="text-loss">{s.rework}</strong> Rework</span>}
+      {s.suspense && <span className="inline-flex items-center gap-1"><Coins className="size-3.5 text-navy" aria-hidden />Suspense balance <strong className={s.suspense.balance > 0 ? "text-approval" : "text-finance"}>{inr(s.suspense.balance)}</strong></span>}
       <span>Last submit {s.lastSubmitAt ? formatDate(s.lastSubmitAt) : "–"}</span>
       {s.workedHere.length > 0 && <Badge tone="success"><MapPin className="size-3" aria-hidden />Worked in {s.workedHere.join(", ")}</Badge>}
     </p>
@@ -29,38 +29,45 @@ export function StaffStats({ s, className }: { s: StaffLoad; className?: string 
 }
 
 /** Issued / Settled / Returned / Balance in four boxes, with the rule written under them. */
-export function SuspenseBox({ s }: { s: Suspense }) {
-  const cells: [string, string, number, string][] = [
-    ["Issued", "cash given", s.issued, "text-navy"],
-    ["Settled", "bills accepted", s.settled, "text-finance"],
-    ["Returned", "given back", s.returned, "text-royal"],
-    ["Balance", "still with the person", s.balance, s.balance > 0 ? "text-approval" : "text-finance"],
+export function SuspenseBox({ s, bare }: { s: Suspense; /** Hide the box title (the caller shows its own header). */ bare?: boolean }) {
+  const owes = s.balance > 0;
+  const cells: [string, number, typeof Wallet, string, string][] = [
+    ["Issued – Cash given", s.issued, Wallet, "border-[#cfe0ff] bg-[#f3f7ff]", "bg-[#dfe9ff] text-royal"],
+    ["Settled – Bills accepted", s.settled, FileCheck2, "border-[#bbf0d3] bg-[#f1fbf5]", "bg-[#d5f5e3] text-finance"],
+    ["Returned – Given back", s.returned, Undo2, "border-[#e3d3fb] bg-[#f8f3ff]", "bg-[#ecdffd] text-vendor"],
+    ["Balance – Still with person", s.balance, Scale, owes ? "border-[#fcd5a8] bg-[#fff7ed]" : "border-[#bbf0d3] bg-[#f1fbf5]", owes ? "bg-[#ffe7cc] text-approval" : "bg-[#d5f5e3] text-finance"],
   ];
   return (
-    <div className="rounded-lg border border-border bg-[#F8FAFC] p-2.5">
-      <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-navy"><Wallet className="size-3.5" aria-hidden /> Suspense (all projects)</p>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {cells.map(([label, hint, v, tone], i) => (
-          <div key={label} className={cn("rounded-md border border-border bg-surface px-2.5 py-1.5", i === 3 && (s.balance > 0 ? "border-[#fcd5a8] bg-[#fff7ed]" : "border-[#bbf0d3] bg-[#e7f9ef]"))}>
-            <p className="text-[11px] text-muted-foreground">{label} <span className="hidden sm:inline">· {hint}</span></p>
-            <p className={cn("text-sm font-bold tabular-nums", tone)}>{inr(v)}</p>
+    <div className="space-y-2">
+      {!bare && <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-navy"><Wallet className="size-3.5" aria-hidden /> Suspense (all projects)</p>}
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        {cells.map(([label, v, Icon, box, chip], i) => (
+          <div key={label} className={cn("flex items-center gap-2.5 rounded-xl border px-3 py-2.5", box)}>
+            <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", chip)}><Icon className="size-4" aria-hidden /></span>
+            <span className="min-w-0">
+              <span className="block truncate text-xs text-foreground/80">{label}</span>
+              <span className={cn("block text-base font-bold tabular-nums", i === 3 ? (owes ? "text-approval" : "text-finance") : "text-navy")}>{inr(v)}</span>
+            </span>
           </div>
         ))}
       </div>
-      <p className="mt-1.5 text-[11px] text-muted-foreground">Balance = Issued − Settled − Returned. Orange: the person still holds cash; green: nothing pending.</p>
+      <p className="flex items-center gap-2 rounded-lg border border-border bg-[#F8FAFC] px-3 py-1.5 text-xs text-muted-foreground"><Info className="size-3.5 shrink-0 text-royal" aria-hidden />Balance = Issued − Settled − Returned. Orange: the person still holds cash; green: nothing pending.</p>
     </div>
   );
 }
 
 /** A person's full picture: suspense boxes, then every project with shops, phone progress and suspense. */
-export function StaffDetails({ s }: { s: StaffLoad }) {
+export function StaffDetails({ s, bare }: { s: StaffLoad; bare?: boolean }) {
+  const note = "Completed = submitted from the recce mobile app. Approved = approved by Operations in Recce Review. Pending = given but not submitted yet.";
   return (
-    <div className="space-y-2">
-      {s.suspense && <SuspenseBox s={s.suspense} />}
-      {!s.list.length ? <p className="text-xs text-muted-foreground">No shops or suspense for this person yet.</p> : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-xs">
-            <thead className="text-left text-muted-foreground">
+    <div className="space-y-2.5">
+      {s.suspense && <SuspenseBox s={s.suspense} bare={bare} />}
+      {!s.list.length ? (
+        <p className="flex items-start gap-2.5 rounded-xl bg-[#f3f7ff] px-3 py-2.5 text-xs text-muted-foreground"><FileText className="size-4 shrink-0 text-navy" aria-hidden /><span><strong className="block text-sm text-navy">No shops or suspense for this person yet.</strong>{note}</span></p>
+      ) : (
+        <div className="overflow-x-auto rounded-xl">
+          <table className="w-full min-w-[760px] text-xs [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-2">
+            <thead className="bg-[#dfe9ff] text-left font-semibold text-navy">
               <tr><th className="py-1">Project</th><th className="py-1">Districts</th><th className="py-1 text-right">Shops</th><th className="py-1 text-right">Completed</th><th className="py-1 text-right">Approved</th><th className="py-1 text-right">Pending</th><th className="py-1 text-right">Rework</th><th className="py-1 text-right">Issued</th><th className="py-1 text-right">Settled</th><th className="py-1 text-right">Returned</th><th className="py-1 text-right">Balance</th></tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -83,7 +90,7 @@ export function StaffDetails({ s }: { s: StaffLoad }) {
           </table>
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">Completed = submitted from the recce mobile app. Approved = approved by Operations in Recce Review. Pending = given but not submitted yet.</p>
+      {s.list.length > 0 && <p className="text-[11px] text-muted-foreground">{note}</p>}
     </div>
   );
 }

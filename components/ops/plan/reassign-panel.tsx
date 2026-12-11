@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Building2, CheckCircle2, ChevronDown, Home, Lightbulb, Lock, RefreshCw, Search, Sparkles, UserRound, XCircle } from "lucide-react";
+import { ArrowLeftRight, Building2, Check, CheckCircle2, ChevronDown, Home, Lightbulb, Lock, RefreshCw, Search, Settings2, Store, UserRound, Users, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,11 +16,12 @@ import { inr } from "./leg-card";
 import type { PeoplePick } from "./inhouse-people";
 import { StaffDetails, StaffStats } from "./staff-workload";
 import { VendorDetails, VendorStats } from "./vendor-workload";
+import { SectionHead } from "./section-head";
 
-function DetailsToggle({ open, onClick }: { open: boolean; onClick: () => void }) {
+function DetailsToggle({ open, onClick, label }: { open: boolean; onClick: () => void; label: string }) {
   return (
-    <button type="button" onClick={onClick} aria-expanded={open} className="flex items-center gap-1 px-3 pb-2 text-xs font-semibold text-royal hover:underline">
-      <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden /> {open ? "Hide details" : "Details: projects, shops, suspense"}
+    <button type="button" onClick={onClick} aria-expanded={open} className="flex items-center gap-1.5 px-4 pb-3 text-[13px] font-semibold text-royal hover:underline">
+      <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden /> {label}
     </button>
   );
 }
@@ -59,34 +60,28 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
   const locked = latest.items.filter((i) => i.status !== "REJECTED");
 
   return (
-    <section className="overflow-hidden rounded-xl border border-[#f5c2c2] bg-surface shadow-soft">
-      <div className="flex items-start gap-2 border-b border-border bg-[#fdecec] px-4 py-3">
-        <XCircle className="mt-0.5 size-4 shrink-0 text-loss" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-bold text-loss">Rejected areas · V{latest.versionNo}</h3>
-          <p className="text-xs text-foreground/80">Give each rejected area to another in-house person or vendor here (no need to go back). Approved and waiting areas stay as they are.</p>
-        </div>
-      </div>
-      <div className="divide-y divide-border">
+    <section className="overflow-hidden rounded-2xl border border-[#f5c2c2] bg-[#fffafa] shadow-soft">
+      <SectionHead icon={XCircle} tone="loss" title={`Rejected areas · V${latest.versionNo}`} sub="Give each rejected area to another in-house person or vendor here (no need to go back). Approved and waiting areas stay as they are." className="pb-2" />
+      <div className="space-y-2.5 px-4 pb-3">
         {fixes.map(({ item, leg, now }) => {
           const r = rejectionOf(item);
           return (
-            <div key={item.key} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              {item.kind === "IN_HOUSE" ? <Home className="size-4 text-finance" aria-hidden /> : <Building2 className="size-4 text-vendor" aria-hidden />}
+            <div key={item.key} className={cn("flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-[13px]", now ? "border-[#bbf0d3] bg-[#f3fcf7]" : "border-border bg-white")}>
+              <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", item.kind === "IN_HOUSE" ? "bg-[#e7f9ef]" : "bg-[#f1e6ff]", item.kind === "IN_HOUSE" ? "text-finance" : "text-vendor")}>{item.kind === "IN_HOUSE" ? <Home className="size-5" aria-hidden /> : <Building2 className="size-5" aria-hidden />}</span>
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-navy">{item.legName ?? item.legKey} <span className="font-normal text-muted-foreground">· {item.shops} shops · was <span className="line-through">{item.employeeName ?? item.vendorName ?? "-"}</span></span></p>
-                {r && <p className="text-xs text-loss">{r.stage === "CMD" ? "CMD" : "Operation Head"}: “{r.comment ?? "Rejected"}”{r.byName ? ` · ${r.byName}` : ""}</p>}
+                <p className="text-sm font-bold text-navy">{item.legName ?? item.legKey} <span className="font-normal text-muted-foreground">· {item.shops} shops · was <span className="line-through">{item.employeeName ?? item.vendorName ?? "-"}</span></span></p>
+                {r && <p className="mt-0.5 text-xs text-loss">{r.stage === "CMD" ? "CMD" : "Operation Head"}: “{r.comment ?? "Rejected"}”{r.byName ? ` · ${r.byName}` : ""}</p>}
                 {r?.suggestedVendorName && <p className="flex items-center gap-1 text-xs text-approval"><Lightbulb className="size-3.5" aria-hidden /> Head suggests <strong>{r.suggestedVendorName}</strong></p>}
               </div>
-              {now ? <Badge tone="success"><CheckCircle2 className="size-3" aria-hidden />Now: {now}</Badge> : <Badge tone="danger">Not changed yet</Badge>}
-              <Button size="sm" variant="outline" disabled={!leg} onClick={() => setOpen(item)}><RefreshCw className="size-3.5" aria-hidden /> {now ? "Change again" : "Reassign"}</Button>
+              {now ? <Badge tone="success" className="font-semibold"><CheckCircle2 className="size-3" aria-hidden />Now: {now}</Badge> : <Badge dot tone="danger" className="font-semibold">Not changed yet</Badge>}
+              <Button size="sm" variant="outline" className="border-royal bg-white px-4 text-royal hover:bg-[#eef4ff] hover:text-royal" disabled={!leg} onClick={() => setOpen(item)}><RefreshCw className="size-3.5" aria-hidden /> {now ? "Change again" : "Reassign"}</Button>
             </div>
           );
         })}
       </div>
       {locked.length > 0 && (
-        <p className="flex items-start gap-2 border-t border-border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
-          <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+        <p className="flex items-start gap-2.5 px-4 pb-4 pt-1 text-xs text-foreground/80">
+          <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span>Locked (kept in the next version as they are): {locked.map((i) => `${i.legName ?? i.legKey} → ${i.employeeName ?? i.vendorName ?? "-"} (${i.status === "APPROVED" ? "approved" : "waiting"})`).join(" · ")}</span>
         </p>
       )}
@@ -147,23 +142,32 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
     }
   };
 
+  const selected = <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#bbf0d3] bg-[#e7f9ef] px-2 py-0.5 text-xs font-semibold text-finance"><Check className="size-3.5" aria-hidden />Selected</span>;
+  const card = (on: boolean) => cn("overflow-hidden rounded-2xl border transition-colors", on ? "border-[#9dbcf5] bg-[#f3f7ff] shadow-soft" : "border-border bg-surface hover:border-[#cfe0ff]");
+  const divided = "sm:[&>*+*]:border-l sm:[&>*+*]:border-border sm:[&>*+*]:pl-3";
+
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} variant="drawer" className="sm:max-w-2xl" title={`Reassign: ${item.legName ?? item.legKey}`}
-      description={`${item.shops} shops · rejected: ${item.employeeName ?? item.vendorName ?? "-"}. The list is the recce engine's for this area.`}
-      footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button className="bg-royal hover:bg-royal/90" disabled={!pick} loading={busy} onClick={save}>Use this</Button></div>}>
-      <div className="space-y-3">
+    <Modal open onOpenChange={(o) => !o && onClose()} variant="drawer" className="max-w-5xl" title={`Reassign: ${item.legName ?? item.legKey}`}
+      titleClassName="text-lg font-bold text-navy"
+      icon={<span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#eef4ff] text-royal"><Users className="size-5" aria-hidden /></span>}
+      description={`${item.shops} shops • Rejected: ${item.employeeName ?? item.vendorName ?? "-"}. The list is from the recce engine for this area.`}
+      footer={<div className="flex justify-end gap-3"><Button variant="outline" className="px-5" onClick={onClose}>Cancel</Button><Button className="border border-[#cfe0ff] bg-[#eef4ff] px-5 text-royal shadow-none hover:bg-[#dfe9ff]" disabled={!pick} loading={busy} onClick={save}><ArrowLeftRight className="size-4" aria-hidden /> Use this</Button></div>}>
+      <div className="space-y-4">
         {r && (
-          <div className="rounded-lg border border-[#f5c2c2] bg-[#fdecec] p-3 text-sm">
-            <p className="text-loss"><strong>{r.stage === "CMD" ? "CMD" : "Operation Head"} rejected:</strong> “{r.comment ?? "-"}”</p>
-            {r.suggestedVendorName && <p className="mt-1 flex items-center gap-1 text-xs text-approval"><Lightbulb className="size-3.5" aria-hidden /> Suggested vendor: <strong>{r.suggestedVendorName}</strong></p>}
+          <div className="flex items-center gap-2.5 rounded-xl border border-[#f5c2c2] bg-[#fdecec] px-3 py-2.5">
+            <XCircle className="size-5 shrink-0 text-loss" aria-hidden />
+            <div className="min-w-0">
+              <p className="text-sm text-loss"><strong>{r.stage === "CMD" ? "CMD" : "Operation Head"} rejected:</strong> “{r.comment ?? "-"}”</p>
+              {r.suggestedVendorName && <p className="mt-0.5 flex items-center gap-1 text-xs text-approval"><Lightbulb className="size-3.5" aria-hidden /> Suggested vendor: <strong>{r.suggestedVendorName}</strong></p>}
+            </div>
           </div>
         )}
-        {rec && <p className="flex items-center gap-1.5 text-xs text-royal"><Sparkles className="size-3.5" aria-hidden /> Recce engine pick for this area: <strong>{rec.channel === "IN_HOUSE" ? `In-house team (${inr(opts.data!.inHouse.total)})` : opts.data!.vendors.find((v) => v.vendorId === rec.vendorId)?.name ?? "Vendor"}</strong></p>}
+        {rec && <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-navy"><Settings2 className="size-4 text-royal" aria-hidden /> Recce engine pick for this area: <strong className="text-royal">{rec.channel === "IN_HOUSE" ? `In-house team (${inr(opts.data!.inHouse.total)})` : opts.data!.vendors.find((v) => v.vendorId === rec.vendorId)?.name ?? "Vendor"}</strong></p>}
 
-        <div className="flex gap-1 rounded-lg bg-muted p-1" role="tablist">
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-[#F4F7FC] p-1" role="tablist">
           {(["IN_HOUSE", "VENDOR"] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setPick(""); }}
-              className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold", tab === t ? (t === "IN_HOUSE" ? "bg-finance text-white" : "bg-vendor text-white") : "text-muted-foreground hover:bg-surface")}>
+              className={cn("flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors", tab === t ? "bg-white text-royal shadow-soft ring-1 ring-[#cfe0ff]" : "text-muted-foreground hover:bg-surface hover:text-navy")}>
               {t === "IN_HOUSE" ? <Home className="size-4" aria-hidden /> : <Building2 className="size-4" aria-hidden />}
               {t === "IN_HOUSE" ? `In-house person${inhouseAmount != null ? ` · ${inr(inhouseAmount)}` : ""}` : "Vendor"}
             </button>
@@ -171,59 +175,61 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
         </div>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input aria-label="Search" className="pl-8" placeholder={tab === "IN_HOUSE" ? "Search name or employee ID" : "Search vendor or place"} value={q} onChange={(e) => setQ(e.target.value)} />
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input aria-label="Search" className="h-10 rounded-xl pl-9" placeholder={tab === "IN_HOUSE" ? "Search name or employee ID…" : "Search vendor or place…"} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
 
         {tab === "IN_HOUSE" ? (
           !staff ? <RowsSkeleton rows={4} />
             : !staffList.length ? <p className="py-6 text-center text-sm text-muted-foreground">No other in-house recce login to choose.</p>
             : (
-              <ul className="space-y-2" role="radiogroup" aria-label="In-house person">
+              <ul className="space-y-3" role="radiogroup" aria-label="In-house person">
                 {staffList.map((s) => (
-                  <li key={s.id} className={cn("rounded-xl border transition-colors", pick === s.id ? "border-finance bg-[#e7f9ef]" : "border-border")}>
-                    <button type="button" role="radio" aria-checked={pick === s.id} onClick={() => setPick(s.id)}
-                      className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-muted/40">
-                      <UserRound className="mt-0.5 size-4 shrink-0 text-finance" aria-hidden />
+                  <li key={s.id} className={card(pick === s.id)}>
+                    <button type="button" role="radio" aria-checked={pick === s.id} onClick={() => setPick(s.id)} className="flex w-full items-start gap-3 px-4 py-3 text-left">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#eef4ff] text-royal"><UserRound className="size-5" aria-hidden /></span>
                       <span className="min-w-0 flex-1">
-                        <span className="block font-semibold text-navy">{s.name}<span className="font-normal text-muted-foreground">{s.employeeId ? ` · ${s.employeeId}` : ""}</span></span>
-                        <StaffStats s={s} className="mt-1" />
+                        <span className="block text-[15px] font-bold text-navy">{s.name}<span className="font-medium">{s.employeeId ? ` · ${s.employeeId}` : ""}</span></span>
+                        <StaffStats s={s} className={cn("mt-1", divided)} />
                       </span>
+                      {pick === s.id ? selected : null}
                     </button>
-                    <DetailsToggle open={detail === s.id} onClick={() => setDetail(detail === s.id ? null : s.id)} />
-                    {detail === s.id && <div className="border-t border-border px-3 py-2"><StaffDetails s={s} /></div>}
+                    <DetailsToggle open={detail === s.id} label="Suspense (All Projects)" onClick={() => setDetail(detail === s.id ? null : s.id)} />
+                    {detail === s.id && <div className="mx-3 mb-3 rounded-xl bg-surface p-3"><StaffDetails s={s} bare /></div>}
                   </li>
                 ))}
               </ul>
             )
         ) : shared ? (
-          <p className="rounded-lg bg-[#fff7ed] p-3 text-sm text-approval">This area is shared with other people whose lines are approved or waiting. A vendor must take the whole area, so choose another in-house person for this share.</p>
+          <p className="rounded-xl border border-[#fcd5a8] bg-[#fff7ed] p-3 text-sm text-approval">This area is shared with other people whose lines are approved or waiting. A vendor must take the whole area, so choose another in-house person for this share.</p>
         ) : opts.isPending ? <RowsSkeleton rows={4} />
           : opts.isError ? <ErrorState error={opts.error} onRetry={() => opts.refetch()} title="Could not load the vendors" />
           : !vendors.length ? <p className="py-6 text-center text-sm text-muted-foreground">No other vendor with a price for this area.</p>
           : (
-            <ul className="space-y-2" role="radiogroup" aria-label="Vendor">
+            <ul className="space-y-3" role="radiogroup" aria-label="Vendor">
               {vendors.map((v) => (
-                <li key={v.vendorId} className={cn("rounded-xl border transition-colors", pick === v.vendorId ? "border-vendor bg-[#f5edfd]" : "border-border")}>
-                  <button type="button" role="radio" aria-checked={pick === v.vendorId} onClick={() => setPick(v.vendorId)}
-                    className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2.5 text-left hover:bg-muted/40">
-                    <Building2 className="size-4 shrink-0 text-vendor" aria-hidden />
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-semibold text-navy">{v.name}<span className="font-normal text-muted-foreground">{v.place ? ` · ${v.place}` : ""}{v.nearKm != null ? ` · ~${v.nearKm} km` : ""}</span></span>
-                      <span className="mt-1 flex flex-wrap gap-1">
-                        {v.vendorId === r?.suggestedVendor && <Badge tone="warning">Suggested by Head</Badge>}
-                        {rec?.vendorId === v.vendorId && <Badge tone="info">Engine pick</Badge>}
-                        {v.tags.map((t) => <Badge key={t} tone={t === "Busy" ? "danger" : "neutral"}>{t}</Badge>)}
-                      </span>
-                      {vloadOf.get(v.vendorId) && <VendorStats v={vloadOf.get(v.vendorId)!} className="mt-1" />}
+                <li key={v.vendorId} className={card(pick === v.vendorId)}>
+                  <button type="button" role="radio" aria-checked={pick === v.vendorId} onClick={() => setPick(v.vendorId)} className="flex w-full flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 text-left">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#f1e6ff] text-vendor"><Store className="size-5" aria-hidden /></span>
+                    <span className="min-w-0 flex-1 basis-60">
+                      <span className="block text-[15px] font-bold text-navy">{v.name}<span className="text-[13px] font-normal text-muted-foreground">{v.place ? ` · ${v.place}` : ""}{v.nearKm != null ? ` · ~${v.nearKm} km` : ""}</span></span>
+                      {(v.vendorId === r?.suggestedVendor || rec?.vendorId === v.vendorId || v.tags.length > 0) && (
+                        <span className="mt-1 flex flex-wrap gap-1">
+                          {v.vendorId === r?.suggestedVendor && <Badge dot tone="warning">Suggested by Head</Badge>}
+                          {rec?.vendorId === v.vendorId && <Badge dot tone="info">Engine pick</Badge>}
+                          {v.tags.map((t) => <Badge key={t} tone={t === "Busy" ? "danger" : "neutral"}>{t}</Badge>)}
+                        </span>
+                      )}
+                      {vloadOf.get(v.vendorId) && <VendorStats v={vloadOf.get(v.vendorId)!} className="mt-1.5" />}
                     </span>
-                    <span className="text-right">
-                      <span className="block font-bold tabular-nums text-navy">{inr(v.total)}</span>
+                    <span className="flex flex-col items-end gap-1 text-right">
+                      {pick === v.vendorId && selected}
+                      <span className="block text-[15px] font-bold tabular-nums text-navy">{inr(v.total)}</span>
                       <span className="block text-xs text-muted-foreground">{inr(v.perShopRate)} / shop</span>
                     </span>
                   </button>
-                  {vloadOf.get(v.vendorId) && <DetailsToggle open={detail === v.vendorId} onClick={() => setDetail(detail === v.vendorId ? null : v.vendorId)} />}
-                  {detail === v.vendorId && vloadOf.get(v.vendorId) && <div className="border-t border-border px-3 py-2"><VendorDetails v={vloadOf.get(v.vendorId)!} /></div>}
+                  {vloadOf.get(v.vendorId) && <DetailsToggle open={detail === v.vendorId} label="Projects and shops" onClick={() => setDetail(detail === v.vendorId ? null : v.vendorId)} />}
+                  {detail === v.vendorId && vloadOf.get(v.vendorId) && <div className="mx-3 mb-3 rounded-xl bg-surface p-3"><VendorDetails v={vloadOf.get(v.vendorId)!} /></div>}
                 </li>
               ))}
             </ul>

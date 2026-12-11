@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Ban, ChevronDown, ChevronRight, MapPin, Store, Users, ClipboardList, CalendarRange, Megaphone, UserCheck, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Ban, Building2, ChevronDown, ChevronRight, FileSpreadsheet, Flag, ListChecks, MapPin, SlidersHorizontal, Store, Users, ClipboardList, CalendarRange, Megaphone, UserCheck, type LucideIcon } from "lucide-react";
 import { Tabs } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -36,10 +36,10 @@ import { ShopDetailsStage } from "./shop-details-stage";
 const HANDOVER_IN_DRAWER = true;
 
 const STEPS = [
-  { title: "Extract shops", hint: "Open the Excel Client Servicing attached, check the column mapping and import the shops." },
-  { title: "Validate shops", hint: "Check each shop (address, area, size) and verify it. Only verified shops are planned." },
-  { title: "Pre-setup", hint: "Vendors (cost, district, skills) and the in-house team are compared; the suggestion can be edited." },
-  { title: "Allocate shops", hint: "Confirm the plan and give each area to its team or vendor." },
+  { title: "Extract shops", icon: FileSpreadsheet, hint: "Open the Excel Client Servicing attached, check the column mapping and import the shops." },
+  { title: "Validate shops", icon: ListChecks, hint: "Check each shop (address, area, size) and verify it. Only verified shops are planned." },
+  { title: "Pre-setup", icon: SlidersHorizontal, hint: "Vendors (cost, district, skills) and the in-house team are compared; the suggestion can be edited." },
+  { title: "Allocate shops", icon: Store, hint: "Confirm the plan and give each area to its team or vendor." },
 ];
 
 const Row = ({ icon: Icon, k, v }: { icon: LucideIcon; k: string; v?: React.ReactNode }) => (
@@ -155,22 +155,24 @@ export function ProjectDetails() {
   return (
     <div className="mx-auto min-w-0 max-w-[1400px] space-y-4">
       <div className="sticky -top-4 z-40 -mx-4 -mt-4 bg-background px-4 pb-1 pt-4 lg:-top-6 lg:-mx-6 lg:-mt-6 lg:px-6 lg:pt-6">
-      <header className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface px-5 py-1 shadow-soft">
+      <header className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-2.5 shadow-soft">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-royal text-white shadow-soft"><Building2 className="size-5" aria-hidden /></span>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold text-navy">{p.client?.name} · {p.code}</h1>
+          <h1 className="truncate text-[22px] font-bold leading-tight tracking-tight text-navy">{p.client?.name} · {p.code}</h1>
+          <p className="truncate text-[13px] text-muted-foreground">Project ID: {p.code}{p.client?.name ? ` | Client: ${p.client.name}` : ""}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={cn("rounded px-2.5 py-1 font-medium", PRIORITY_CLASS[p.priority])}>{PRIORITY_LABEL[p.priority]} priority</span>
+          <span className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold", PRIORITY_CLASS[p.priority])}><Flag className="size-3.5" aria-hidden />{PRIORITY_LABEL[p.priority]} Priority</span>
         </div>
         {next && canWork && (
           <Button className="bg-navy hover:bg-navy/90" loading={advance.isPending} onClick={advanceStage}>{next.label} <ArrowRight className="size-4" aria-hidden /></Button>
         )}
         {foldable && (
-          <Button variant="ghost" size="sm" aria-expanded={showDetails} onClick={() => setDetailsOpen((o) => !o)}>
+          <Button variant="outline" size="sm" aria-expanded={showDetails} onClick={() => setDetailsOpen((o) => !o)}>
             <ChevronDown className={cn("size-4 transition-transform duration-300", showDetails && "rotate-180")} aria-hidden /> {showDetails ? "Hide details" : "Project details"}
           </Button>
         )}
-        <Button asChild variant="ghost" size="sm"><Link href="/operations/projects"><ArrowLeft className="size-4" aria-hidden /> Projects</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/operations/projects"><ArrowLeft className="size-4" aria-hidden /> Projects</Link></Button>
       </header>
       </div>
 
@@ -248,8 +250,12 @@ export function ProjectDetails() {
           <div className="overflow-x-auto border-b border-border bg-muted/30 px-5 py-3"><Stepper fill steps={STEPS.map((x) => x.title)} current={step} onStep={(i) => setStep(i)} /></div>
           <motion.div initial={false} animate={{ opacity: leaving ? 0 : 1, y: leaving ? 8 : 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>
           <div className="p-4">
-            <h2 className="text-base font-semibold text-navy">{step + 1}. {STEPS[step]!.title}</h2>
-            <p className="mb-3 text-sm text-muted-foreground">{STEPS[step]!.hint}</p>
+            {(() => { const S = STEPS[step]!; return (
+              <div className="mb-4 flex items-center gap-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#eef4ff] text-royal"><S.icon className="size-5" aria-hidden /></span>
+                <div className="min-w-0"><h2 className="text-xl font-bold leading-tight text-navy">{step + 1}. {S.title}</h2><p className="text-[13px] text-muted-foreground">{S.hint}</p></div>
+              </div>
+            ); })()}
             {step === 0 && (
               <div className="space-y-3">
                 <BdAttachments project={p} canEdit={canWork} readOnly={cancelled} />

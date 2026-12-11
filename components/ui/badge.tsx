@@ -13,8 +13,10 @@ const TONES: Record<Tone, string> = {
 export function Badge({
   tone = "neutral",
   className,
+  dot,
+  children,
   ...props
-}: React.ComponentProps<"span"> & { tone?: Tone }) {
+}: React.ComponentProps<"span"> & { tone?: Tone; /** Small status dot before the text. */ dot?: boolean }) {
   return (
     <span
       className={cn(
@@ -23,6 +25,9 @@ export function Badge({
         className,
       )}
       {...props}
-    />
+    >
+      {dot && <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />}
+      {children}
+    </span>
   );
 }

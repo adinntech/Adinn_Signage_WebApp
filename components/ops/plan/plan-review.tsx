@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Building2, CheckCircle2, Clock, Home, Send, ShieldAlert, ThumbsDown, ThumbsUp, Truck, XCircle } from "lucide-react";
+import { AlertCircle, AlertTriangle, RefreshCw, ArrowRight, Building2, CheckCircle2, ChevronDown, ChevronUp, ClipboardList, Clock, History, Info, MapPinned, Send, ShieldAlert, Smartphone, Store, ThumbsDown, ThumbsUp, Truck, UserRound, Users, Wallet, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { TabPanel, Tabs, type TabDef } from "@/components/ui/tabs";
 import { Modal } from "@/components/ui/modal";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
@@ -23,15 +24,36 @@ import { ApprovalVersions } from "./approval-versions";
 import { InhousePeople, toInhouse, type PeoplePick } from "./inhouse-people";
 import { VendorWorkloadButton } from "./vendor-workload";
 import { ReassignPanel, rejectedFixes } from "./reassign-panel";
+import { SectionHead } from "./section-head";
 
 const who = (l: PlanLeg) => (l.channel === "IN_HOUSE" ? "In-house team" : l.channel === "VENDOR" ? (l.vendorName ?? "Vendor") : null);
 
-function Banner({ tone, icon: Icon, title, children }: { tone: "ok" | "warn" | "bad" | "info"; icon: typeof CheckCircle2; title: string; children?: React.ReactNode }) {
+function Banner({ tone, icon: Icon, title, children, action }: { tone: "ok" | "warn" | "bad" | "info"; icon: typeof CheckCircle2; title: string; children?: React.ReactNode; action?: React.ReactNode }) {
   const c = { ok: "border-[#bbf0d3] bg-[#e7f9ef] text-finance", warn: "border-[#fcd5a8] bg-[#fff7ed] text-approval", bad: "border-[#f5c2c2] bg-[#fdecec] text-loss", info: "border-[#cfe0ff] bg-[#eef4ff] text-royal" }[tone];
   return (
-    <div role="status" className={cn("flex gap-3 rounded-xl border p-3 text-sm", c)}>
-      <Icon className="mt-0.5 size-5 shrink-0" aria-hidden />
-      <div><p className="font-semibold">{title}</p>{children && <div className="text-xs text-foreground/80">{children}</div>}</div>
+    <div role="status" className={cn("flex items-center gap-3.5 rounded-2xl border px-4 py-3", c)}>
+      <Icon className="size-8 shrink-0" strokeWidth={1.75} aria-hidden />
+      <div className="min-w-0 flex-1"><p className="text-[15px] font-bold">{title}</p>{children && <div className="text-[13px] text-foreground/80">{children}</div>}</div>
+      {action}
+    </div>
+  );
+}
+
+// [tile background + border, icon circle, number colour]
+const STAT_TONE = {
+  royal: ["border-[#cfe0ff] bg-[#f3f7ff]", "bg-[#dfe9ff] text-royal", "text-royal"],
+  finance: ["border-[#bbf0d3] bg-[#f1fbf5]", "bg-[#d5f5e3] text-finance", "text-finance"],
+  approval: ["border-[#fcd5a8] bg-[#fff8ef]", "bg-[#ffe7cc] text-approval", "text-approval"],
+  loss: ["border-[#f5c2c2] bg-[#fff5f5]", "bg-[#fdd9d9] text-loss", "text-loss"],
+  vendor: ["border-[#e3d3fb] bg-[#f8f3ff]", "bg-[#ecdffd] text-vendor", "text-vendor"],
+} as const;
+
+/** White KPI tile: tinted icon circle, big number, label under it. */
+function Stat({ icon: Icon, tone, value, label }: { icon: typeof CheckCircle2; tone: keyof typeof STAT_TONE; value: React.ReactNode; label: string }) {
+  return (
+    <div className={cn("flex items-center gap-3.5 rounded-2xl border px-4 py-3.5 shadow-soft", STAT_TONE[tone][0])}>
+      <span className={cn("grid size-12 shrink-0 place-items-center rounded-full", STAT_TONE[tone][1])}><Icon className="size-6" aria-hidden /></span>
+      <div className="min-w-0"><p className={cn("truncate text-[26px] font-bold leading-none tabular-nums", STAT_TONE[tone][2])}>{value}</p><p className="mt-1 truncate text-[13px] text-muted-foreground">{label}</p></div>
     </div>
   );
 }
@@ -50,6 +72,10 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
   const [remark, setRemark] = useState("");
   const [clientNo, setClientNo] = useState(false);
   const [lossWhy, setLossWhy] = useState("");
+  const [tab, setTab] = useState("plan");
+  const [planOpen, setPlanOpen] = useState(true);
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const fold = (k: string) => setFolded((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const [noLogin, setNoLogin] = useState<{ id: string; name: string; email: string | null; mobile: string | null }[]>([]);
 
   const { plan, totals } = view;
@@ -99,6 +125,23 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
     });
   };
 
+  const showLogins = plan.status === "ASSIGNED" || (head && !!plan.assignedAt);
+  const versions = head && approval.data && approval.data.versions.length > 0 ? approval.data : null;
+  const shopMap = new Map((shops.data ?? []).map((s) => [s.id, s]));
+  const peopleCount = latest?.items.filter((i) => i.kind === "IN_HOUSE").length ?? 0;
+  // Sections of this step as tabs (2026-12-10): same content and buttons as before, only grouped.
+  const tabs: TabDef[] = [
+    { key: "plan", label: "Plan", icon: ClipboardList, count: unfixed.length ? `${unfixed.length} to fix` : legs.length },
+    ...(versions ? [{ key: "versions", label: "Approval & versions", icon: History, count: `V${versions.versions[0]!.versionNo}` }] : []),
+    ...(versions && peopleCount ? [{ key: "people", label: "In-house people", icon: Users, count: peopleCount }] : []),
+    ...(showLogins ? [{ key: "logins", label: "Mobile login", icon: Smartphone }] : []),
+  ];
+  const active = tabs.some((t) => t.key === tab) ? tab : "plan";
+  // Banner "Reassign": open the Plan tab and bring the rejected areas into view.
+  const goReassign = () => { setTab("plan"); setTimeout(() => document.getElementById("rejected-areas")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); };
+  const th = "px-4 py-2.5";
+  const td = "px-4 py-3";
+
   return (
     <div className="space-y-4">
       {legs.length === 0 ? (
@@ -107,23 +150,37 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
         <>
           {plan.status === "DRAFT" && <Banner tone="info" icon={Clock} title="Draft">{open.length ? `Still to choose: ${open.map((l) => l.name).join(", ")}.` : dirty ? "Save your changes in step 2 first." : "Every area is chosen. Submit the plan below."}</Banner>}
           {head && plan.status === "APPROVAL_PENDING" && <Banner tone="warn" icon={ShieldAlert} title={`Waiting for approval${latest ? ` · V${latest.versionNo}` : ""}`}>{latest ? `${latest.totals.approved} approved · ${latest.totals.pending} waiting for the Operation Head / CMD${latest.totals.rejected ? ` · ${latest.totals.rejected} rejected (reassign below, no need to go back)` : ""}. Each area goes to the recce phones by itself once all its lines are finally approved.` : ""}</Banner>}
-          {head && plan.status === "REJECTED" && <Banner tone="bad" icon={XCircle} title="Some allocations were rejected">See the reason below. Use "Reassign" to give those areas to another person or vendor, then send again; approved areas stay approved.</Banner>}
+          {head && plan.status === "REJECTED" && <Banner tone="bad" icon={AlertCircle} title="Some allocations were rejected" action={fixing && canPlan ? <Button size="sm" variant="outline" className="shrink-0 border-[#f5c2c2] bg-white text-loss hover:bg-[#fdecec] hover:text-loss" onClick={goReassign}><RefreshCw className="size-4" aria-hidden /> Reassign</Button> : undefined}>See the reason below. Use "Reassign" to give those areas to another person or vendor, then send again; approved areas stay approved.</Banner>}
           {head && plan.status === "APPROVED" && <Banner tone="ok" icon={ThumbsUp} title="Approved">The shops are sent to the approved person or vendor on the mobile app automatically. Use the buttons below only if something did not go out (for example a vendor without a mobile login).</Banner>}
           {!head && plan.status === "APPROVAL_PENDING" && <Banner tone="warn" icon={ShieldAlert} title="Waiting for admin's special approval">{plan.justification ? `Reason given: ${plan.justification}` : ""}</Banner>}
           {!head && plan.status === "REJECTED" && <Banner tone="bad" icon={XCircle} title="Special approval rejected">{plan.reviewRemark ?? ""} Change the plan in step 2 and submit it again.</Banner>}
           {!head && plan.status === "APPROVED" && <Banner tone="ok" icon={ThumbsUp} title="Special approval granted">{plan.reviewRemark ?? ""}{plan.reviewedAt ? ` · ${formatDate(plan.reviewedAt)}` : ""} Now assign the shops.</Banner>}
           {plan.status === "CONFIRMED" && <Banner tone="ok" icon={CheckCircle2} title="Plan confirmed: within all limits">Assign the shops to put it into action.</Banner>}
           {plan.status === "ASSIGNED" && <Banner tone="ok" icon={Truck} title="Shops assigned">{plan.assignedAt ? `On ${formatDate(plan.assignedAt)}. ` : ""}Each district&apos;s shops now belong to the in-house team or vendor shown below.</Banner>}
+
+          <div className={cn("grid grid-cols-2 gap-3", head ? "md:grid-cols-3 xl:grid-cols-5" : "md:grid-cols-2")}>
+            <Stat tone="royal" icon={Wallet} label="Plan cost" value={`₹${Math.round(shownTotal).toLocaleString("en-IN")}`} />
+            <Stat tone="vendor" icon={Store} label={`Shops · ${legs.length} area${legs.length === 1 ? "" : "s"}`} value={totals.shops} />
+            {head && <Stat tone="finance" icon={CheckCircle2} label="Approved lines" value={latest?.totals.approved ?? 0} />}
+            {head && <Stat tone="approval" icon={Clock} label="Waiting lines" value={latest?.totals.pending ?? 0} />}
+            {head && <Stat tone="loss" icon={XCircle} label="Rejected lines" value={latest?.totals.rejected ?? 0} />}
+          </div>
+
+          {tabs.length > 1 && <div className="border-b border-border"><Tabs tabs={tabs} value={active} onChange={setTab} label="Allocate shops sections" className="gap-0 px-0 pt-0 [&>button]:px-5 [&>button]:py-3 [&>button]:text-[15px] [&>button]:font-semibold [&>button+button]:before:absolute [&>button+button]:before:left-0 [&>button+button]:before:top-1/2 [&>button+button]:before:h-6 [&>button+button]:before:-translate-y-1/2 [&>button+button]:before:border-l [&>button+button]:before:border-border [&>button>span:not(.absolute)]:bg-[#eef4ff] [&>button>span:not(.absolute)]:px-2 [&>button>span:not(.absolute)]:font-semibold [&>button>span:not(.absolute)]:text-royal [&>button>span.absolute]:inset-x-0 [&>button>span.absolute]:h-[3px]" /></div>}
         </>
       )}
 
+      <TabPanel k={active} className="space-y-4">
+      {active === "plan" && (<>
       {legs.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-border bg-surface shadow-soft">
-          <div className="border-b border-border px-4 py-3"><h3 className="text-sm font-bold text-navy">Final plan: who does which district</h3></div>
+        <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
+          <SectionHead icon={MapPinned} title="Final plan: who does which district" sub={`${legs.length} area${legs.length === 1 ? "" : "s"} · ${totals.shops} shops · ${totals.inHouseShops} in-house · ${totals.vendorShops} vendor`} className={cn(planOpen && "border-b border-border")}
+            right={<button type="button" onClick={() => setPlanOpen((o) => !o)} aria-expanded={planOpen} aria-label={planOpen ? "Hide the final plan" : "Show the final plan"} className="grid size-9 place-items-center rounded-lg text-navy hover:bg-[#F4F7FC]">{planOpen ? <ChevronUp className="size-5" aria-hidden /> : <ChevronDown className="size-5" aria-hidden />}</button>} />
+          {planOpen && <>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-sm">
-              <thead className="bg-[#eef4ff] text-left text-xs uppercase tracking-wide text-navy">
-                <tr><th className="px-4 py-2.5">District</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5 text-right">Distance</th><th className="px-4 py-2.5">Recce by</th><th className="px-4 py-2.5">Assigned to</th><th className="px-4 py-2.5 text-right">Days / nights</th><th className="px-4 py-2.5 text-right">Cost</th><th className="px-4 py-2.5 text-right">Per shop</th>{!head && <th className="px-4 py-2.5">Check</th>}</tr>
+            <table className="w-full min-w-[900px] text-[13px]">
+              <thead className="bg-[#eef4ff] text-left text-[11px] font-bold uppercase tracking-wide text-navy">
+                <tr><th className={th}>District / Area</th><th className={cn(th, "text-right")}>Shops</th><th className={cn(th, "text-right")}>Distance</th><th className={th}>Recce by</th><th className={th}>Assigned to</th><th className={cn(th, "text-right")}>Days / nights</th><th className={cn(th, "text-right")}>Cost</th><th className={cn(th, "text-right")}>Per shop</th>{!head && <th className={th}>Check</th>}</tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {legs.map((l) => {
@@ -134,44 +191,56 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
                   const per = persons.length > 1 ? (l.shops ? cost! / l.shops : null) : ch === "IN_HOUSE" ? l.calc.inHouse.perShop : ch === "VENDOR" ? l.calc.vendor.perShop : null;
                   const flag = ch ? l.calc.needsApproval[ch] : false;
                   return (
-                    <tr key={l.key}>
-                      <td className="px-4 py-2.5 font-semibold text-navy">{l.name}{persons.length > 1 && <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{persons.map((i) => `${i.employeeName ?? "-"}: ${i.shops} shops · ${i.days}/${i.nights} · ${inr(i.amount)}`).join("  |  ")}</span>}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{l.shops}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{l.distanceKm ? `${l.distanceKm} km` : "–"}</td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">{l.deadline ? formatDate(l.deadline) : "–"}</td>
-                      <td className="px-4 py-2.5">{ch ? <span className="inline-flex items-center gap-1.5 font-medium">{ch === "IN_HOUSE" ? <Home className="size-4 text-finance" aria-hidden /> : <Building2 className="size-4 text-vendor" aria-hidden />}{who(l)}{persons.length > 1 ? ` · ${persons.length} people` : ""}</span> : <span className="text-xs font-medium text-approval">Not chosen</span>}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{persons.length > 1 ? <span className="text-xs text-muted-foreground">per person</span> : ch === "IN_HOUSE" ? `${l.calc.inHouse.days} / ${l.calc.inHouse.nights}` : "–"}</td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{cost != null ? inr(cost) : "–"}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{per != null ? inr(per) : "–"}</td>
+                    <tr key={l.key} className="align-top transition-colors hover:bg-[#F8FAFC]">
+                      <td className={cn(td, "text-sm font-bold text-navy")}>
+                        {persons.length > 1 ? (
+                          <button type="button" onClick={() => fold(l.key)} aria-expanded={!folded.has(l.key)} className="inline-flex items-start gap-1.5 text-left hover:text-royal">
+                            <ChevronDown className={cn("mt-0.5 size-4 shrink-0 transition-transform", folded.has(l.key) && "-rotate-90")} aria-hidden />{l.name}
+                          </button>
+                        ) : l.name}
+                        {persons.length > 1 && !folded.has(l.key) && <ul className="mt-1.5 space-y-1 pl-5">{persons.map((i) => <li key={i.key} className="flex items-center gap-1.5 text-xs font-medium text-foreground/80"><UserRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />{i.employeeName ?? "-"} · {i.shops} shops · {i.days}/{i.nights} · {inr(i.amount)}</li>)}</ul>}
+                      </td>
+                      <td className={cn(td, "text-right font-semibold tabular-nums")}>{l.shops}</td>
+                      <td className={cn(td, "text-right tabular-nums")}>{l.distanceKm ? `${l.distanceKm} km` : "–"}</td>
+                      <td className={cn(td, "whitespace-nowrap text-muted-foreground")}>{l.deadline ? formatDate(l.deadline) : "–"}</td>
+                      <td className={td}>{ch ? <span className={cn("inline-flex max-w-[300px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold", ch === "IN_HOUSE" ? "bg-[#e7f9ef] text-finance" : "bg-[#eef4ff] text-royal")}>{ch === "IN_HOUSE" ? <Users className="size-3.5 shrink-0" aria-hidden /> : <Building2 className="size-3.5 shrink-0" aria-hidden />}<span className="min-w-0 truncate whitespace-nowrap" title={who(l) ?? undefined}>{who(l)}{persons.length > 1 ? ` · ${persons.length} people` : ""}</span></span> : <Badge tone="warning" dot>Not chosen</Badge>}</td>
+                      <td className={cn(td, "text-right tabular-nums")}>{persons.length > 1 ? <span className="text-xs text-muted-foreground">per person</span> : ch === "IN_HOUSE" ? `${l.calc.inHouse.days} / ${l.calc.inHouse.nights}` : "–"}</td>
+                      <td className={cn(td, "text-right font-bold tabular-nums text-navy")}>{cost != null ? inr(cost) : "–"}</td>
+                      <td className={cn(td, "text-right tabular-nums text-muted-foreground")}>{per != null ? inr(per) : "–"}</td>
                       {/* Operation Head flow has no amount limit: every line is approved, so the old limit check is shown only for older plans. */}
-                      {!head && <td className="px-4 py-2.5">{!ch ? <span className="text-xs text-muted-foreground">–</span> : flag ? <Badge tone="warning"><AlertTriangle className="size-3" aria-hidden />Needs approval</Badge> : <Badge tone="success">Within limit</Badge>}</td>}
+                      {!head && <td className={td}>{!ch ? <span className="text-xs text-muted-foreground">–</span> : flag ? <Badge tone="warning"><AlertTriangle className="size-3" aria-hidden />Needs approval</Badge> : <Badge tone="success">Within limit</Badge>}</td>}
                     </tr>
                   );
                 })}
               </tbody>
-              <tfoot className="border-t border-border bg-muted/40 text-sm font-bold">
-                <tr><td className="px-4 py-2.5 text-navy">Total</td><td className="px-4 py-2.5 text-right tabular-nums">{totals.shops}</td><td colSpan={3} className="px-4 py-2.5 text-xs font-normal text-muted-foreground">{totals.inHouseShops} in-house · {totals.vendorShops} vendor</td><td /><td className="px-4 py-2.5 text-right tabular-nums">{inr(shownTotal)}</td><td className="px-4 py-2.5 text-right tabular-nums">{totals.shops ? inr(Math.round((shownTotal / totals.shops) * 100) / 100) : "–"}</td>{!head && <td />}</tr>
+              <tfoot className="border-t border-border bg-[#dfe9ff] text-sm font-bold text-navy">
+                <tr><td className={cn(th, "text-base")}>Total</td><td className={cn(th, "text-right tabular-nums")}>{totals.shops}</td><td colSpan={3} className={cn(th, "text-xs font-normal text-muted-foreground")}>{totals.inHouseShops} in-house · {totals.vendorShops} vendor</td><td /><td className={cn(th, "text-right tabular-nums")}>{inr(shownTotal)}</td><td className={cn(th, "text-right tabular-nums")}>{totals.shops ? inr(Math.round((shownTotal / totals.shops) * 100) / 100) : "–"}</td>{!head && <td />}</tr>
               </tfoot>
             </table>
           </div>
-          <p className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
-            {legs.filter((l) => l.channel).map((l) => `${l.shops} ${l.name} → ${who(l)}`).join("  ·  ") || "Choose in-house or a vendor for every district."}
-            {totals.chosenLegs === legs.length && view.totals.recommendedTotal < totals.chosenTotal ? `  ·  Cheapest mix would be ${inr(view.totals.recommendedTotal)}` : ""}
+          <p className="m-3 flex items-start gap-2.5 rounded-xl bg-[#F4F7FC] px-3 py-2.5 text-xs text-foreground/80">
+            <Info className="size-5 shrink-0 text-royal" aria-hidden />
+            <span>{legs.filter((l) => l.channel).map((l) => `${l.shops} ${l.name} → ${who(l)}`).join("  ·  ") || "Choose in-house or a vendor for every district."}
+            {totals.chosenLegs === legs.length && view.totals.recommendedTotal < totals.chosenTotal ? `  ·  Cheapest mix would be ${inr(view.totals.recommendedTotal)}` : ""}</span>
           </p>
+          </>}
         </section>
       )}
 
       {legs.length > 0 && canPlan && (fixing || ["DRAFT", "REJECTED"].includes(plan.status)) && (
-        <section className="space-y-3">
-          {fixing && latest ? <ReassignPanel projectId={projectId} legs={legs} latest={latest} people={people} onPeople={setPeople} staff={staff} /> : <InhousePeople projectId={projectId} legs={legs} value={people} onChange={setPeople} />}
-          <div className="space-y-3 rounded-xl border border-border bg-surface p-4 shadow-soft">
-            <p className="flex items-start gap-2 rounded-lg bg-[#fff7ed] p-3 text-sm text-approval"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> <span>Every in-house person and vendor area goes to the Operation Head{approval.data?.policy.mode === "HEAD_CMD" ? ", then to CMD" : ""}. Nothing reaches the phone before it is approved.{!head && totals.needsApproval ? <><br /><span className="text-xs">{totals.reasons.join(" ")}</span></> : null}</span></p>
-            <Field label="Note for the Operation Head (optional)" htmlFor="plan-why" error={whyErr}><Textarea id="plan-why" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. Only this vendor covers Coimbatore" /></Field>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">{!ready ? (dirty ? "Save your changes in step 2 first." : "Choose in-house or a vendor for every district first.") : unfixed.length ? `Reassign the rejected area${unfixed.length > 1 ? "s" : ""} first: ${unfixed.map((f) => f.item.legName ?? f.item.legKey).join(", ")}` : inhouse.problem ?? "Everything is chosen and saved."}</p>
+        <section className="space-y-4">
+          {fixing && latest ? <div id="rejected-areas" className="scroll-mt-28"><ReassignPanel projectId={projectId} legs={legs} latest={latest} people={people} onPeople={setPeople} staff={staff} /></div> : <InhousePeople projectId={projectId} legs={legs} value={people} onChange={setPeople} />}
+          <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
+            <SectionHead icon={Send} tone="approval" title="Send for approval" sub={`Every in-house person and vendor area goes to the Operation Head${approval.data?.policy.mode === "HEAD_CMD" ? ", then to CMD" : ""}. Nothing reaches the phone before it is approved.`} className="border-b border-border" />
+            <div className="space-y-3 px-4 pb-3 pt-4">
+              {!head && totals.needsApproval ? <p className="flex items-start gap-2 rounded-lg border border-[#fcd5a8] bg-[#fff7ed] px-3 py-2.5 text-xs text-approval"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{totals.reasons.join(" ")}</p> : null}
+              <Field label="Note for the Operation Head (optional)" htmlFor="plan-why" error={whyErr}><Textarea id="plan-why" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. Only this vendor covers Coimbatore" /></Field>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-4">
+              <p className={cn("flex items-center gap-1.5 text-xs", unfixed.length || !ready ? "font-medium text-approval" : "text-muted-foreground")}>{unfixed.length || !ready ? <AlertTriangle className="size-3.5 shrink-0" aria-hidden /> : <CheckCircle2 className="size-3.5 shrink-0 text-finance" aria-hidden />}{!ready ? (dirty ? "Save your changes in step 2 first." : "Choose in-house or a vendor for every district first.") : unfixed.length ? <span>Reassign the rejected area{unfixed.length > 1 ? "s" : ""} first: <strong>{unfixed.map((f) => f.item.legName ?? f.item.legKey).join(", ")}</strong></span> : inhouse.problem ?? "Everything is chosen and saved."}</p>
               <div className="flex flex-wrap gap-2">
                 <VendorWorkloadButton projectId={projectId} />
-                <Button className="bg-royal hover:bg-royal/90" disabled={!ready || !inhouse.body || unfixed.length > 0} loading={submit.isPending} onClick={doSubmit}><Send className="size-4" aria-hidden /> Send for Approval</Button>
+                <Button className="bg-navy hover:bg-navy/90" disabled={!ready || !inhouse.body || unfixed.length > 0} loading={submit.isPending} onClick={doSubmit}><Send className="size-4" aria-hidden /> Send for Approval</Button>
               </div>
             </div>
           </div>
@@ -179,7 +248,7 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
       )}
 
       {canDecide && (
-        <div className="sticky bottom-16 z-20 flex flex-wrap gap-2 rounded-xl border border-[#fcd5a8] bg-[#fff7ed] p-4">
+        <div className="sticky bottom-16 z-20 flex flex-wrap gap-2 rounded-2xl border border-[#fcd5a8] bg-[#fff7ed] p-4">
           <p className="mr-auto self-center text-sm font-semibold text-approval">Your decision</p>
           <Button className="bg-finance hover:bg-finance/90" onClick={() => { setRemark(""); setDeciding(true); }}><ThumbsUp className="size-4" aria-hidden /> Approve</Button>
           <Button variant="outline" className="text-loss" onClick={() => { setRemark(""); setDeciding(false); }}><ThumbsDown className="size-4" aria-hidden /> Reject</Button>
@@ -187,26 +256,24 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
       )}
 
       {canAssign && mayAssign && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#bbf0d3] bg-[#e7f9ef] p-4">
-          <p className="text-sm text-finance"><strong>{head ? "Approved areas go out automatically." : "Final review done."}</strong> {head ? "Use this only if an approved area did not reach the phone; it gives only approved areas, the others wait." : <>Assigning gives every district&apos;s shops to the team or vendor above.</>}</p>
-          <Button className="bg-finance hover:bg-finance/90" loading={assign.isPending} onClick={() => assign.mutate(undefined, { onSuccess: (r) => { toast(`${r.assigned} shop(s) assigned${r.skipped.length ? `; not matched: ${r.skipped.join(", ")}` : ""}${r.stage === "IN_PROGRESS" ? ". Project is now in progress" : ""}`); setNoLogin(r.vendorsWithoutLogin); }, onError: (e) => toast(errorMessage(e), "error") })}><CheckCircle2 className="size-4" aria-hidden /> Confirm &amp; assign shops</Button>
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#bbf0d3] bg-[#e7f9ef] px-4 py-3.5">
+          <CheckCircle2 className="size-9 shrink-0 text-finance" strokeWidth={1.75} aria-hidden />
+          <p className="min-w-0 flex-1 text-[13px] text-foreground/80"><strong className="block text-base text-finance">{head ? "Approved areas go out automatically." : "Final review done."}</strong> {head ? "Use this only if an approved area did not reach the phone; it gives only approved areas, the others wait." : <>Assigning gives every district&apos;s shops to the team or vendor above.</>}</p>
+          <Button className="bg-navy hover:bg-navy/90" loading={assign.isPending} onClick={() => assign.mutate(undefined, { onSuccess: (r) => { toast(`${r.assigned} shop(s) assigned${r.skipped.length ? `; not matched: ${r.skipped.join(", ")}` : ""}${r.stage === "IN_PROGRESS" ? ". Project is now in progress" : ""}`); setNoLogin(r.vendorsWithoutLogin); }, onError: (e) => toast(errorMessage(e), "error") })}><CheckCircle2 className="size-4" aria-hidden /> Confirm &amp; assign shops</Button>
         </div>
       )}
-      {head && approval.data && approval.data.versions.length > 0 && <ApprovalVersions view={approval.data} staff={staff} shops={new Map((shops.data ?? []).map((s) => [s.id, s]))} />}
-      {(plan.status === "ASSIGNED" || (head && !!plan.assignedAt)) && <LoginAssign projectId={projectId} canEdit={can("sites:write") && !closed} />}
-      {plan.status === "ASSIGNED" && <Button asChild variant="outline"><Link href={`/operations/allocation/${projectId}`}>See the allocation <ArrowRight className="size-4" aria-hidden /></Link></Button>}
 
       {submitted && view.clientCost && (
-        <section className="rounded-xl border border-border bg-surface p-4 shadow-soft">
-          <h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-navy"><Truck className="size-4 text-royal" aria-hidden /> Cost shown to the client</h3>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div><p className="text-xs text-muted-foreground">Total</p><p className="text-lg font-bold">{inr(view.clientCost.total)}</p></div>
-            <div><p className="text-xs text-muted-foreground">Per shop</p><p className="text-lg font-bold">{inr(view.clientCost.perShop)}</p></div>
-            <div><p className="text-xs text-muted-foreground">Per sq.ft ({view.totalSqft} sq.ft)</p><p className="text-lg font-bold">{view.clientCost.perSqft != null ? inr(view.clientCost.perSqft) : "Add measurements"}</p></div>
+        <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
+          <SectionHead icon={Truck} title="Cost shown to the client" className="border-b border-border" />
+          <div className="grid gap-3 p-4 sm:grid-cols-3">
+            <div className="rounded-xl bg-[#F4F7FC] px-4 py-3"><p className="text-xs text-muted-foreground">Total</p><p className="text-xl font-bold text-navy">{inr(view.clientCost.total)}</p></div>
+            <div className="rounded-xl bg-[#F4F7FC] px-4 py-3"><p className="text-xs text-muted-foreground">Per shop</p><p className="text-xl font-bold text-navy">{inr(view.clientCost.perShop)}</p></div>
+            <div className="rounded-xl bg-[#F4F7FC] px-4 py-3"><p className="text-xs text-muted-foreground">Per sq.ft ({view.totalSqft} sq.ft)</p><p className="text-xl font-bold text-navy">{view.clientCost.perSqft != null ? inr(view.clientCost.perSqft) : "Add measurements"}</p></div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
             <span className="text-sm font-medium text-navy">Client decision:</span>
-            <Badge tone={plan.clientDecision === "ACCEPTED" ? "success" : plan.clientDecision === "REJECTED" ? "danger" : "neutral"}>{plan.clientDecision === "PENDING" ? "Waiting" : plan.clientDecision === "ACCEPTED" ? "Accepted" : "Rejected"}</Badge>
+            <Badge dot tone={plan.clientDecision === "ACCEPTED" ? "success" : plan.clientDecision === "REJECTED" ? "danger" : "neutral"}>{plan.clientDecision === "PENDING" ? "Waiting" : plan.clientDecision === "ACCEPTED" ? "Accepted" : "Rejected"}</Badge>
             {plan.clientRemark && <span className="text-xs text-muted-foreground">{plan.clientRemark}</span>}
             {can("sites:write") && !closed && plan.clientDecision === "PENDING" && (
               <div className="ml-auto flex gap-2">
@@ -217,6 +284,15 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
           </div>
         </section>
       )}
+      </>)}
+
+      {active === "versions" && versions && <ApprovalVersions view={versions} staff={staff} shops={shopMap} part="table" />}
+      {active === "people" && versions && <ApprovalVersions view={versions} staff={staff} shops={shopMap} part="people" />}
+      {active === "logins" && showLogins && (<>
+        <LoginAssign projectId={projectId} canEdit={can("sites:write") && !closed} />
+        {plan.status === "ASSIGNED" && <Button asChild variant="outline"><Link href={`/operations/allocation/${projectId}`}>See the allocation <ArrowRight className="size-4" aria-hidden /></Link></Button>}
+      </>)}
+      </TabPanel>
 
       <Modal
         open={deciding !== null}
