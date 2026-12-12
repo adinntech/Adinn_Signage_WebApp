@@ -1,26 +1,89 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowLeft, OctagonX } from "lucide-react";
-import { AllocationMap } from "@/components/allocation/map-loader";
-import type { MapPin, MapRoute } from "@/components/allocation/map-view";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Crosshair, LocateFixed, Maximize, OctagonX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/states";
-import { useForceEnd, useLiveView, useRecceSessions, useSessionRoute, useSessionVisits, useTrackingAlerts, type LivePerson } from "@/lib/api/recceSessions";
-import { HEALTH, hms, Pill, useNow } from "./recce-sessions";
+import { useForceEnd, useLiveView, useRecceSessions, useSessionRoute, useSessionVisits, useTrackingAlerts, type LivePerson, type LiveShop, type ShopStatus } from "@/lib/api/recceSessions";
+import { HEALTH, hms, Pill } from "./recce-sessions";
+import { TrackingMap, type MapCommand, type MapPerson, type MapRoutePoint, type MapShop } from "./tracking-map";
+import { RecceReports } from "./shop-extras";
 import { fmtAt } from "./ui";
 
 const COLORS = ["#2563EB", "#9333EA", "#F97316", "#DB2777", "#0D9488", "#CA8A04", "#4F46E5", "#E11D48"];
+const SHOP_COLOR: Record<ShopStatus, string> = { SUBMITTED: "#16A34A", PENDING: "#F59E0B", REWORK: "#DC2626", NOT_STARTED: "#94A3B8" };
+const SHOP_LABEL: Record<ShopStatus, string> = { SUBMITTED: "Submitted / Completed", PENDING: "Pending", REWORK: "Rework Required", NOT_STARTED: "Not started / unknown" };
 type Sub = "details" | "route" | "visits" | "alerts";
 const SUBS: { key: Sub; label: string }[] = [{ key: "details", label: "Tracking Details" }, { key: "route", label: "Route & Travel" }, { key: "visits", label: "Shop Visits" }, { key: "alerts", label: "Alerts" }];
-const km = (m: number) => `${(m / 1000).toFixed(2)} km`;
-const ago = (iso: string | null, now: number) => { if (!iso) return "-"; const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`; };
+const km = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`);
+const mins = (ms: number) => (ms < 60_000 ? "less than 1 min" : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${Math.floor(ms / 3_600_000)} h ${Math.round((ms % 3_600_000) / 60_000)} min`);
+const gmaps = (lat: number, lng: number) => `https://www.google.com/maps?q=${lat},${lng}`;
+
+/** Small self-ticking components: only they re-render every second, never the map or the page around it. */
+const useTick = (everyMs: number) => { const [now, set] = useState(() => Date.now()); useEffect(() => { const t = setInterval(() => set(Date.now()), everyMs); return () => clearInterval(t); }, [everyMs]); return now; };
+function Elapsed({ since, baseMs, generatedAt, running }: { since?: string; baseMs?: number; generatedAt?: string; running: boolean }) {
+  const now = useTick(running ? 1000 : 3_600_000);
+  const ms = running ? (since ? now - new Date(since).getTime() : (baseMs ?? 0) + (generatedAt ? Math.max(0, now - new Date(generatedAt).getTime()) : 0)) : (baseMs ?? 0);
+  return <span className="tabular-nums">{hms(ms)}</span>;
+}
+function Ago({ iso }: { iso: string | null }) {
+  const now = useTick(30_000);
+  if (!iso) return <>-</>;
+  const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
+  return <>{m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`}</>;
+}
+
+function PersonCard({ p, projectCode, shop, onClose }: { p: LivePerson; projectCode: string; shop: LiveShop | null; onClose: () => void }) {
+  const loc = p.lastLocation;
+  const d = p.distanceToShop;
+  return (
+    <div className="rounded-xl border border-[#E5E7EB] bg-white p-3 text-sm shadow" role="dialog" aria-label={`${p.person.name} location`}>
+      <div className="flex items-start justify-between gap-2"><div><p className="font-semibold text-[#111827]">{p.person.name}</p><p className="text-xs text-[#6B7280]">{p.person.type === "VENDOR" ? `Vendor${p.person.vendorName ? ` · ${p.person.vendorName}` : ""}` : "In-house"} · {projectCode}</p></div><button type="button" onClick={onClose} className="text-xs text-[#6B7280] hover:underline">Close</button></div>
+      <div className="mt-2 flex flex-wrap items-center gap-1"><Pill s={p.status === "ACTIVE" ? { label: "Active", color: "#B45309", bg: "#FFFBEB" } : { label: "Ended", color: "#475569", bg: "#F1F5F9" }} /><Pill s={p.status === "ACTIVE" ? HEALTH[p.tracking.health] : HEALTH.STOPPED} /></div>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+        <div className="col-span-2"><dt className="text-[#6B7280]">{loc ? loc.label : "Location"}</dt><dd className="font-medium">{loc ? <a className="text-[#2563EB] hover:underline" href={gmaps(loc.lat, loc.lng)} target="_blank" rel="noopener noreferrer">{loc.lat.toFixed(5)}, {loc.lng.toFixed(5)} · View in Google Maps</a> : "Location unavailable"}</dd></div>
+        <div><dt className="text-[#6B7280]">GPS accuracy</dt><dd>{loc ? `±${Math.round(loc.accuracy)} m` : "-"}</dd></div>
+        <div><dt className="text-[#6B7280]">Captured</dt><dd>{loc?.at ? <>{fmtAt(loc.at)} (<Ago iso={loc.at} />)</> : "-"}</dd></div>
+        <div><dt className="text-[#6B7280]">Last sync</dt><dd>{p.tracking.lastSyncAt ? fmtAt(p.tracking.lastSyncAt) : "-"}</dd></div>
+        <div><dt className="text-[#6B7280]">Session</dt><dd><Elapsed baseMs={p.durationMs} generatedAt={undefined} since={p.status === "ACTIVE" ? p.startedAt : undefined} running={p.status === "ACTIVE"} /></dd></div>
+        <div><dt className="text-[#6B7280]">At same place (estimated)</dt><dd>{p.stationary.status === "STATIONARY" ? `about ${mins(p.stationary.durationMs)}` : p.stationary.status === "STALE" ? `${mins(p.stationary.durationMs)} until the last point (tracking not recent)` : p.stationary.status === "MOVING_OR_NEW" ? "Not established" : "Unknown"}</dd></div>
+        <div><dt className="text-[#6B7280]">Travelled (estimated)</dt><dd>{km(p.distanceTravelledM)} · {p.acceptedPoints} points</dd></div>
+        {shop ? <div className="col-span-2"><dt className="text-[#6B7280]">Distance from {shop.name || shop.code} (straight line)</dt><dd className="font-medium">{!d ? "…" : d.available ? `${km(d.metres)}${d.stale ? ` · from the last known location (${d.basedOn ? fmtAt(d.basedOn) : "time unknown"})` : ""}` : d.reason === "SHOP_LOCATION_UNAVAILABLE" ? "Shop location unavailable" : d.reason === "PERSON_LOCATION_UNAVAILABLE" ? "Person location unavailable" : "Shop not found"}</dd></div> : null}
+      </dl>
+    </div>
+  );
+}
+
+export function ShopCard({ shops, selected, onSelect, onClose, people }: { shops: LiveShop[]; selected: LiveShop; onSelect: (id: string) => void; onClose: () => void; people: LivePerson[] }) {
+  return (
+    <div className="rounded-xl border border-[#E5E7EB] bg-white p-3 text-sm shadow" role="dialog" aria-label={`Shop ${selected.code}`}>
+      {shops.length > 1 ? <div className="mb-2 flex flex-wrap gap-1" aria-label="Shops at this spot">{shops.map((x) => <button key={x.id} type="button" onClick={() => onSelect(x.id)} className={`rounded-full border px-2 py-0.5 text-xs ${x.id === selected.id ? "border-[#2563EB] bg-[#EFF6FF]" : "border-[#E5E7EB]"}`}>{x.code}</button>)}</div> : null}
+      <div className="flex items-start justify-between gap-2"><div><p className="font-semibold text-[#111827]">{selected.name || selected.code}</p><p className="text-xs text-[#6B7280]">{selected.code}</p></div><button type="button" onClick={onClose} className="text-xs text-[#6B7280] hover:underline">Close</button></div>
+      <p className="mt-1 text-xs text-[#4B5563]">{selected.address || "No address"}</p>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+        <div><dt className="text-[#6B7280]">Status</dt><dd className="inline-flex items-center gap-1 font-medium"><span className="size-2.5 rounded-full" style={{ background: SHOP_COLOR[selected.status] }} aria-hidden />{SHOP_LABEL[selected.status]}</dd></div>
+        <div><dt className="text-[#6B7280]">Assigned to</dt><dd>{selected.assignedName ?? "Not assigned"}</dd></div>
+        <div className="col-span-2"><dt className="text-[#6B7280]">GPS</dt><dd><a className="text-[#2563EB] hover:underline" href={gmaps(selected.lat, selected.lng)} target="_blank" rel="noopener noreferrer">{selected.lat.toFixed(5)}, {selected.lng.toFixed(5)} · View in Google Maps</a></dd></div>
+        <div><dt className="text-[#6B7280]">In-app interaction (estimated)</dt><dd>{selected.interactionMs > 0 ? mins(selected.interactionMs) : "Unknown"}</dd></div>
+        {people.length ? <div className="col-span-2"><dt className="text-[#6B7280]">Distance from people (straight line)</dt><dd>{people.map((p) => <span key={p.sessionId} className="mr-3 inline-block">{p.person.name}: {p.distanceToShop?.available ? km(p.distanceToShop.metres) : p.distanceToShop ? "unavailable" : "…"}</span>)}</dd></div> : null}
+      </dl>
+      {/* Existing authorised report API: bytes come through the login as a temporary blob, never a stored public link. */}
+      <div className="mt-2 max-h-56 overflow-auto">
+        {selected.submissionId ? <RecceReports id={selected.submissionId} /> : <p className="rounded-lg bg-[#F9FAFB] p-2 text-xs text-[#6B7280]">Report Not Available — no recce has been submitted for this shop yet.</p>}
+      </div>
+      <p className="mt-1 text-[11px] text-[#9CA3AF]">Full recce details: open this shop in the Shop Details tab.</p>
+    </div>
+  );
+}
+
+const MapBlock = memo(function MapBlock(props: React.ComponentProps<typeof TrackingMap>) { return <TrackingMap {...props} />; });
 
 /** Project Live Tracking: where each person is (Live View) or where they went (History), on a map. Only this project's sessions. */
 export function SessionTracking({ projectId, projectCode, initialSessionId, canForceEnd, onBack }: { projectId: string; projectCode: string; initialSessionId: string; canForceEnd: boolean; onBack: () => void }) {
-  const now = useNow();
-  const live = useLiveView(projectId);
+  const [shopIds, setShopIds] = useState<string[]>([]);
+  const [shopId, setShopId] = useState<string | null>(null);
+  const live = useLiveView(projectId, shopId);
   const sessions = useRecceSessions(projectId, { page: 1, limit: 100 });
   const [mode, setMode] = useState<"live" | "history">("live");
   const [filter, setFilter] = useState<"ALL" | "IN_HOUSE" | "VENDOR">("ALL");
@@ -28,30 +91,32 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
   const [sub, setSub] = useState<Sub>("details");
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState("");
+  const [card, setCard] = useState<"person" | "shop" | null>(null);
+  const [command, setCommand] = useState<MapCommand>({ kind: "fit", token: 0 });
   const force = useForceEnd(projectId);
   const current = sessions.data?.items.find((s) => s.id === sessionId);
   const route = useSessionRoute(projectId, sessionId, current?.status === "ACTIVE");
   const visits = useSessionVisits(projectId, sub === "visits" ? sessionId : null);
   const alerts = useTrackingAlerts(projectId, sub === "alerts" ? sessionId : null);
+  const issue = useCallback((kind: MapCommand["kind"], id?: string) => setCommand((c) => ({ kind, ...(id ? { id } : {}), token: c.token + 1 })), []);
 
-  const persons = useMemo(() => (live.data?.persons ?? []).filter((p) => filter === "ALL" || p.person.type === filter), [live.data, filter]);
-  const colorOf = (id: string) => COLORS[Math.max(0, (live.data?.persons ?? []).findIndex((p) => p.person.id === id)) % COLORS.length]!;
-  const selected: LivePerson | undefined = live.data?.persons.find((p) => p.sessionId === sessionId);
+  const all = live.data?.persons;
+  const colorOf = useCallback((id: string) => COLORS[Math.max(0, (all ?? []).findIndex((p) => p.person.id === id)) % COLORS.length]!, [all]);
+  const persons = useMemo(() => (all ?? []).filter((p) => filter === "ALL" || p.person.type === filter), [all, filter]);
+  const selected: LivePerson | undefined = all?.find((p) => p.sessionId === sessionId);
+  const shopRows = live.data?.shops;
+  const shop = shopRows?.find((x) => x.id === shopId) ?? null;
 
-  const pins: MapPin[] = [];
-  const routes: MapRoute[] = [];
-  if (mode === "live") {
-    for (const p of persons) if (p.lastLocation) pins.push({ id: `p-${p.sessionId}`, name: p.person.name, sub: `${p.lastLocation.stale ? "Last known (stale)" : "Live"} · ${ago(p.lastLocation.at, now)}`, lat: p.lastLocation.lat, lng: p.lastLocation.lng, color: p.lastLocation.stale ? "#94A3B8" : colorOf(p.person.id), label: p.person.name.slice(0, 1).toUpperCase() });
-  } else if (route.data) {
-    const pts = route.data.points;
-    if (pts.length) {
-      routes.push({ color: colorOf(selected?.person.id ?? ""), coords: pts.map((p) => [p.lat, p.lng] as [number, number]) });
-      pins.push({ id: "start", name: "Start", sub: fmtAt(pts[0]!.at), lat: pts[0]!.lat, lng: pts[0]!.lng, color: "#16A34A", label: "S" });
-      if (route.data.status === "ENDED") pins.push({ id: "end", name: "End", sub: fmtAt(pts[pts.length - 1]!.at), lat: pts[pts.length - 1]!.lat, lng: pts[pts.length - 1]!.lng, color: "#DC2626", label: "E" });
-    }
-  }
-  for (const s of live.data?.shops ?? []) pins.push({ id: `s-${s.id}`, name: s.name || s.code, sub: s.code, lat: s.lat, lng: s.lng, color: "#64748B" });
+  // Stable arrays for the map: they change only when the DATA changes (not on a timer, not on selecting a card).
+  const mapPersons = useMemo<MapPerson[]>(() => (mode === "history" ? persons.filter((p) => p.sessionId === sessionId) : persons).flatMap((p) => (p.lastLocation ? [{ id: p.sessionId, name: p.person.name, color: colorOf(p.person.id), lat: p.lastLocation.lat, lng: p.lastLocation.lng, stale: !p.lastLocation.live, live: p.lastLocation.live }] : [])), [persons, mode, sessionId, colorOf]);
+  const mapShops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: SHOP_COLOR[x.status] })), [shopRows]);
+  const routePts = useMemo<MapRoutePoint[]>(() => (mode === "history" && route.data ? route.data.points.map((p) => ({ lat: p.lat, lng: p.lng, source: p.source })) : []), [mode, route.data]);
+  const routeColor = colorOf(selected?.person.id ?? "");
+
+  const pickPerson = useCallback((id: string) => { setSessionId(id); setSub("details"); setCard("person"); }, []);
+  const pickShop = useCallback((ids: string[]) => { setShopIds(ids); setShopId(ids[0] ?? null); setCard("shop"); }, []);
   const stale = route.data?.tracking.stale;
+  const grouped = shopRows?.filter((x) => shopIds.includes(x.id)) ?? [];
 
   return (
     <div className="space-y-4">
@@ -67,19 +132,33 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
       </div>
       <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
         <div className="space-y-2">
-          <div className="overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm"><AllocationMap pins={pins} routes={routes} height={460} /></div>
-          <p className="text-xs text-[#6B7280]">Grey pins are shops. {mode === "live" ? "Each person's pin is the last location the phone sent; a grey person pin is older than " + (live.data?.staleAfterMinutes ?? 15) + " minutes and is not live." : "The line joins the GPS samples of the selected session (estimated, not road distance)."}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => issue("fit")}><Maximize className="size-4" aria-hidden />Fit all</Button>
+            <Button size="sm" variant="outline" disabled={!selected?.lastLocation} onClick={() => selected && issue("person", selected.sessionId)}><LocateFixed className="size-4" aria-hidden />Locate person</Button>
+            <Button size="sm" variant="outline" disabled={!shop} onClick={() => shop && issue("shop", shop.id)}><Crosshair className="size-4" aria-hidden />Locate shop</Button>
+            <span className="text-xs text-[#6B7280]">Scroll, pinch or drag the map. It stays where you leave it.</span>
+          </div>
+          <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
+            <MapBlock key={projectId} persons={mapPersons} shops={mapShops} route={routePts} routeColor={routeColor} selectedPersonId={sessionId} selectedShopId={shopId} command={command} onPickPerson={pickPerson} onPickShop={pickShop} />
+            <div className="pointer-events-none absolute left-3 top-3 w-[min(340px,calc(100%-24px))] space-y-2">
+              {card === "person" && selected ? <div className="pointer-events-auto"><PersonCard p={selected} projectCode={projectCode} shop={shop} onClose={() => setCard(null)} /></div> : null}
+              {card === "shop" && shop ? <div className="pointer-events-auto"><ShopCard shops={grouped.length ? grouped : [shop]} selected={shop} onSelect={(id) => setShopId(id)} onClose={() => { setCard(null); setShopId(null); setShopIds([]); }} people={persons.filter((p) => p.distanceToShop)} /></div> : null}
+            </div>
+          </div>
+          <ul className="flex flex-wrap gap-3 text-xs text-[#6B7280]" aria-label="Map legend">{(Object.keys(SHOP_COLOR) as ShopStatus[]).map((k) => <li key={k} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: SHOP_COLOR[k] }} aria-hidden />{SHOP_LABEL[k]}</li>)}<li>Grey person circle = location is not recent (not live)</li></ul>
         </div>
-        <aside className="rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm" aria-label="People on this project">
+        <aside className="max-h-[560px] overflow-auto rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm" aria-label="People on this project">
           <h3 className="mb-2 text-sm font-semibold text-[#111827]">Assigned people</h3>
           {live.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : persons.length === 0 ? <p className="text-sm text-[#6B7280]">No sessions yet.</p> : (
             <ul className="space-y-2">
               {persons.map((p) => (
                 <li key={p.sessionId}>
-                  <button type="button" onClick={() => { setSessionId(p.sessionId); setSub("details"); }} className={`w-full rounded-xl border p-2.5 text-left ${p.sessionId === sessionId ? "border-[#2563EB] bg-[#EFF6FF]" : "border-[#EEF0F3] hover:bg-[#FAFAFB]"}`}>
+                  <button type="button" onClick={() => { pickPerson(p.sessionId); issue("person", p.sessionId); }} className={`w-full rounded-xl border p-2.5 text-left ${p.sessionId === sessionId ? "border-[#2563EB] bg-[#EFF6FF]" : "border-[#EEF0F3] hover:bg-[#FAFAFB]"}`}>
                     <span className="flex items-center gap-2"><span className="size-3 rounded-full" style={{ background: colorOf(p.person.id) }} aria-hidden /><span className="text-sm font-semibold text-[#111827]">{p.person.name}</span><Pill s={p.status === "ACTIVE" ? HEALTH[p.tracking.health] : HEALTH.STOPPED} /></span>
-                    <span className="mt-1 block text-xs text-[#6B7280]">{p.person.type === "VENDOR" ? `Vendor${p.person.vendorName ? ` · ${p.person.vendorName}` : ""}` : "In-house"} · {p.status === "ACTIVE" ? hms(p.durationMs + Math.max(0, now - new Date(live.data!.generatedAt).getTime())) : hms(p.durationMs)}</span>
-                    <span className="block text-xs text-[#6B7280]">{p.lastLocation ? `Last location ${ago(p.lastLocation.at, now)}${p.lastLocation.stale ? " (stale)" : ""}` : "Location not available"}</span>
+                    <span className="mt-1 block text-xs text-[#6B7280]">{p.person.type === "VENDOR" ? `Vendor${p.person.vendorName ? ` · ${p.person.vendorName}` : ""}` : "In-house"} · <Elapsed baseMs={p.durationMs} generatedAt={live.data?.generatedAt} running={p.status === "ACTIVE"} /></span>
+                    <span className="block text-xs text-[#6B7280]">{p.lastLocation ? <>{p.lastLocation.label} · <Ago iso={p.lastLocation.at} /></> : "Location not available"}</span>
+                    {p.stationary.status === "STATIONARY" ? <span className="block text-xs text-[#6B7280]">At same place ≈ {mins(p.stationary.durationMs)} (estimated)</span> : null}
+                    {p.distanceToShop?.available ? <span className="block text-xs text-[#2563EB]">{km(p.distanceToShop.metres)} from {shop?.code}</span> : null}
                   </button>
                 </li>
               ))}
@@ -97,17 +176,28 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
             <div><dt className="text-xs text-[#6B7280]">Person</dt><dd className="font-semibold">{current.person.name}</dd></div>
             <div><dt className="text-xs text-[#6B7280]">Started</dt><dd>{fmtAt(current.start.at)}</dd></div>
             <div><dt className="text-xs text-[#6B7280]">Ended</dt><dd>{current.end ? fmtAt(current.end.at) : "Still running"}{current.forced ? ` (force ended: ${current.forced.reason})` : ""}</dd></div>
-            <div><dt className="text-xs text-[#6B7280]">Duration</dt><dd className="tabular-nums">{hms(current.status === "ACTIVE" ? Math.max(0, now - new Date(current.start.at).getTime()) : current.durationMs)}</dd></div>
+            <div><dt className="text-xs text-[#6B7280]">Duration</dt><dd><Elapsed since={current.start.at} baseMs={current.durationMs} running={current.status === "ACTIVE"} /></dd></div>
             <div><dt className="text-xs text-[#6B7280]">Tracking</dt><dd><Pill s={current.status === "ACTIVE" ? HEALTH[current.tracking.health] : HEALTH.STOPPED} /></dd></div>
-            <div><dt className="text-xs text-[#6B7280]">Last GPS</dt><dd>{current.tracking.lastFixAt ? `${fmtAt(current.tracking.lastFixAt)} (${ago(current.tracking.lastFixAt, now)})` : "Not available"}{stale ? <span className="ml-1 font-semibold text-[#B45309]">stale</span> : null}</dd></div>
+            <div><dt className="text-xs text-[#6B7280]">Last GPS</dt><dd>{current.tracking.lastFixAt ? <>{fmtAt(current.tracking.lastFixAt)} (<Ago iso={current.tracking.lastFixAt} />)</> : "Not available"}{stale ? <span className="ml-1 font-semibold text-[#B45309]">not recent</span> : null}</dd></div>
+            <div><dt className="text-xs text-[#6B7280]">GPS accuracy</dt><dd>{selected?.lastLocation ? `±${Math.round(selected.lastLocation.accuracy)} m` : "-"}</dd></div>
             <div><dt className="text-xs text-[#6B7280]">Last sync</dt><dd>{current.tracking.lastSyncAt ? fmtAt(current.tracking.lastSyncAt) : "-"}</dd></div>
-            <div><dt className="text-xs text-[#6B7280]">Last problem</dt><dd>{current.tracking.failure ? `${current.tracking.failure.reason.replaceAll("_", " ").toLowerCase()} · ${fmtAt(current.tracking.failure.at)}` : "None reported"}</dd></div>
+            <div><dt className="text-xs text-[#6B7280]">At same place (estimated)</dt><dd>{selected ? (selected.stationary.status === "STATIONARY" ? `about ${mins(selected.stationary.durationMs)}` : selected.stationary.status === "STALE" ? `${mins(selected.stationary.durationMs)} up to the last point` : "Not established") : "-"}</dd></div>
+            <div><dt className="text-xs text-[#6B7280]">Travelled (estimated)</dt><dd>{selected ? km(selected.distanceTravelledM) : "-"}</dd></div>
+            <div><dt className="text-xs text-[#6B7280]">Distance from selected shop (straight line)</dt><dd>{!shop ? "Select a shop on the map" : selected?.distanceToShop?.available ? km(selected.distanceToShop.metres) : selected?.distanceToShop ? "Unavailable" : "…"}</dd></div>
+            <div><dt className="text-xs text-[#6B7280]">Last reported problem</dt><dd>{current.tracking.failure ? `${current.tracking.failure.reason.replaceAll("_", " ").toLowerCase()} · ${fmtAt(current.tracking.failure.at)}` : "None reported"}</dd></div>
           </dl>
         ) : sub === "route" ? (
           route.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : !route.data ? <p className="text-sm text-[#B91C1C]">Could not load the route.</p> : (
             <div className="space-y-2 text-sm">
-              <p><strong className="tabular-nums">{km(route.data.distanceM)}</strong> travelled, estimated from GPS samples · {route.data.totalPoints} points{route.data.skippedPoints ? `, ${route.data.skippedPoints} ignored${route.data.skippedBy ? ` (${route.data.skippedBy.poorAccuracy} low accuracy, ${route.data.skippedBy.jump} impossible jump, ${route.data.skippedBy.duplicate} repeated, ${route.data.skippedBy.invalid} invalid)` : ""}` : ""}</p>
-              <p className="text-xs text-[#6B7280]">{route.data.distanceNote}</p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div><p className="text-xs text-[#6B7280]">Travelled (estimated)</p><p className="font-semibold tabular-nums">{km(route.data.distanceM)}</p></div>
+                <div><p className="text-xs text-[#6B7280]">Accepted GPS points</p><p className="font-semibold tabular-nums">{route.data.totalPoints}{route.data.skippedPoints ? ` (+${route.data.skippedPoints} ignored)` : ""}</p></div>
+                <div><p className="text-xs text-[#6B7280]">Session duration</p><p className="font-semibold tabular-nums">{hms(route.data.sessionDurationMs)}</p></div>
+                <div><p className="text-xs text-[#6B7280]">At same place (estimated)</p><p className="font-semibold">{route.data.stationary.current && route.data.stationary.current.durationMs > 0 ? `about ${mins(route.data.stationary.current.durationMs)}${route.data.stationary.status === "STALE" ? " (up to last point)" : ""}` : "Not established"}</p></div>
+              </div>
+              <p className="text-xs text-[#6B7280]">{route.data.distanceNote} {route.data.stationary.note}{route.data.skippedBy ? ` Ignored: ${route.data.skippedBy.poorAccuracy} low accuracy, ${route.data.skippedBy.jump} impossible jump, ${route.data.skippedBy.duplicate} repeated, ${route.data.skippedBy.invalid} invalid.` : ""}</p>
+              {route.data.missingIntervals.length ? <p className="rounded-lg bg-[#FFFBEB] p-2 text-xs text-[#92400E]">Incomplete route: {route.data.missingIntervals.length} gap(s) with no GPS ({route.data.missingIntervals.slice(-3).map((g) => `${fmtAt(g.from)} → ${fmtAt(g.to)} (${mins(g.ms)})`).join("; ")}). The line is not a confirmed path across these gaps and the time is not counted as stationary.</p> : null}
+              {route.data.stationary.episodes.length ? <p className="text-xs text-[#4B5563]">Stays (estimated): {route.data.stationary.episodes.slice(-5).map((e) => `${fmtAt(e.from)} · ${mins(e.durationMs)}`).join("; ")}</p> : null}
               <div className="max-h-64 overflow-auto rounded-xl border border-[#EEF0F3]"><table className="w-full text-xs"><thead><tr className="bg-[#F9FAFB] text-left"><th className="px-2 py-1.5">Time</th><th className="px-2 py-1.5">Source</th><th className="px-2 py-1.5">Accuracy</th><th className="px-2 py-1.5">Leg</th><th className="px-2 py-1.5">Sync</th></tr></thead>
                 <tbody>{route.data.points.map((p, i) => <tr key={i} className="border-t border-[#F3F4F6]"><td className="px-2 py-1">{fmtAt(p.at)}</td><td className="px-2 py-1">{p.source}</td><td className="px-2 py-1">±{Math.round(p.accuracy)} m</td><td className="px-2 py-1">{Math.round(p.legM)} m</td><td className="px-2 py-1">{p.sync === "DELAYED" ? "Late (offline)" : "On time"}</td></tr>)}</tbody></table></div>
             </div>

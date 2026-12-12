@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, CheckCircle2, Clock3, Download, MapPin, Timer } from "lucide-react";
+import { Activity, CheckCircle2, Clock3, Download, MapPin, Route, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
 import { downloadSessionsExcel, useRecceSessions, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
+import { OverallTracking } from "./overall-tracking";
 import { SessionTracking } from "./session-tracking";
 import { fmtAt } from "./ui";
 
@@ -45,6 +46,7 @@ const Card = ({ icon: Icon, label, value, tone }: { icon: typeof Clock3; label: 
 export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { projectId: string; projectCode: string; canForceEnd: boolean }) {
   const [f, setF] = useState<SessionFilters>({ page: 1, limit: 20 });
   const [track, setTrack] = useState<string | null>(null);
+  const [overall, setOverall] = useState(false);
   const [busy, setBusy] = useState(false);
   const q = useRecceSessions(projectId, f);
   const now = useNow();
@@ -52,6 +54,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
   const d = q.data;
   const th = "bg-[#F9FAFB] px-3 py-2.5 text-left text-xs font-semibold text-[#4B5563]";
 
+  if (overall) return <OverallTracking projectId={projectId} projectCode={projectCode} filters={f} personName={f.personId ? (d?.persons.find((p) => p.id === f.personId)?.name ?? null) : null} onBack={() => setOverall(false)} />;
   if (track) return <SessionTracking projectId={projectId} projectCode={projectCode} initialSessionId={track} canForceEnd={canForceEnd} onBack={() => setTrack(null)} />;
 
   const drift = d ? Math.max(0, now - new Date(d.generatedAt).getTime()) : 0; // the active sessions kept running since the answer
@@ -88,7 +91,9 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
             <input type="date" value={f.to ?? ""} min={f.from || undefined} onChange={(e) => set({ to: e.target.value })} className="block h-10 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="To date" />
           </label>
           <Button variant="outline" disabled={!filtered} onClick={() => setF({ page: 1, limit: f.limit ?? 20 })}>Clear Filter</Button>
-          <Button className="ml-auto" loading={busy} onClick={async () => { setBusy(true); try { await downloadSessionsExcel(projectId, projectCode, f); } finally { setBusy(false); } }}><Download className="size-4" aria-hidden />Export Excel</Button>
+          {/* Same filters as the table and Excel; every matching session across all pages. */}
+          <Button className="ml-auto" variant="outline" disabled={!d || d.summary.total === 0} onClick={() => setOverall(true)}><Route className="size-4" aria-hidden />Track Overall</Button>
+          <Button loading={busy} onClick={async () => { setBusy(true); try { await downloadSessionsExcel(projectId, projectCode, f); } finally { setBusy(false); } }}><Download className="size-4" aria-hidden />Export Excel</Button>
         </div>
         {(f.from || f.to) && d ? <p className="mb-2 text-xs text-[#6B7280]">Dates are UTC days. A session counts when it overlaps the range; only the time inside the range is added to the total and the Duration column, and the full session length is shown below it when different. Excel uses the same filters.</p> : null}
         {q.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : q.isError ? <p className="text-sm text-[#B91C1C]">Could not load the recce sessions.</p> : !d || d.items.length === 0 ? (

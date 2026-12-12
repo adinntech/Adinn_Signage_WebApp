@@ -1,0 +1,226 @@
+"use client";
+
+import { memo, useEffect, useRef, useState } from "react";
+import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/allocation/google-map-view";
+
+/**
+ * The Project Live Tracking map. One map instance for the whole screen: it is created once, markers and the route line are updated in
+ * place (stable ids), and the view (zoom / centre) is changed ONLY by an explicit action (first data, project change, Fit All, Locate).
+ * Polling, timers and selecting a person never move or reset the map. The shared allocation map is untouched.
+ */
+export interface MapPerson { id: string; name: string; color: string; lat: number; lng: number; stale: boolean; live: boolean; accuracy?: number; interrupted?: boolean }
+export interface MapShop { id: string; code: string; name: string; lat: number; lng: number; color: string }
+export interface MapRoutePoint { lat: number; lng: number; source: string }
+export type MapCommand = { kind: "fit" | "person" | "shop" | "route"; id?: string; token: number };
+/** One session's own route (Track Overall). Never joined to another session; a gap longer than `gapMs` is not drawn as travel. */
+export interface MapRoute { id: string; color: string; label: string; dashed?: boolean; points: { lat: number; lng: number; accuracy: number; at: string }[]; start: { lat: number; lng: number } | null; end: { lat: number; lng: number } | null }
+
+interface Props {
+  persons: MapPerson[];
+  shops: MapShop[];
+  route: MapRoutePoint[];
+  routeColor: string;
+  selectedPersonId: string | null;
+  selectedShopId: string | null;
+  command: MapCommand;
+  onPickPerson: (id: string) => void;
+  onPickShop: (ids: string[]) => void;
+  height?: number;
+  /** Several session routes at once (Track Overall). Hidden sessions are simply left out by the caller. */
+  routes?: MapRoute[];
+  /** The session whose GPS points and accuracy circles are drawn (all points of every route would crowd the map). */
+  selectedRouteId?: string | null;
+  gapMs?: number;
+}
+
+const GROUP_M = 20; // shops closer than this share one marker (a count); clicking it lets the user choose
+const key = (n: number) => n.toFixed(6);
+const label = (code: string) => /(\d+)$/.exec(code)?.[1]?.replace(/^0+(?=\d)/, "") ?? code.slice(0, 2);
+function near(a: MapShop, b: MapShop) {
+  const dy = (a.lat - b.lat) * 111_320;
+  const dx = (a.lng - b.lng) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
+  return Math.hypot(dx, dy) < GROUP_M;
+}
+
+const NO_ROUTES: MapRoute[] = [];
+/** Splits a route where no GPS came for longer than `gapMs`: the parts are drawn separately, the gap is never a straight "travel" line. */
+export function segmentsOf(points: MapRoute["points"], gapMs: number) {
+  const out: MapRoute["points"][] = [];
+  let cur: MapRoute["points"] = [];
+  for (const p of points) {
+    const prev = cur[cur.length - 1];
+    if (prev && +new Date(p.at) - +new Date(prev.at) > gapMs) { out.push(cur); cur = []; }
+    cur.push(p);
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+function TrackingMapImpl({ persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000 }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const [map, setMap] = useState<google.maps.Map | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const personMarkers = useRef(new Map<string, { m: google.maps.Marker; sig: string }>());
+  const shopMarkers = useRef(new Map<string, { m: google.maps.Marker; sig: string }>());
+  const routeLine = useRef<google.maps.Polyline | null>(null);
+  const routeEnds = useRef<google.maps.Marker[]>([]);
+  const routeSig = useRef("");
+  const multi = useRef(new Map<string, { sig: string; objs: { setMap: (m: google.maps.Map | null) => void }[] }>());
+  const latest = useRef({ persons, shops, route, routes });
+  const pickers = useRef({ onPickPerson, onPickShop });
+  const handled = useRef(-1);
+  const fitted = useRef(false);
+  useEffect(() => { latest.current = { persons, shops, route, routes }; pickers.current = { onPickPerson, onPickShop }; });
+
+  // The map is created ONCE.
+  useEffect(() => {
+    let dead = false;
+    (window as unknown as Record<string, unknown>).gm_authFailure = () => setError("Google rejected the map key for this website. Allow this site's address on the browser key and turn on Maps JavaScript API.");
+    loadGoogleMaps().then(async () => {
+      await google.maps.importLibrary("maps");
+      if (dead || !box.current) return;
+      setMap(new google.maps.Map(box.current, {
+        center: { lat: 10.8505, lng: 78.6866 }, zoom: 7,
+        gestureHandling: "greedy", // wheel, drag, trackpad and pinch work on the map itself
+        zoomControl: true, scrollwheel: true, draggable: true, disableDoubleClickZoom: false,
+        mapTypeControl: true, streetViewControl: false, fullscreenControl: true, clickableIcons: false,
+      }));
+    }).catch((e: unknown) => setError(e instanceof Error ? e.message : "Google Maps could not be loaded"));
+    return () => { dead = true; };
+  }, []);
+
+  // People: markers are created once per person id and only moved / recoloured when their own data changed.
+  useEffect(() => {
+    if (!map) return;
+    const seen = new Set<string>();
+    for (const p of persons) {
+      seen.add(p.id);
+      const sig = `${key(p.lat)}|${key(p.lng)}|${p.color}|${p.stale}|${p.interrupted}|${p.id === selectedPersonId}`;
+      const cur = personMarkers.current.get(p.id);
+      // Grey fill = not recent (never shown as live); an orange ring = tracking interrupted.
+      const icon: google.maps.Symbol = { path: google.maps.SymbolPath.CIRCLE, scale: p.id === selectedPersonId ? 12 : 9, fillColor: p.stale ? "#94A3B8" : p.color, fillOpacity: 1, strokeColor: p.interrupted ? "#F97316" : p.id === selectedPersonId ? "#102449" : "#fff", strokeWeight: p.interrupted || p.id === selectedPersonId ? 3 : 2 };
+      if (!cur) {
+        const m = new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, title: p.name, icon, zIndex: 50, label: { text: p.name.slice(0, 1).toUpperCase(), color: "#fff", fontSize: "11px", fontWeight: "700" } });
+        m.addListener("click", () => pickers.current.onPickPerson(p.id));
+        personMarkers.current.set(p.id, { m, sig });
+      } else if (cur.sig !== sig) {
+        cur.m.setPosition({ lat: p.lat, lng: p.lng });
+        cur.m.setIcon(icon);
+        cur.sig = sig;
+      }
+    }
+    for (const [id, v] of personMarkers.current) if (!seen.has(id)) { v.m.setMap(null); personMarkers.current.delete(id); }
+  }, [map, persons, selectedPersonId]);
+
+  // Shops: grouped when they sit on top of each other; one marker per group with a stable id.
+  useEffect(() => {
+    if (!map) return;
+    const groups: MapShop[][] = [];
+    for (const s of shops) { const g = groups.find((x) => near(x[0]!, s)); if (g) g.push(s); else groups.push([s]); }
+    const seen = new Set<string>();
+    for (const g of groups) {
+      const head = g[0]!;
+      const id = g.map((x) => x.id).sort().join("+");
+      seen.add(id);
+      const sel = g.some((x) => x.id === selectedShopId);
+      const sig = `${key(head.lat)}|${key(head.lng)}|${head.color}|${g.length}|${sel}`;
+      const text = g.length > 1 ? `${g.length}` : label(head.code);
+      const icon: google.maps.Symbol = { path: PIN_PATH, scale: sel ? 1 : 0.75, anchor: new google.maps.Point(12, 36), labelOrigin: new google.maps.Point(12, 12), fillColor: g.length > 1 ? "#475569" : head.color, fillOpacity: 1, strokeColor: sel ? "#102449" : "#fff", strokeWeight: sel ? 2.5 : 1.5 };
+      const cur = shopMarkers.current.get(id);
+      if (!cur) {
+        const m = new google.maps.Marker({ map, position: { lat: head.lat, lng: head.lng }, title: g.map((x) => x.name || x.code).join(", "), icon, zIndex: sel ? 30 : 10, label: { text, color: "#fff", fontSize: "11px", fontWeight: "700" } });
+        m.addListener("click", () => pickers.current.onPickShop(g.map((x) => x.id)));
+        shopMarkers.current.set(id, { m, sig });
+      } else if (cur.sig !== sig) {
+        cur.m.setIcon(icon); cur.m.setZIndex(sel ? 30 : 10); cur.m.setLabel({ text, color: "#fff", fontSize: "11px", fontWeight: "700" }); cur.sig = sig;
+      }
+    }
+    for (const [id, v] of shopMarkers.current) if (!seen.has(id)) { v.m.setMap(null); shopMarkers.current.delete(id); }
+  }, [map, shops, selectedShopId]);
+
+  // Route line: replaced only when its points really changed.
+  useEffect(() => {
+    if (!map) return;
+    const sig = `${routeColor}|${route.length}|${route.length ? `${key(route[0]!.lat)},${key(route[0]!.lng)}|${key(route[route.length - 1]!.lat)},${key(route[route.length - 1]!.lng)}` : ""}`;
+    if (sig === routeSig.current) return;
+    routeSig.current = sig;
+    routeLine.current?.setMap(null);
+    routeEnds.current.forEach((m) => m.setMap(null));
+    routeEnds.current = [];
+    if (route.length < 1) return;
+    routeLine.current = new google.maps.Polyline({ map, path: route.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: routeColor, strokeOpacity: 0.9, strokeWeight: 4, clickable: false, zIndex: 5 });
+    const dot = (p: MapRoutePoint, color: string, text: string) => new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 40, title: text === "S" ? "Start" : "Last point", icon: { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } });
+    routeEnds.current.push(dot(route[0]!, "#16A34A", "S"));
+    if (route.length > 1) routeEnds.current.push(dot(route[route.length - 1]!, "#DC2626", "E"));
+  }, [map, route, routeColor]);
+
+  // Session routes (Track Overall): each id keeps its own objects; only a route whose data / colour / selection changed is redrawn.
+  useEffect(() => {
+    if (!map) return;
+    const seen = new Set<string>();
+    for (const r of routes) {
+      seen.add(r.id);
+      const sel = r.id === selectedRouteId;
+      const last = r.points[r.points.length - 1];
+      const sig = `${r.color}|${r.dashed}|${sel}|${r.points.length}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}`;
+      const cur = multi.current.get(r.id);
+      if (cur?.sig === sig) continue;
+      cur?.objs.forEach((o) => o.setMap(null));
+      const objs: { setMap: (m: google.maps.Map | null) => void }[] = [];
+      const dash = r.dashed ? { strokeOpacity: 0, icons: [{ icon: { path: "M 0,-1 0,1", strokeOpacity: 1, scale: 3 }, offset: "0", repeat: "12px" }] } : {};
+      for (const seg of segmentsOf(r.points, gapMs)) {
+        if (seg.length < 2) continue;
+        objs.push(new google.maps.Polyline({ map, path: seg.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: r.color, strokeOpacity: 0.9, strokeWeight: sel ? 6 : 4, clickable: false, zIndex: sel ? 8 : 5, ...dash }));
+      }
+      const end = (p: { lat: number; lng: number }, text: string) => new google.maps.Marker({ map, position: p, zIndex: 45, title: `${r.label} · ${text === "S" ? "Start" : "End"}`, label: { text, color: "#fff", fontSize: "10px", fontWeight: "700" }, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 9, fillColor: r.color, fillOpacity: 1, strokeColor: text === "S" ? "#16A34A" : "#DC2626", strokeWeight: 3 } });
+      if (r.start) objs.push(end(r.start, "S"));
+      if (r.end) objs.push(end(r.end, "E"));
+      if (sel) {
+        for (const p of r.points) {
+          objs.push(new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 20, title: `${new Date(p.at).toLocaleString()} · ±${Math.round(p.accuracy)} m`, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 3, fillColor: r.color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 1 } }));
+          objs.push(new google.maps.Circle({ map, center: { lat: p.lat, lng: p.lng }, radius: p.accuracy, strokeColor: r.color, strokeOpacity: 0.3, strokeWeight: 1, fillColor: r.color, fillOpacity: 0.05, clickable: false }));
+        }
+      }
+      multi.current.set(r.id, { sig, objs });
+    }
+    for (const [id, v] of multi.current) if (!seen.has(id)) { v.objs.forEach((o) => o.setMap(null)); multi.current.delete(id); }
+  }, [map, routes, selectedRouteId, gapMs]);
+
+  // The view changes ONLY here: the first time there is something to show, and on an explicit command.
+  useEffect(() => {
+    if (!map) return;
+    const L = latest.current;
+    const fitAll = () => {
+      const pts = [...L.persons.map((p) => p), ...L.shops, ...L.route, ...L.routes.flatMap((r) => [...r.points, ...(r.start ? [r.start] : []), ...(r.end ? [r.end] : [])])];
+      if (!pts.length) return false;
+      const b = new google.maps.LatLngBounds();
+      pts.forEach((p) => b.extend({ lat: p.lat, lng: p.lng }));
+      map.fitBounds(b, 50);
+      google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > 16) map.setZoom(16); });
+      return true;
+    };
+    if (!fitted.current && (L.persons.length || L.shops.length || L.route.length || L.routes.length)) { fitted.current = fitAll(); }
+    if (handled.current === command.token) return;
+    handled.current = command.token;
+    if (command.token === 0) return;
+    if (command.kind === "fit") fitAll();
+    else if (command.kind === "route") {
+      const r = L.routes.find((x) => x.id === command.id);
+      const pts = r ? [...r.points, ...(r.start ? [r.start] : []), ...(r.end ? [r.end] : [])] : [];
+      if (pts.length) { const b = new google.maps.LatLngBounds(); pts.forEach((p) => b.extend(p)); map.fitBounds(b, 60); google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > 17) map.setZoom(17); }); }
+    } else {
+      const p = command.kind === "person" ? L.persons.find((x) => x.id === command.id) : L.shops.find((x) => x.id === command.id);
+      if (p) { map.panTo({ lat: p.lat, lng: p.lng }); map.setZoom(17); }
+    }
+  }, [map, command, persons, shops, route, routes]);
+
+  if (!GOOGLE_BROWSER_KEY) return <div role="status" className="flex items-center justify-center rounded-xl border border-border bg-muted/40 p-6 text-sm text-muted-foreground" style={{ height }}>The live map needs the Google Maps browser key (NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY).</div>;
+  return (
+    <div className="relative" style={{ height }}>
+      <div ref={box} className="size-full rounded-xl" role="application" aria-label="Live tracking map" />
+      {error ? <p className="absolute inset-x-2 top-2 rounded-lg bg-[#FEF2F2] p-2 text-xs text-[#B91C1C]">{error}</p> : null}
+    </div>
+  );
+}
+
+export const TrackingMap = memo(TrackingMapImpl);

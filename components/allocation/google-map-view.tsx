@@ -8,7 +8,7 @@ export const GOOGLE_BROWSER_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KE
 
 let loading: Promise<void> | null = null;
 /** Loads Google Maps once for the whole app. */
-function loadGoogleMaps(): Promise<void> {
+export function loadGoogleMaps(): Promise<void> {
   if (typeof google !== "undefined" && typeof google.maps?.importLibrary === "function") return Promise.resolve();
   if (loading) return loading;
   loading = new Promise<void>((resolve, reject) => {
@@ -23,7 +23,7 @@ function loadGoogleMaps(): Promise<void> {
 }
 
 /** Google-style teardrop pin (24 x 36, the tip at 12,36). */
-const PIN_PATH = "M12 0C5.4 0 0 5.4 0 12c0 9 12 24 12 24s12-15 12-24C24 5.4 18.6 0 12 0z";
+export const PIN_PATH = "M12 0C5.4 0 0 5.4 0 12c0 9 12 24 12 24s12-15 12-24C24 5.4 18.6 0 12 0z";
 const numberOf = (p: { label?: string | undefined; name: string }) => p.label ?? /^(d{1,3})./.exec(p.name)?.[1];
 type Overlay = { setMap(map: google.maps.Map | null): void };
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
