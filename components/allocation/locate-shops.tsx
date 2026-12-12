@@ -11,7 +11,7 @@ import { useGeocode } from "@/lib/api/allocation";
  * Finds the map position of every shop that has none, from its address, area and pincode (OpenStreetMap). It works through
  * a dozen shops per call, so a long list shows progress and can be left to finish.
  */
-export function LocateShops({ projectId, missing, onDone, auto }: { projectId: string; missing: number; onDone?: () => void; /** Start by itself as soon as the screen opens (once). */ auto?: boolean }) {
+export function LocateShops({ projectId, missing, onDone, onBusy, auto }: { projectId: string; missing: number; onDone?: () => void; /** Tells the screen while shops are being located (and how many are done), so the map can show it. */ onBusy?: (busy: boolean, done: number) => void; /** Start by itself as soon as the screen opens (once). */ auto?: boolean }) {
   const toast = useToast();
   const geo = useGeocode(projectId);
   const [busy, setBusy] = useState(false);
@@ -42,6 +42,8 @@ export function LocateShops({ projectId, missing, onDone, auto }: { projectId: s
       setBusy(false);
     }
   }
+
+  useEffect(() => { onBusy?.(busy, progress); }, [busy, progress, onBusy]);
 
   const started = useRef(false);
   useEffect(() => {

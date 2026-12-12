@@ -20,9 +20,8 @@ import { newRequestKey } from "@/lib/api/sales";
 import { useKycFiles, useRegistrationMail, useDiscardRegistrationDraft, useSaveRegistrationDraft, useSendRegistrationMail, useSetVendorId, type KycDocKey, type RegistrationMailDraft, type Vendor } from "@/lib/api/vendors";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { MAIL_ATTACH_ACCEPT, MAIL_ATTACH_MAX_MB, MAIL_ATTACH_TYPES_TEXT, mailAttachmentProblem } from "@/lib/mail-attachments";
 
-const ACCEPT = [".pdf", ".jpg", ".jpeg", ".png", ".webp"];
-const MAX_MB = 10;
 const MAX_PER_TYPE = 3;
 const MAX_OTHER = 5;
 type VendorRef = Pick<Vendor, "_id" | "name" | "code">;
@@ -87,8 +86,8 @@ export function VendorRegistrationPanel({ vendor }: { vendor: VendorRef }) {
     const t = target.current;
     const files = Array.from(list ?? []);
     if (!t || !files.length) return;
-    const bad = files.find((f) => !ACCEPT.some((x) => f.name.toLowerCase().endsWith(x)) || f.size > MAX_MB * 1048576);
-    if (bad) return toast(`${bad.name}: only PDF or images up to ${MAX_MB} MB`, "error");
+    const problem = mailAttachmentProblem(files, d?.attachments.length ?? 0, d?.attachments.reduce((n, a) => n + a.size, 0) ?? 0);
+    if (problem) return toast(problem, "error");
     setBusy(t.docType);
     try {
       const full = (d?.attachments.filter((a) => a.docType === t.docType).length ?? 0) >= (t.docType === "other" ? MAX_OTHER : MAX_PER_TYPE);
@@ -112,9 +111,9 @@ export function VendorRegistrationPanel({ vendor }: { vendor: VendorRef }) {
     <aside className="flex flex-col rounded-xl border border-border bg-background" aria-label="Attachments">
       <div className="border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold">Attachments ({d.attachments.length})</h3>
-        <p className="text-xs text-muted-foreground">Upload each document in its place. PDF or image, up to {MAX_MB} MB.</p>
+        <p className="text-xs text-muted-foreground">Upload each document in its place. {MAIL_ATTACH_TYPES_TEXT}, up to {MAIL_ATTACH_MAX_MB} MB each.</p>
       </div>
-      <input ref={input} type="file" hidden accept={ACCEPT.join(",")} multiple onChange={(e) => { void onPicked(e.target.files); e.target.value = ""; }} />
+      <input ref={input} type="file" hidden accept={MAIL_ATTACH_ACCEPT} multiple onChange={(e) => { void onPicked(e.target.files); e.target.value = ""; }} />
       <div className="grid grid-cols-2 gap-px bg-border">
         {SLOTS.filter((s) => slotsFor(d.hasGst).includes(s.key)).map((slot) => {
           const files = d.attachments.filter((a) => a.docType === slot.key);

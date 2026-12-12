@@ -16,9 +16,11 @@ export interface Rates {
   kmRate: number; breakfast: Meal; lunch: Meal; dinner: Meal; dailyFoodMax: number; mealMinOverlapMinutes: number;
   stayDistanceKm: number; stayDurationHours: number; stayPerNight: number; stayMaxAmount: number; stayOrigin: "OFFICE" | "CURRENT_LOCATION"; stayRule: StayRule;
   receiptRequiredAbove: number; adminApprovalAbove: number; maxTripKm: number;
+  workStart: string; workEnd: string; minutesPerShop: number; avgSpeedKmph: number; localBusPerDay: number; busHomeLocalPerTrip: number;
+  bikeMaxKm: number; bikeKmBasis: "ONE_WAY" | "DAY_TOTAL"; foodMode: "MEAL_WINDOWS" | "DAILY_FLAT"; foodFlatPerDay: number;
 }
 export interface RatePolicy {
-  longDistanceWarnKm: number; transportModes: string[];
+  longDistanceWarnKm: number; transportModes: string[]; receiptRequiredModes: string[];
   localAllowance: { amount: number; unit: "PER_DAY" | "PER_TRIP" | "PER_PERSON" };
   stayManualOverride: { allowed: boolean; reasonRequired: boolean };
   additional: { tollAllowed: boolean; parkingAllowed: boolean; otherAllowed: boolean; exceptionReasonRequired: boolean };

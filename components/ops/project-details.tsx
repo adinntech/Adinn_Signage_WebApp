@@ -266,6 +266,8 @@ export function ProjectDetails() {
                 <div className="min-w-0"><h2 className="text-xl font-bold leading-tight text-navy">{step + 1}. {S.title}</h2><p className="text-[13px] text-muted-foreground">{S.hint}</p></div>
               </div>
             ); })()}
+               {/* <h2 className="text-base font-semibold text-navy">{step + 1}. {STEPS[step]!.title}</h2>
+            <div className="mb-3" /> */}
             {step === 0 && (
               <div className="space-y-3">
                 <BdAttachments project={p} canEdit={canWork} readOnly={cancelled} />

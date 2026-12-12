@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BadgeCheck, Building2, Mail, MailCheck, RefreshCw, Save, Store, UserRound, type LucideIcon } from "lucide-react";
+import { BadgeCheck, Building2, Mail, MailCheck, ReceiptIndianRupee, RefreshCw, Save, Store, UserRound, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DragCarousel } from "@/components/ui/drag-carousel";
@@ -18,6 +18,7 @@ const TONE: Record<RoutingKey, { icon: LucideIcon; bar: string }> = {
   CLIENT_CODE: { icon: UserRound, bar: "from-[#0f766e] to-[#0d9488]" },
   VENDOR_REGISTRATION: { icon: Store, bar: "from-[#6d28d9] to-[#9333ea]" },
   VENDOR_RATE_APPROVAL: { icon: BadgeCheck, bar: "from-[#ea580c] to-[#f97316]" },
+  INHOUSE_ALLOWANCE: { icon: ReceiptIndianRupee, bar: "from-[#047857] to-[#059669]" },
 };
 /** A kind of mail the server adds later still renders, in the default navy tone. */
 const FALLBACK_TONE = { icon: Mail, bar: "from-[#102449] to-[#1e3a6e]" };

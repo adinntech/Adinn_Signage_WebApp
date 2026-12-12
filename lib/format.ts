@@ -56,3 +56,6 @@ export const extraCaption = (caption: string | null | undefined, categoryLabel: 
   const text = (caption ?? "").trim();
   return text && text.toLowerCase() !== categoryLabel.trim().toLowerCase() ? text : undefined;
 };
+
+/** Today in India (YYYY-MM-DD), not UTC: before 5:30 AM IST the UTC date is still yesterday. */
+export const todayIst = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());

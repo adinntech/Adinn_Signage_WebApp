@@ -27,6 +27,8 @@ const INT = (v: string) => v.replace(/\D/g, "").slice(0, 4);
 const MEALS = ["breakfast", "lunch", "dinner"] as const;
 const MODES: [string, string][] = [["OWN_VEHICLE", "Own vehicle"], ["BUS", "Bus"], ["TRAIN", "Train"], ["AUTO", "Auto"], ["CAB", "Cab"], ["RAPIDO", "Rapido"], ["METRO", "Metro"], ["BIKE", "Bike"], ["OTHER", "Other"]];
 const FIELD_LABEL: Record<string, string> = {
+  workStart: "Recce day starts", workEnd: "Recce day ends", minutesPerShop: "Minutes per shop", avgSpeedKmph: "Average speed (km/h)", localBusPerDay: "Local travel by bus (per day)", busHomeLocalPerTrip: "Bus stand / start location to office (per trip)",
+  bikeMaxKm: "Bike allowed up to (km)", bikeKmBasis: "Bike limit counted", foodMode: "Food is worked out", foodFlatPerDay: "Flat food per day", receiptRequiredModes: "Always needs a bill",
   kmRate: "Own vehicle rate per km", maxTripKm: "Flag trips above (km)", longDistanceWarnKm: "Long-distance warning (km)", transportModes: "Transport modes",
   "localAllowance.amount": "Local travel allowance", "localAllowance.unit": "Local allowance unit", dailyFoodMax: "Daily food maximum", mealMinOverlapMinutes: "Minimum overlap (min)",
   "breakfast.from": "Breakfast start", "breakfast.to": "Breakfast end", "breakfast.amount": "Breakfast allowance", "lunch.from": "Lunch start", "lunch.to": "Lunch end", "lunch.amount": "Lunch allowance",
@@ -47,6 +49,8 @@ const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString("en-
 
 function toDraft(r: Rates, p: RatePolicy): Draft {
   const d: Draft = {
+    workStart: r.workStart, workEnd: r.workEnd, minutesPerShop: String(r.minutesPerShop), avgSpeedKmph: String(r.avgSpeedKmph), localBusPerDay: String(r.localBusPerDay), busHomeLocalPerTrip: String(r.busHomeLocalPerTrip),
+    bikeMaxKm: String(r.bikeMaxKm), bikeKmBasis: r.bikeKmBasis, foodMode: r.foodMode, foodFlatPerDay: String(r.foodFlatPerDay), receiptRequiredModes: [...p.receiptRequiredModes].sort(),
     kmRate: String(r.kmRate), maxTripKm: String(r.maxTripKm), longDistanceWarnKm: String(p.longDistanceWarnKm), transportModes: [...p.transportModes].sort(),
     "localAllowance.amount": String(p.localAllowance.amount), "localAllowance.unit": p.localAllowance.unit, dailyFoodMax: String(r.dailyFoodMax), mealMinOverlapMinutes: String(r.mealMinOverlapMinutes),
     stayDistanceKm: String(r.stayDistanceKm), stayDurationHours: String(r.stayDurationHours), stayPerNight: String(r.stayPerNight), stayMaxAmount: String(r.stayMaxAmount), stayOrigin: r.stayOrigin, stayRule: r.stayRule ?? "DISTANCE_OR_DURATION",
@@ -62,6 +66,8 @@ function toBody(d: Draft, effectiveFrom: string, reason: string) {
   const meal = (m: string) => ({ from: d[`${m}.from`], to: d[`${m}.to`], amount: n(`${m}.amount`) });
   return {
     effectiveFrom: `${effectiveFrom}:00+05:30`, reason: reason.trim(),
+    workStart: d.workStart, workEnd: d.workEnd, minutesPerShop: n("minutesPerShop"), avgSpeedKmph: n("avgSpeedKmph"), localBusPerDay: n("localBusPerDay"), busHomeLocalPerTrip: n("busHomeLocalPerTrip"),
+    bikeMaxKm: n("bikeMaxKm"), bikeKmBasis: d.bikeKmBasis, foodMode: d.foodMode, foodFlatPerDay: n("foodFlatPerDay"), receiptRequiredModes: d.receiptRequiredModes,
     kmRate: n("kmRate"), maxTripKm: n("maxTripKm"), longDistanceWarnKm: n("longDistanceWarnKm"), transportModes: d.transportModes,
     localAllowance: { amount: n("localAllowance.amount"), unit: d["localAllowance.unit"] },
     breakfast: meal("breakfast"), lunch: meal("lunch"), dinner: meal("dinner"), dailyFoodMax: n("dailyFoodMax"), mealMinOverlapMinutes: n("mealMinOverlapMinutes"),
@@ -152,6 +158,22 @@ export function RateSettings() {
             {num("maxTripKm", "Flag trips above", "km in one trip")}
             {num("longDistanceWarnKm", "Long-distance warning", "km: shown as a warning")}
           </Panel>
+          <Panel title="Recce day and shops" hint="The engine fits shops into this working day. A far area loses the drive time, so fewer shops fit and a night away may be needed.">
+            <Field label="Recce day starts" htmlFor="rt-ws" error={errors.workStart}><Input id="rt-ws" type="time" value={String(d.workStart)} onChange={(e) => set("workStart", e.target.value)} /></Field>
+            <Field label="Recce day ends" htmlFor="rt-we" error={errors.workEnd}><Input id="rt-we" type="time" value={String(d.workEnd)} onChange={(e) => set("workEnd", e.target.value)} /></Field>
+            {num("minutesPerShop", "Minutes for one shop", `a full day holds ${Math.max(0, Math.floor(((Number(String(d.workEnd).slice(0, 2)) * 60 + Number(String(d.workEnd).slice(3))) - (Number(String(d.workStart).slice(0, 2)) * 60 + Number(String(d.workStart).slice(3)))) / Math.max(15, Number(d.minutesPerShop) || 90)))} shops`, true)}
+            {num("avgSpeedKmph", "Average speed", "km/h, to turn distance into drive time", true)}
+          </Panel>
+          <Panel title="By bus: local travel" hint="When the first shop is beyond the bike limit the team goes by bus. Local bus / auto / bike taxi at the shops is added as an approximate amount instead of fuel.">
+            {num("localBusPerDay", "Local travel at the shop area", "₹ per field day")}
+            {num("busHomeLocalPerTrip", "Bus stand / start location to office, both ends", "₹ once per trip")}
+          </Panel>
+          <Panel title="Bike limit" hint="A bike claim above this distance cannot be submitted; the person must use Bus / Train legs. A car is not limited here.">
+            {num("bikeMaxKm", "Bike allowed up to", "km")}
+            <Field label="Limit is counted" htmlFor="rt-bkb" hint={d.bikeKmBasis === "ONE_WAY" ? `One way, so up to ${Number(d.bikeMaxKm || 0) * 2} km in a round trip` : "The whole distance of the claim"}>
+              <Select id="rt-bkb" value={String(d.bikeKmBasis)} onChange={(e) => set("bikeKmBasis", e.target.value)}><option value="ONE_WAY">One way (home to area)</option><option value="DAY_TOTAL">Whole claim distance</option></Select>
+            </Field>
+          </Panel>
           <Panel title="Transport modes" hint="Modes an employee may choose in a trip.">
             <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
               {MODES.map(([k, l]) => {
@@ -175,6 +197,12 @@ export function RateSettings() {
 
       {tab === "food" && (
         <div className="space-y-2.5">
+          <Panel title="How food is worked out" hint="Meal windows count each meal the trip overlaps. Flat gives one fixed amount for every calendar day of the trip (for example the ₹300 per recce day on the paper claim).">
+            <Field label="Food is worked out" htmlFor="rt-fm" className="sm:col-span-2">
+              <Select id="rt-fm" value={String(d.foodMode)} onChange={(e) => set("foodMode", e.target.value)}><option value="MEAL_WINDOWS">By meal windows</option><option value="DAILY_FLAT">One flat amount per day</option></Select>
+            </Field>
+            {d.foodMode === "DAILY_FLAT" && num("foodFlatPerDay", "Flat food per day", "₹ (not above the daily maximum)")}
+          </Panel>
           <Panel title="Meal windows and allowances" hint="A meal is suggested when the trip overlaps its window for at least the minimum time, counted for every calendar date of the trip.">
             {MEALS.map((m) => (
               <div key={m} className="grid grid-cols-3 gap-2 rounded-lg bg-muted/60 p-2 sm:col-span-2 lg:col-span-4 lg:grid-cols-[110px_1fr_1fr_1fr]">
@@ -233,6 +261,14 @@ export function RateSettings() {
           <Panel title="Bills and approval" hint="One bill-free amount, and the claim total that needs one more approval.">
             {num("receiptRequiredAbove", "Bill required above", "₹ for any single expense")}
             {num("adminApprovalAbove", "Additional approval above", "₹ claim total")}
+          </Panel>
+          <Panel title="Bill always needed for" hint="Tick the travel modes whose bill is mandatory even for a small amount (bus ticket, auto receipt). Others need a bill only above the amount set here.">
+            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
+              {MODES.filter(([k]) => k !== "OWN_VEHICLE").map(([k, l]) => {
+                const on = (d.receiptRequiredModes as string[]).includes(k);
+                return <button key={k} type="button" aria-pressed={on} onClick={() => set("receiptRequiredModes", (on ? (d.receiptRequiredModes as string[]).filter((m) => m !== k) : [...(d.receiptRequiredModes as string[]), k]).sort())} className={cn("rounded-full border px-3 py-1 text-sm", on ? "border-navy bg-navy text-white" : "border-border bg-surface text-muted-foreground hover:bg-muted")}>{l}</button>;
+              })}
+            </div>
           </Panel>
         </div>
       )}

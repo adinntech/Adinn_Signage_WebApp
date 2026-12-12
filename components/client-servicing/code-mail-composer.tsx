@@ -11,11 +11,10 @@ import { CODE_LABEL, useSaveCodeDraft, useSendCodes, type CodeKind, type CodesOv
 import { newRequestKey } from "@/lib/api/sales";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { MAIL_ATTACH_ACCEPT, MAIL_ATTACH_MAX_FILES, mailAttachmentProblem } from "@/lib/mail-attachments";
 
 export type SendMode = "COMBINED" | "SEPARATE";
 const KINDS: CodeKind[] = ["CLIENT_CODE", "PROJECT_CODE"];
-const ACCEPT = [".pdf", ".jpg", ".jpeg", ".png", ".webp"];
-const MAX_MB = 25;
 const fp = (name: string, size: number) => `${name.trim().toLowerCase()}|${size}`;
 
 type TemplateKey = "COMBINED" | CodeKind;
@@ -60,12 +59,12 @@ export function CodeMailComposer({ data: d, initialKinds, initialMode, enclosed,
 
   const addFiles = (list: FileList | null) => {
     const picked = Array.from(list ?? []);
-    const bad = picked.find((f) => !ACCEPT.some((x) => f.name.toLowerCase().endsWith(x)) || f.size > MAX_MB * 1024 * 1024);
-    if (bad) return toast(`${bad.name}: only PDF or images up to ${MAX_MB} MB`, "error");
+    const problem = mailAttachmentProblem(picked, files.length, files.reduce((n, f) => n + f.size, 0));
+    if (problem) return toast(problem, "error");
     const have = new Set(files.map((f) => fp(f.name, f.size)));
     const fresh = picked.filter((f) => !have.has(fp(f.name, f.size)));
     if (fresh.length < picked.length) toast("A file with the same name and size is already attached", "error");
-    if (files.length + fresh.length > 10) return toast("At most 10 files", "error");
+    if (files.length + fresh.length > MAIL_ATTACH_MAX_FILES) return toast(`At most ${MAIL_ATTACH_MAX_FILES} files can be attached to one mail.`, "error");
     setFiles([...files, ...fresh]);
   };
   const attached = files.length + docIds.length;
@@ -198,7 +197,7 @@ export function CodeMailComposer({ data: d, initialKinds, initialMode, enclosed,
                         <Button size="sm" variant="outline" onClick={() => input.current?.click()}>
                           <FilePlus2 className="size-4" aria-hidden /> Add Files
                         </Button>
-                        <input ref={input} type="file" multiple hidden accept={ACCEPT.join(",")} onChange={(e) => (addFiles(e.target.files), (e.target.value = ""))} />
+                        <input ref={input} type="file" multiple hidden accept={MAIL_ATTACH_ACCEPT} onChange={(e) => (addFiles(e.target.files), (e.target.value = ""))} />
                       </div>
                       <ul className="max-h-72 flex-1 divide-y divide-border overflow-auto">
                         {d.client.documents
@@ -227,7 +226,7 @@ export function CodeMailComposer({ data: d, initialKinds, initialMode, enclosed,
                             </button>
                           </li>
                         ))}
-                        {attached === 0 && <li className="px-4 py-8 text-center text-sm text-muted-foreground">No files attached. PDF or images, up to 10.</li>}
+                        {attached === 0 && <li className="px-4 py-8 text-center text-sm text-muted-foreground">No files attached. Up to 8 files of 8 MB each: PDF, Excel, Word, PowerPoint or images.</li>}
                       </ul>
                       {d.client.documents.some((x) => !docIds.includes(x.fileId)) && (
                         <div className="border-t border-border px-4 py-3">
