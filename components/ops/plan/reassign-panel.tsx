@@ -10,7 +10,8 @@ import { Modal } from "@/components/ui/modal";
 import { ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { useChoosePlan, useLegOptions, type PlanLeg } from "@/lib/api/costing";
+import { useChoosePlan, useLegOptions, useSplitToVendor, type LegOptionVendor, type PlanLeg } from "@/lib/api/costing";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useVendorWorkload, type PlanItem, type PlanVersionView, type StaffLoad } from "@/lib/api/planApproval";
 import { cn } from "@/lib/utils";
 import { inr } from "./leg-card";
@@ -34,6 +35,8 @@ export function rejectedFixes(latest: PlanVersionView | undefined, legs: PlanLeg
   return (latest?.items ?? []).filter((i) => i.status === "REJECTED").map((item) => {
     const leg = legs.find((l) => l.key === item.legKey);
     let now: string | null = null;
+    const split = legs.find((l) => l.splitFrom === item.key);
+    if (split) return { item, leg, now: `${split.vendorName ?? "Vendor"} (${split.name})` };
     if (leg?.channel === "VENDOR" && (item.kind === "IN_HOUSE" || leg.vendor !== item.vendor)) now = leg.vendorName ?? "Vendor";
     if (leg?.channel === "IN_HOUSE") {
       const rows = people[leg.key] ?? [];
@@ -61,15 +64,24 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
   const locked = latest.items.filter((i) => i.status !== "REJECTED");
   const toast = useToast();
   const choose = useChoosePlan(projectId);
+  const splitTo = useSplitToVendor(projectId);
   const [applying, setApplying] = useState<string | null>(null);
   // "Approve suggestion": give the whole area to the vendor the Head suggested, in one click (same as picking it in Reassign).
-  const applySuggestion = async (item: PlanItem, vendorId: string, vendorName: string) => {
+  // A shared area: only this person's shops become a new area for the vendor; the others keep their lines.
+  const applySuggestion = async (item: PlanItem, vendorId: string, vendorName: string, shared: boolean) => {
     setApplying(item.key);
     try {
-      await choose.mutateAsync({ areaKey: item.legKey, channel: "VENDOR", vendorId });
-      const next = { ...people };
-      delete next[item.legKey];
-      onPeople(next);
+      const split = legs.find((l) => l.splitFrom === item.key);
+      if (split) await choose.mutateAsync({ areaKey: split.key, channel: "VENDOR", vendorId });
+      else if (shared) {
+        await splitTo.mutateAsync({ lineKey: item.key, vendorId });
+        onPeople({ ...people, [item.legKey]: (people[item.legKey] ?? []).filter((p) => p.userId !== item.employee) });
+      } else {
+        await choose.mutateAsync({ areaKey: item.legKey, channel: "VENDOR", vendorId });
+        const next = { ...people };
+        delete next[item.legKey];
+        onPeople(next);
+      }
       toast(`${item.legName ?? item.legKey} → ${vendorName}`);
     } catch (e) {
       toast(errorMessage(e), "error");
@@ -89,7 +101,8 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
           const r = rejectionOf(item);
           const sv = r?.suggestedVendor ?? null;
           const shared = latest.items.some((i) => i.legKey === item.legKey && i.key !== item.key && i.status !== "REJECTED");
-          const applied = !!sv && leg?.channel === "VENDOR" && leg.vendor === sv;
+          const splitLeg = legs.find((l) => l.splitFrom === item.key);
+          const applied = !!sv && ((leg?.channel === "VENDOR" && leg.vendor === sv) || splitLeg?.vendor === sv);
           return (
             <div key={item.key} className={cn("overflow-hidden rounded-xl border text-[13px] shadow-soft", now ? "border-[#bbf0d3] bg-[#f3fcf7]" : "border-border bg-white")}>
               <div className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -113,8 +126,8 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
                     <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-approval/40 bg-[#fff7ed] px-3 py-1.5 text-xs text-approval">
                       <Lightbulb className="size-3.5" aria-hidden /> Head Suggestion: <strong>{r.suggestedVendorName}</strong>
                       {applied ? <span className="inline-flex items-center gap-1 rounded-md bg-finance/10 px-2 py-0.5 font-semibold text-finance"><Check className="size-3" aria-hidden /> Applied</span>
-                        : !shared && leg && (
-                          <button type="button" disabled={applying === item.key} onClick={() => applySuggestion(item, sv, r.suggestedVendorName!)} className="rounded-md border border-approval/50 bg-[#ffedd5] px-2 py-0.5 font-semibold text-[#9a3412] hover:bg-[#fed7aa] disabled:opacity-60">
+                        : leg && (
+                          <button type="button" disabled={applying === item.key} onClick={() => applySuggestion(item, sv, r.suggestedVendorName!, shared)} title={shared ? `Only ${item.employeeName ?? "this person"}'s ${item.shops} shops become a new area for this vendor` : undefined} className="rounded-md border border-approval/50 bg-[#ffedd5] px-2 py-0.5 font-semibold text-[#9a3412] hover:bg-[#fed7aa] disabled:opacity-60">
                             {applying === item.key ? "Applying…" : "Approve Suggestion"}
                           </button>
                         )}
@@ -126,7 +139,7 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
               </div>
               {sv && r?.suggestedVendorName && (
                 <p className="border-t border-border bg-[#F8FAFC] px-4 py-2 text-xs text-muted-foreground">
-                  Suggested Vendor: <strong className="text-navy">{r.suggestedVendorName}</strong> (Recommended by Head){shared ? " · this area is shared with other people, so give this share to another person" : ""}
+                  Suggested Vendor: <strong className="text-navy">{r.suggestedVendorName}</strong> (Recommended by Head){shared ? ` · shared area: approving it moves only these ${item.shops} shops to a new area for the vendor; the others stay as they are` : ""}
                 </p>
               )}
             </div>
@@ -149,7 +162,7 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
 }) {
   const toast = useToast();
   const choose = useChoosePlan(projectId);
-  const opts = useLegOptions(projectId, item.legKey);
+  const splitTo = useSplitToVendor(projectId);
   const vload = useVendorWorkload(projectId);
   const vloadOf = new Map((vload.data ?? []).map((v) => [v.id, v]));
   const [detail, setDetail] = useState<string | null>(null);
@@ -157,15 +170,21 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
   const r = rejectionOf(item);
   // A split in-house area: the other people's lines stay, so only another person can take this share (a vendor needs the whole area).
   const shared = latest.items.some((i) => i.legKey === item.legKey && i.key !== item.key && i.status !== "REJECTED");
+  // Already split off to a vendor (a new area): changing the vendor changes that area.
+  const splitLeg = legs.find((l) => l.splitFrom === item.key);
+  // Vendor tab: the recce engine's list. A shared area is priced for this share's shops.
+  const priceFor = shared || splitLeg ? { shops: item.shops } : {};
+  const opts = useLegOptions(projectId, item.legKey, priceFor);
+  const [confirmSplit, setConfirmSplit] = useState(false);
   const rec = opts.data?.recommended;
   // "Change again": what was already chosen for this rejected line (shown, ticked and listed first).
   const others = new Set(latest.items.filter((i) => i.legKey === item.legKey && i.key !== item.key && i.status !== "REJECTED").map((i) => i.employee));
-  const curVendor = leg.channel === "VENDOR" && leg.vendor && !(item.kind === "VENDOR" && leg.vendor === item.vendor) ? leg.vendor : null;
+  const curVendor = splitLeg?.vendor ?? (leg.channel === "VENDOR" && leg.vendor && !(item.kind === "VENDOR" && leg.vendor === item.vendor) ? leg.vendor : null);
   const curPerson = leg.channel === "IN_HOUSE" && !(people[item.legKey] ?? []).some((p) => p.userId === item.employee)
     ? (people[item.legKey] ?? []).find((p) => p.userId && !others.has(p.userId))?.userId ?? null : null;
   const current = curVendor ?? curPerson;
-  const curName = curVendor ? leg.vendorName ?? "Vendor" : curPerson ? staff?.find((s) => s.id === curPerson)?.name ?? "Person" : null;
-  const [tab, setTab] = useState<"IN_HOUSE" | "VENDOR">(curVendor ? "VENDOR" : curPerson ? "IN_HOUSE" : shared ? "IN_HOUSE" : r?.suggestedVendor ? "VENDOR" : item.kind === "IN_HOUSE" ? "VENDOR" : "IN_HOUSE");
+  const curName = curVendor ? (splitLeg ?? leg).vendorName ?? "Vendor" : curPerson ? staff?.find((s) => s.id === curPerson)?.name ?? "Person" : null;
+  const [tab, setTab] = useState<"IN_HOUSE" | "VENDOR">(curVendor ? "VENDOR" : curPerson ? "IN_HOUSE" : r?.suggestedVendor ? "VENDOR" : item.kind === "IN_HOUSE" ? "VENDOR" : "IN_HOUSE");
   const [pick, setPick] = useState<string>(current ?? "");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
@@ -175,16 +194,24 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
   const onLeg = new Set((people[item.legKey] ?? []).map((p) => p.userId).filter((id) => id !== item.employee && id !== curPerson));
   const staffList = (staff ?? []).filter((s) => s.id !== item.employee && !onLeg.has(s.id) && match(`${s.name} ${s.employeeId ?? ""}`))
     .sort((a, b) => Number(b.id === curPerson) - Number(a.id === curPerson));
-  const vendors = (opts.data?.vendors ?? [])
-    .filter((v) => !(item.kind === "VENDOR" && v.vendorId === item.vendor) && match(`${v.name} ${v.place ?? ""}`))
-    .sort((a, b) => Number(b.vendorId === curVendor) - Number(a.vendorId === curVendor) || Number(b.vendorId === r?.suggestedVendor) - Number(a.vendorId === r?.suggestedVendor));
+  const rank = (a: LegOptionVendor, b: LegOptionVendor) => Number(b.vendorId === curVendor) - Number(a.vendorId === curVendor) || Number(b.vendorId === r?.suggestedVendor) - Number(a.vendorId === r?.suggestedVendor);
+  const notOld = (v: LegOptionVendor) => !(item.kind === "VENDOR" && v.vendorId === item.vendor);
+  const vendors = (opts.data?.vendors ?? []).filter((v) => notOld(v) && match(`${v.name} ${v.place ?? ""}`)).sort(rank);
+  const pickedVendor = opts.data?.vendors.find((v) => v.vendorId === pick);
   const inhouseAmount = item.kind === "IN_HOUSE" ? item.amount : opts.data?.inHouse.total;
 
   const save = async () => {
     if (!pick) return;
+    // A shared area: the vendor gets only this share as a new area (asked first).
+    if (tab === "VENDOR" && shared && !splitLeg && !confirmSplit) return setConfirmSplit(true);
     setBusy(true);
     try {
-      if (tab === "VENDOR") {
+      if (tab === "VENDOR" && splitLeg) {
+        await choose.mutateAsync({ areaKey: splitLeg.key, channel: "VENDOR", vendorId: pick });
+      } else if (tab === "VENDOR" && shared) {
+        await splitTo.mutateAsync({ lineKey: item.key, vendorId: pick });
+        onPeople({ ...people, [item.legKey]: (people[item.legKey] ?? []).filter((p) => p.userId !== item.employee) });
+      } else if (tab === "VENDOR") {
         await choose.mutateAsync({ areaKey: item.legKey, channel: "VENDOR", vendorId: pick });
         const next = { ...people };
         delete next[item.legKey];
@@ -201,8 +228,38 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
       toast(errorMessage(e), "error");
     } finally {
       setBusy(false);
+      setConfirmSplit(false);
     }
   };
+
+  const vendorList = (list: LegOptionVendor[]) => (
+    <ul className="space-y-3" role="radiogroup" aria-label="Vendor">
+      {list.map((v) => (
+        <li key={v.vendorId} className={card(pick === v.vendorId)}>
+          <button type="button" role="radio" aria-checked={pick === v.vendorId} onClick={() => setPick(v.vendorId)} className="flex w-full flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 text-left">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#f1e6ff] text-vendor"><Store className="size-5" aria-hidden /></span>
+            <span className="min-w-0 flex-1 basis-60">
+              <span className="block text-[15px] font-bold text-navy">{v.name}<span className="text-[13px] font-normal text-muted-foreground">{v.place ? ` · ${v.place}` : ""}{v.nearKm != null ? ` · ~${v.nearKm} km` : ""}</span></span>
+              <span className="mt-1 flex flex-wrap gap-1">
+                {v.vendorId === r?.suggestedVendor && <Badge dot tone="warning">Suggested by Head</Badge>}
+                {rec?.vendorId === v.vendorId && <Badge dot tone="info">Engine pick</Badge>}
+                {v.tags.map((t) => <Badge key={t} tone={t === "Busy" ? "danger" : t.startsWith("Increase") ? "warning" : "neutral"}>{t.startsWith("Increase") ? `${t} · company rate used` : t}</Badge>)}
+              </span>
+              {vloadOf.get(v.vendorId) && <VendorStats v={vloadOf.get(v.vendorId)!} className="mt-1.5" />}
+            </span>
+            <span className="flex flex-col items-end gap-1 text-right">
+              {v.vendorId === curVendor && currentTag}
+              {pick === v.vendorId && selected}
+              <span className="block text-[15px] font-bold tabular-nums text-navy">{inr(v.total)}</span>
+              <span className="block text-xs text-muted-foreground">{inr(v.perShopRate)} / shop</span>
+            </span>
+          </button>
+          {vloadOf.get(v.vendorId) && <DetailsToggle open={detail === v.vendorId} label="Projects and shops" onClick={() => setDetail(detail === v.vendorId ? null : v.vendorId)} />}
+          {detail === v.vendorId && vloadOf.get(v.vendorId) && <div className="mx-3 mb-3 rounded-xl bg-surface p-3"><VendorDetails v={vloadOf.get(v.vendorId)!} /></div>}
+        </li>
+      ))}
+    </ul>
+  );
 
   const selected = <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#bbf0d3] bg-[#e7f9ef] px-2 py-0.5 text-xs font-semibold text-finance"><Check className="size-3.5" aria-hidden />Selected</span>;
   const currentTag = <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#eef4ff] px-2 py-0.5 text-xs font-semibold text-royal">Current choice</span>;
@@ -249,6 +306,7 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
           <Input aria-label="Search" className="h-10 rounded-xl pl-9" placeholder={tab === "IN_HOUSE" ? "Search name or employee ID…" : "Search vendor or place…"} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
 
+        {tab === "IN_HOUSE" && splitLeg && <p className="rounded-xl border border-[#e9d5ff] bg-[#faf5ff] p-3 text-[13px] text-navy">These shops are now a separate vendor area (<strong>{splitLeg.name}</strong> · {splitLeg.vendorName ?? "Vendor"}). Change its vendor in the Vendor tab.</p>}
         {tab === "IN_HOUSE" ? (
           !staff ? <RowsSkeleton rows={4} />
             : !staffList.length ? <p className="py-6 text-center text-sm text-muted-foreground">No other in-house recce login to choose.</p>
@@ -270,42 +328,24 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
                 ))}
               </ul>
             )
-        ) : shared ? (
-          <p className="rounded-xl border border-[#fcd5a8] bg-[#fff7ed] p-3 text-sm text-approval">This area is shared with other people whose lines are approved or waiting. A vendor must take the whole area, so choose another in-house person for this share.</p>
-        ) : opts.isPending ? <RowsSkeleton rows={4} />
-          : opts.isError ? <ErrorState error={opts.error} onRetry={() => opts.refetch()} title="Could not load the vendors" />
-          : !vendors.length ? <p className="py-6 text-center text-sm text-muted-foreground">No other vendor with a price for this area.</p>
-          : (
-            <ul className="space-y-3" role="radiogroup" aria-label="Vendor">
-              {vendors.map((v) => (
-                <li key={v.vendorId} className={card(pick === v.vendorId)}>
-                  <button type="button" role="radio" aria-checked={pick === v.vendorId} onClick={() => setPick(v.vendorId)} className="flex w-full flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 text-left">
-                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#f1e6ff] text-vendor"><Store className="size-5" aria-hidden /></span>
-                    <span className="min-w-0 flex-1 basis-60">
-                      <span className="block text-[15px] font-bold text-navy">{v.name}<span className="text-[13px] font-normal text-muted-foreground">{v.place ? ` · ${v.place}` : ""}{v.nearKm != null ? ` · ~${v.nearKm} km` : ""}</span></span>
-                      {(v.vendorId === r?.suggestedVendor || rec?.vendorId === v.vendorId || v.tags.length > 0) && (
-                        <span className="mt-1 flex flex-wrap gap-1">
-                          {v.vendorId === r?.suggestedVendor && <Badge dot tone="warning">Suggested by Head</Badge>}
-                          {rec?.vendorId === v.vendorId && <Badge dot tone="info">Engine pick</Badge>}
-                          {v.tags.map((t) => <Badge key={t} tone={t === "Busy" ? "danger" : "neutral"}>{t}</Badge>)}
-                        </span>
-                      )}
-                      {vloadOf.get(v.vendorId) && <VendorStats v={vloadOf.get(v.vendorId)!} className="mt-1.5" />}
-                    </span>
-                    <span className="flex flex-col items-end gap-1 text-right">
-                      {v.vendorId === curVendor && currentTag}
-                      {pick === v.vendorId && selected}
-                      <span className="block text-[15px] font-bold tabular-nums text-navy">{inr(v.total)}</span>
-                      <span className="block text-xs text-muted-foreground">{inr(v.perShopRate)} / shop</span>
-                    </span>
-                  </button>
-                  {vloadOf.get(v.vendorId) && <DetailsToggle open={detail === v.vendorId} label="Projects and shops" onClick={() => setDetail(detail === v.vendorId ? null : v.vendorId)} />}
-                  {detail === v.vendorId && vloadOf.get(v.vendorId) && <div className="mx-3 mb-3 rounded-xl bg-surface p-3"><VendorDetails v={vloadOf.get(v.vendorId)!} /></div>}
-                </li>
-              ))}
-            </ul>
-          )}
+        ) : (
+          <div className="space-y-3">
+            {(shared || splitLeg) && (
+              <p className="rounded-xl border border-[#cfe0ff] bg-[#eef4ff] p-3 text-[13px] text-navy">
+                {splitLeg ? <>This share is already a separate area (<strong>{splitLeg.name}</strong>). The vendor you pick takes it.</>
+                  : <>This area is shared with other people whose lines are approved or waiting. The vendor you pick gets <strong>only these {item.shops} shops</strong> as a new area; the others stay as they are. Prices are for {item.shops} shops.</>}
+              </p>
+            )}
+            {opts.isPending ? <RowsSkeleton rows={4} />
+              : opts.isError ? <ErrorState error={opts.error} onRetry={() => opts.refetch()} title="Could not load the vendors" />
+              : !vendors.length ? <p className="py-6 text-center text-sm text-muted-foreground">The recce engine has no other vendor with a cost for this area. Add vendor costs in Vendors → Vendors with cost.</p>
+              : vendorList(vendors)}
+          </div>
+        )}
       </div>
+      <ConfirmDialog open={confirmSplit} onOpenChange={(o) => !o && setConfirmSplit(false)} title={`Give ${item.shops} shops to ${pickedVendor?.name ?? "this vendor"}?`}
+        description={`Only ${item.employeeName ?? "this person"}'s ${item.shops} shops of ${item.legName ?? item.legKey} become a new area for the vendor. The other people in this area keep their shops and approvals. The new area goes to the Head with the next version.`}
+        confirmLabel="Yes, make a new area" loading={busy} onConfirm={save} />
     </Modal>
   );
 }

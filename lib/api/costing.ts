@@ -37,6 +37,8 @@ export interface PlanLeg {
   autoSelected?: boolean;
   /** A group of nearby shops made by the smart plan (its shops can be added or removed). */
   clustered?: boolean;
+  /** Split off: the rejected in-house line (IN_HOUSE:<area>:<user>) whose shops became this vendor area. */
+  splitFrom?: string | null;
   name: string;
   district?: string;
   shops: number;
@@ -110,15 +112,21 @@ export interface LegLinks { key: string; shops: number; days: { day: number; sto
 export const fetchLegLinks = (pid: string, legKey: string) => api<LegLinks>(`/projects/${pid}/cost/legs/${encodeURIComponent(legKey)}/map-links`);
 
 /** The recce engine's list for one area (used to reassign a rejected line): in-house cost and every priced vendor. */
-export interface LegOptionVendor { vendorId: string; name: string; place: string | null; covers: boolean; nearKm: number | null; busy: boolean; perShopRate: number; total: number; perShop: number; tags: string[] }
+export interface LegOptionVendor { vendorId: string; name: string; place: string | null; covers: boolean; nearKm: number | null; busy: boolean; perShopRate: number; total: number; perShop: number; tags: string[]; /** Has its own rate card (else the company rate). */ hasRate?: boolean; serviceAreas?: string[] }
 export interface LegOptions {
   key: string; name: string; shops: number; channel: Channel | null; vendorId: string | null;
   inHouse: { total: number; perShop: number; days: number; nights: number };
   recommended: { channel: Channel; vendorId: string | null };
   vendors: LegOptionVendor[];
 }
-export const useLegOptions = (pid: string, legKey: string | null) =>
-  useQuery({ queryKey: ["cost", pid, "options", legKey], queryFn: () => api<LegOptions>(`/projects/${pid}/cost/legs/${encodeURIComponent(legKey!)}/options`), enabled: !!pid && !!legKey });
+/** `all`: every active vendor (manual choice). `shops`: priced for one person's share of a split area. */
+export const useLegOptions = (pid: string, legKey: string | null, o: { all?: boolean; shops?: number } = {}) => {
+  const p = new URLSearchParams();
+  if (o.all) p.set("all", "1");
+  if (o.shops) p.set("shops", String(o.shops));
+  const qs = p.toString();
+  return useQuery({ queryKey: ["cost", pid, "options", legKey, qs], queryFn: () => api<LegOptions>(`/projects/${pid}/cost/legs/${encodeURIComponent(legKey!)}/options${qs ? `?${qs}` : ""}`), enabled: !!pid && !!legKey });
+};
 
 /** The real road route (Google, two-wheeler) through shops in order and back to the start. `ok: false` carries the reason, never a made-up line. */
 export type RoadPath = { stops: number; missing: number } & ({ ok: true; provider: string | null; mode: string | null; km: number; minutes: number; path: [number, number][]; /** Per shop: `pin` = the exact spot of its address (like the Google Maps pin), `road` = where the road line meets it. */ stopsAt: { siteId: string; pin: { lat: number; lng: number }; road: { lat: number; lng: number }; exact: boolean }[]; /** Where the road line starts, in front of the start point. */ originRoad: { lat: number; lng: number } | null; /** What Google calls the spot the start point sits on. */ originAddress: string | null } | { ok: false; issue: string });
@@ -314,6 +322,8 @@ export function useAddBase() {
 export interface TripEdit { tripStart: string; tripEnd: string; stayOverride: boolean | null; stayAmountOverride: number | null; stayReason?: string | null; reason: string }
 export const useEditLegTrip = (pid: string) => usePlanMutation(pid, (v: { key: string; body: TripEdit }) => api<CostView>(`/projects/${pid}/cost/legs/${encodeURIComponent(v.key)}/trip`, { method: "PUT", body: JSON.stringify(v.body) }));
 export const useChoosePlan = (pid: string) => usePlanMutation(pid, (b: { areaKey: string; channel: Channel; vendorId?: string }) => post(`/projects/${pid}/cost/choose`, b));
+/** A rejected in-house share of a shared area becomes a new area for a vendor (the other people keep their lines). */
+export const useSplitToVendor = (pid: string) => usePlanMutation(pid, (b: { lineKey: string; vendorId: string }) => post(`/projects/${pid}/cost/split-to-vendor`, b));
 export const useEditPlanShops = (pid: string) => usePlanMutation(pid, (b: { areaKey: string; add: string[]; remove: string[]; reason: string }) => post(`/projects/${pid}/cost/edit-shops`, b));
 export const useSuggestPlan = (pid: string) =>
   usePlanMutation(pid, (b: { skills: string[]; requireSkills: boolean; apply: boolean; groupBy: "area" | "district"; mode?: PlannerMode; overrides?: Record<string, string>; schedule?: { start: string; end: string } }) => post<SuggestResult>(`/projects/${pid}/cost/suggest`, b));

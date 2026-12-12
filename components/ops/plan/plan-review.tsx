@@ -95,10 +95,11 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
     if (!latest || seeded === latest.versionNo) return;
     setSeeded(latest.versionNo);
     const init: PeoplePick = {};
-    for (const i of latest.items) if (i.kind === "IN_HOUSE" && i.employee) (init[i.legKey] ??= []).push({ userId: i.employee, siteIds: i.siteIds });
+    // A rejected share given to a vendor as a new area (splitFrom) is no longer this person's.
+    for (const i of latest.items) if (i.kind === "IN_HOUSE" && i.employee && !legs.some((l) => l.splitFrom === i.key)) (init[i.legKey] ??= []).push({ userId: i.employee, siteIds: i.siteIds });
     for (const k of Object.keys(init)) if (init[k]!.length === 1) init[k] = [{ userId: init[k]![0]!.userId, siteIds: [] }];
     setPeople(init);
-  }, [latest, seeded]);
+  }, [latest, seeded, legs]);
   const inhouse = toInhouse(legs, people, shops.data);
   // Split in-house areas of the latest sent version: their lines are costed person by person.
   const splitOf = (l: PlanLeg) => (head && latest && l.channel === "IN_HOUSE" ? latest.items.filter((i) => i.legKey === l.key && i.kind === "IN_HOUSE") : []);
