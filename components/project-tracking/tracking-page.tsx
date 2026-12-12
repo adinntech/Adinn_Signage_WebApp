@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { useTrackingOverview, useTrackingShops, type TrackingOverview, type TrackMember } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { AllocationTabs } from "./allocation-tabs";
+import { ProjectLifecycles } from "./project-lifecycle";
 import { ExportBar } from "./export-bar";
 import { MindMap, type MapOpen } from "./mind-map";
 import { RecceBillsPanel } from "./recce-bills";
@@ -182,7 +183,7 @@ export function ProjectTrackingPage() {
                   </div>
                 </div>
               )}
-              {tab === "allocation" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><AllocationTabs data={d} onSelect={openMember} /></div>}
+              {tab === "allocation" && <div className="space-y-4"><div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><AllocationTabs data={d} onSelect={openMember} /></div><ProjectLifecycles projectId={d.project.id} /></div>}
               {tab === "shops" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><ShopsTable key={`all-${d.project.id}`} data={d} onOpen={(s) => openShop(s.siteId, s.siteCode)} /></div>}
               {tab === "approvals" && (
                 <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
