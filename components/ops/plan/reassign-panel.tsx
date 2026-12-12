@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowLeftRight, Building2, Check, CheckCircle2, ChevronDown, Home, Lightbulb, Lock, RefreshCw, Search, Settings2, Store, UserRound, Users, XCircle } from "lucide-react";
+import { formatDateTime } from "@/lib/format";
+import { AlertTriangle, ArrowLeftRight, Building2, Check, CheckCircle2, ChevronDown, Home, Lightbulb, Lock, RefreshCw, Search, Settings2, Store, UserRound, Users, X, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,23 +59,76 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
   const nameOf = useMemo(() => { const m = new Map((staff ?? []).map((s) => [s.id, s.name])); return (id: string) => m.get(id) ?? "Person"; }, [staff]);
   const fixes = rejectedFixes(latest, legs, people, nameOf);
   const locked = latest.items.filter((i) => i.status !== "REJECTED");
+  const toast = useToast();
+  const choose = useChoosePlan(projectId);
+  const [applying, setApplying] = useState<string | null>(null);
+  // "Approve suggestion": give the whole area to the vendor the Head suggested, in one click (same as picking it in Reassign).
+  const applySuggestion = async (item: PlanItem, vendorId: string, vendorName: string) => {
+    setApplying(item.key);
+    try {
+      await choose.mutateAsync({ areaKey: item.legKey, channel: "VENDOR", vendorId });
+      const next = { ...people };
+      delete next[item.legKey];
+      onPeople(next);
+      toast(`${item.legName ?? item.legKey} → ${vendorName}`);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      setApplying(null);
+    }
+  };
+  const open_ = fixes.filter((f) => !f.now).length;
 
   return (
     <section className="overflow-hidden rounded-2xl border border-[#f5c2c2] bg-[#fffafa] shadow-soft">
-      <SectionHead icon={XCircle} tone="loss" title={`Rejected areas · V${latest.versionNo}`} sub="Give each rejected area to another in-house person or vendor here (no need to go back). Approved and waiting areas stay as they are." className="pb-2" />
+      <SectionHead icon={AlertTriangle} tone="loss" className="pb-2"
+        title={<span className="inline-flex flex-wrap items-center gap-2">Rejected Areas · V{latest.versionNo}{open_ > 0 && <span className="rounded-md border border-loss/30 bg-loss/10 px-2 py-0.5 text-[11px] font-semibold text-loss">Action Required</span>}</span>}
+        sub="Assign each rejected area to another in-house person or vendor (no need to go back). Approved and waiting areas stay as they are." />
       <div className="space-y-2.5 px-4 pb-3">
         {fixes.map(({ item, leg, now }) => {
           const r = rejectionOf(item);
+          const sv = r?.suggestedVendor ?? null;
+          const shared = latest.items.some((i) => i.legKey === item.legKey && i.key !== item.key && i.status !== "REJECTED");
+          const applied = !!sv && leg?.channel === "VENDOR" && leg.vendor === sv;
           return (
-            <div key={item.key} className={cn("flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-[13px]", now ? "border-[#bbf0d3] bg-[#f3fcf7]" : "border-border bg-white")}>
-              <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", item.kind === "IN_HOUSE" ? "bg-[#e7f9ef]" : "bg-[#f1e6ff]", item.kind === "IN_HOUSE" ? "text-finance" : "text-vendor")}>{item.kind === "IN_HOUSE" ? <Home className="size-5" aria-hidden /> : <Building2 className="size-5" aria-hidden />}</span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-navy">{item.legName ?? item.legKey} <span className="font-normal text-muted-foreground">· {item.shops} shops · was <span className="line-through">{item.employeeName ?? item.vendorName ?? "-"}</span></span></p>
-                {r && <p className="mt-0.5 text-xs text-loss">{r.stage === "CMD" ? "CMD" : "Operation Head"}: “{r.comment ?? "Rejected"}”{r.byName ? ` · ${r.byName}` : ""}</p>}
-                {r?.suggestedVendorName && <p className="flex items-center gap-1 text-xs text-approval"><Lightbulb className="size-3.5" aria-hidden /> Head suggests <strong>{r.suggestedVendorName}</strong></p>}
+            <div key={item.key} className={cn("overflow-hidden rounded-xl border text-[13px] shadow-soft", now ? "border-[#bbf0d3] bg-[#f3fcf7]" : "border-border bg-white")}>
+              <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className={cn("grid size-10 shrink-0 place-items-center self-start rounded-xl", item.kind === "IN_HOUSE" ? "bg-[#e7f9ef] text-finance" : "bg-[#f1e6ff] text-vendor")}>{item.kind === "IN_HOUSE" ? <Home className="size-5" aria-hidden /> : <Building2 className="size-5" aria-hidden />}</span>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className="text-[15px] font-bold text-navy">{item.legName ?? item.legKey}</span>
+                    <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{item.shops} shops</span>
+                    <span className="text-muted-foreground">·</span>
+                    <span className="font-medium text-navy line-through decoration-red-700 decoration-2" title="Rejected">{item.employeeName ?? item.vendorName ?? "-"}</span>
+                    <span className="inline-flex items-center gap-1 rounded-md border border-loss/30 bg-loss/10 px-2 py-0.5 text-[11px] font-semibold text-loss"><X className="size-3" aria-hidden /> Rejected</span>
+                  </p>
+                  {r && (
+                    <p className="text-xs text-muted-foreground">
+                      {r.stage === "CMD" ? "CMD" : "Operation Head"}: <span className="text-navy">{r.byName ?? "-"}</span>
+                      {r.at && <> · Rejected on <span className="text-navy">{formatDateTime(r.at)}</span></>}
+                      {" "}· Reason: <span className="font-medium text-loss">{r.comment ?? "-"}</span>
+                    </p>
+                  )}
+                  {sv && r?.suggestedVendorName && (
+                    <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-approval/40 bg-[#fff7ed] px-3 py-1.5 text-xs text-approval">
+                      <Lightbulb className="size-3.5" aria-hidden /> Head Suggestion: <strong>{r.suggestedVendorName}</strong>
+                      {applied ? <span className="inline-flex items-center gap-1 rounded-md bg-finance/10 px-2 py-0.5 font-semibold text-finance"><Check className="size-3" aria-hidden /> Applied</span>
+                        : !shared && leg && (
+                          <button type="button" disabled={applying === item.key} onClick={() => applySuggestion(item, sv, r.suggestedVendorName!)} className="rounded-md border border-approval/50 bg-[#ffedd5] px-2 py-0.5 font-semibold text-[#9a3412] hover:bg-[#fed7aa] disabled:opacity-60">
+                            {applying === item.key ? "Applying…" : "Approve Suggestion"}
+                          </button>
+                        )}
+                    </div>
+                  )}
+                </div>
+                {now ? <Badge tone="success" className="font-semibold"><CheckCircle2 className="size-3" aria-hidden />Now: {now}</Badge> : <Badge dot tone="danger" className="font-semibold">Not changed yet</Badge>}
+                <Button size="sm" className="bg-royal px-4 text-white hover:bg-royal/90" disabled={!leg} onClick={() => setOpen(item)}><RefreshCw className="size-3.5" aria-hidden /> {now ? "Change Again" : "Reassign Area"}</Button>
               </div>
-              {now ? <Badge tone="success" className="font-semibold"><CheckCircle2 className="size-3" aria-hidden />Now: {now}</Badge> : <Badge dot tone="danger" className="font-semibold">Not changed yet</Badge>}
-              <Button size="sm" variant="outline" className="border-royal bg-white px-4 text-royal hover:bg-[#eef4ff] hover:text-royal" disabled={!leg} onClick={() => setOpen(item)}><RefreshCw className="size-3.5" aria-hidden /> {now ? "Change again" : "Reassign"}</Button>
+              {sv && r?.suggestedVendorName && (
+                <p className="border-t border-border bg-[#F8FAFC] px-4 py-2 text-xs text-muted-foreground">
+                  Suggested Vendor: <strong className="text-navy">{r.suggestedVendorName}</strong> (Recommended by Head){shared ? " · this area is shared with other people, so give this share to another person" : ""}
+                </p>
+              )}
             </div>
           );
         })}
@@ -82,7 +136,7 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
       {locked.length > 0 && (
         <p className="flex items-start gap-2.5 px-4 pb-4 pt-1 text-xs text-foreground/80">
           <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span>Locked (kept in the next version as they are): {locked.map((i) => `${i.legName ?? i.legKey} → ${i.employeeName ?? i.vendorName ?? "-"} (${i.status === "APPROVED" ? "approved" : "waiting"})`).join(" · ")}</span>
+          <span><strong className="text-navy">Locked &amp; Kept (Approved/Waiting):</strong> {locked.map((i) => `${i.legName ?? i.legKey} → ${i.employeeName ?? i.vendorName ?? "-"} (${i.status === "APPROVED" ? "Approved" : "Waiting"})`).join(" • ")}</span>
         </p>
       )}
       {open && <ReassignModal projectId={projectId} item={open} legs={legs} latest={latest} people={people} onPeople={onPeople} staff={staff} onClose={() => setOpen(null)} />}
