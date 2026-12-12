@@ -3,6 +3,7 @@ import { api, apiBlob, apiPage, saveBlob, type PageMeta } from "@/lib/api";
 import { qs } from "./common";
 import type { Decision, RecceStatus } from "./recceReview";
 import type { ShopContactBlock } from "./shopContact";
+import type { RefusalRow } from "./shopRefusal";
 
 /**
  * Project Tracking (Client Servicing): allocation mind map, shop-wise progress and activity of one project. Reads the same shops
@@ -88,6 +89,8 @@ export interface TrackShop {
   ops: { decision: Decision; decidedAt: string | null } | null;
   /** Shop contact verification (newer servers; null when not allocated). */
   contact?: ShopContactBlock | null;
+  /** Latest shop refusal (visit proof) of this shop, when one exists. */
+  refusal?: RefusalRow | null;
 }
 export interface TrackShopFilters {
   channel?: "all" | Channel;

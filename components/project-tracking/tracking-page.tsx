@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { AllocationTabs } from "./allocation-tabs";
 import { ExportBar } from "./export-bar";
 import { MindMap, type MapOpen } from "./mind-map";
-import { RecceBillsPanel } from "./recce-bills";
+import { RecceBillsSection } from "./vendor-summary";
 import { RecceReturnsPanel } from "./recce-returns";
 import { LastActivity, OverallProgress } from "./progress-activity";
 import { ShopsDrawer, type DrawerTarget } from "./shops-drawer";
@@ -193,7 +193,7 @@ export function ProjectTrackingPage() {
                   <ShopsTable key={`appr-${d.project.id}`} data={d} preset={{ status: "SUBMITTED", approval: "PENDING" }} onOpen={(s) => openShop(s.siteId, s.siteCode)} />
                 </div>
               )}
-              {tab === "bills" && tabs.some((t) => t.key === "bills") && <RecceBillsPanel key={`bills-${d.project.id}`} projectId={d.project.id} />}
+              {tab === "bills" && tabs.some((t) => t.key === "bills") && <RecceBillsSection key={`bills-${d.project.id}`} projectId={d.project.id} />}
               {tab === "returns" && tabs.some((t) => t.key === "returns") && <RecceReturnsPanel key={`returns-${d.project.id}`} projectId={d.project.id} />}
             </TabPanel>
           </div>
