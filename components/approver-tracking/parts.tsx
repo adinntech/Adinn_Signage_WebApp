@@ -3,7 +3,8 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import type { TrackBills, TrackCounts, TrackMoney, TrackProgress } from "@/lib/api/approverTracking";
+import type { TrackBills, TrackCounts, TrackDecision, TrackMoney, TrackProgress } from "@/lib/api/approverTracking";
+import { formatDateTime } from "@/lib/format";
 import { inr } from "@/components/ops/plan/leg-card";
 
 /** Project Tracking (Operation Head / CMD): small shared pieces for the list and the project page. */
@@ -46,7 +47,7 @@ export function CountPills({ c, className }: { c: TrackCounts; className?: strin
     </span>
   );
 }
-export const addCounts = (a: TrackCounts, b: TrackCounts): TrackCounts => ({ approved: a.approved + b.approved, waiting: a.waiting + b.waiting, rejected: a.rejected + b.rejected });
+export const addCounts = (a: TrackCounts, b: TrackCounts): TrackCounts => ({ approved: a.approved + b.approved, waiting: a.waiting + b.waiting, rejected: a.rejected + b.rejected, head: a.head + b.head, cmd: a.cmd + b.cmd });
 
 /** Recce progress: done of shops, with a thin bar. */
 export function ProgressCell({ p }: { p: TrackProgress }) {
@@ -82,3 +83,24 @@ export function BillsCell({ b }: { b: TrackBills | null }) {
 
 export const th = "whitespace-nowrap px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wide text-navy";
 export const td = "px-3 py-2.5 align-top";
+
+const DEC: Record<TrackDecision["decision"], { label: string; cls: string }> = {
+  APPROVED: { label: "Approved", cls: "text-finance" },
+  REJECTED: { label: "Rejected", cls: "text-loss" },
+  VENDOR_CHANGED: { label: "Vendor changed", cls: "text-royal" },
+};
+/** One stage's decision (Signage Head or CMD): what, who, when, comment, vendor change or suggestion. */
+export function DecisionCell({ list, stage }: { list: TrackDecision[]; stage: "HEAD" | "CMD" }) {
+  const d = [...list].reverse().find((x) => x.stage === stage);
+  if (!d) return <span className="text-xs text-muted-foreground">–</span>;
+  const look = DEC[d.decision];
+  return (
+    <div className="min-w-[150px] max-w-[260px] text-xs leading-snug">
+      <p className={cn("font-semibold", look.cls)}>{look.label}</p>
+      <p className="text-muted-foreground">{d.byName ?? "-"} · {formatDateTime(d.at)}</p>
+      {d.decision === "VENDOR_CHANGED" && <p className="text-navy">{d.fromVendorName ?? "-"} → {d.toVendorName ?? "-"}</p>}
+      {d.comment && <p className={cn("mt-0.5 rounded-md px-1.5 py-0.5", d.decision === "REJECTED" ? "bg-loss/10 text-loss" : "bg-muted text-navy")}>{d.comment}</p>}
+      {d.suggestedVendorName && <p className="text-loss">Suggested vendor: {d.suggestedVendorName}</p>}
+    </div>
+  );
+}
