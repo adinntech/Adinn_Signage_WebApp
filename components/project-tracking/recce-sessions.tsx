@@ -1,0 +1,133 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Activity, CheckCircle2, Clock3, Download, MapPin, Timer } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { EmptyState } from "@/components/ui/states";
+import { downloadSessionsExcel, useRecceSessions, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
+import { SessionTracking } from "./session-tracking";
+import { fmtAt } from "./ui";
+
+export const hms = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+};
+export const HEALTH: Record<TrackingHealth, { label: string; color: string; bg: string }> = {
+  TRACKING: { label: "Tracking", color: "#047857", bg: "#ECFDF5" },
+  DELAYED: { label: "Delayed", color: "#B45309", bg: "#FFFBEB" },
+  INTERRUPTED: { label: "Interrupted", color: "#B91C1C", bg: "#FEF2F2" },
+  STOPPED: { label: "Stopped", color: "#475569", bg: "#F1F5F9" },
+  UNKNOWN: { label: "Unknown", color: "#64748B", bg: "#F1F5F9" },
+};
+export const Pill = ({ s }: { s: { label: string; color: string; bg: string } }) => (
+  <span className="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: s.color, background: s.bg }}>{s.label}</span>
+);
+/** One-second clock for the running timers only; every stored time comes from the server. */
+export function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return now;
+}
+const reason: Record<string, string> = { GPS_DISABLED: "GPS was off", PERMISSION_DENIED: "Permission denied", TIMEOUT: "No GPS fix in time", POOR_ACCURACY: "Poor accuracy", SERVICE_INTERRUPTED: "Tracking service interrupted", FORCE_ENDED: "Ended by Operations", NOT_SENT: "Not sent", UNKNOWN: "Unknown" };
+const gpsText = (g: { lat: number; lng: number; accuracy: number }) => `${g.lat.toFixed(5)}, ${g.lng.toFixed(5)} (±${Math.round(g.accuracy)} m)`;
+const Place = ({ g, none }: { g: { lat: number; lng: number; accuracy: number } | null | undefined; none?: string }) =>
+  g ? <a href={`https://www.google.com/maps?q=${g.lat},${g.lng}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#2563EB] hover:underline"><MapPin className="size-3.5 shrink-0" aria-hidden />{gpsText(g)}</a> : <span className="text-[#9CA3AF]">{none ?? "-"}</span>;
+
+const Card = ({ icon: Icon, label, value, tone }: { icon: typeof Clock3; label: string; value: string; tone: string }) => (
+  <div className="flex items-center gap-3 rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
+    <span className="grid size-10 place-items-center rounded-xl" style={{ background: `${tone}1A`, color: tone }}><Icon className="size-5" aria-hidden /></span>
+    <div><p className="text-xs font-medium text-[#6B7280]">{label}</p><p className="text-xl font-bold tabular-nums text-[#111827]">{value}</p></div>
+  </div>
+);
+
+/** Recce Sessions tab of /recce-tracking: one row per Start-to-End session of the selected project. */
+export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { projectId: string; projectCode: string; canForceEnd: boolean }) {
+  const [f, setF] = useState<SessionFilters>({ page: 1, limit: 20 });
+  const [track, setTrack] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const q = useRecceSessions(projectId, f);
+  const now = useNow();
+  const set = (p: Partial<SessionFilters>) => setF((c) => ({ ...c, ...p, page: 1 }));
+  const d = q.data;
+  const th = "bg-[#F9FAFB] px-3 py-2.5 text-left text-xs font-semibold text-[#4B5563]";
+
+  if (track) return <SessionTracking projectId={projectId} projectCode={projectCode} initialSessionId={track} canForceEnd={canForceEnd} onBack={() => setTrack(null)} />;
+
+  const drift = d ? Math.max(0, now - new Date(d.generatedAt).getTime()) : 0; // the active sessions kept running since the answer
+  const shown = (r: RecceSession) => (r.status === "ACTIVE" ? r.applicableMs + drift : r.applicableMs);
+  const total = d ? d.summary.totalDurationMs + d.summary.active * drift : 0;
+  const filtered = !!(f.personId || f.type || f.status || f.from || f.to);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card icon={Timer} label="Total Recce Duration" value={hms(total)} tone="#2563EB" />
+        <Card icon={Activity} label="Active Sessions" value={String(d?.summary.active ?? 0)} tone="#B45309" />
+        <Card icon={CheckCircle2} label="Ended Sessions" value={String(d?.summary.ended ?? 0)} tone="#047857" />
+        <Card icon={Clock3} label="Total Sessions" value={String(d?.summary.total ?? 0)} tone="#7C3AED" />
+      </div>
+      <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
+        <div className="mb-3 flex flex-wrap items-end gap-3">
+          <label className="space-y-1 text-xs font-medium text-[#4B5563]">Person
+            <Select value={f.personId ?? ""} onChange={(e) => set({ personId: e.target.value })} aria-label="Person">
+              <option value="">Everyone</option>
+              {d?.persons.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.type === "VENDOR" ? "Vendor" : "In-house"}</option>)}
+            </Select>
+          </label>
+          <label className="space-y-1 text-xs font-medium text-[#4B5563]">Type
+            <Select value={f.type ?? ""} onChange={(e) => set({ type: e.target.value as SessionFilters["type"] })} aria-label="Type"><option value="">All</option><option value="IN_HOUSE">In-house</option><option value="VENDOR">Vendor</option></Select>
+          </label>
+          <label className="space-y-1 text-xs font-medium text-[#4B5563]">Status
+            <Select value={f.status ?? ""} onChange={(e) => set({ status: e.target.value as SessionFilters["status"] })} aria-label="Status"><option value="">All</option><option value="ACTIVE">Active</option><option value="ENDED">Ended</option></Select>
+          </label>
+          <label className="space-y-1 text-xs font-medium text-[#4B5563]">From
+            <input type="date" value={f.from ?? ""} max={f.to || undefined} onChange={(e) => set({ from: e.target.value })} className="block h-10 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="From date" />
+          </label>
+          <label className="space-y-1 text-xs font-medium text-[#4B5563]">To
+            <input type="date" value={f.to ?? ""} min={f.from || undefined} onChange={(e) => set({ to: e.target.value })} className="block h-10 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="To date" />
+          </label>
+          <Button variant="outline" disabled={!filtered} onClick={() => setF({ page: 1, limit: f.limit ?? 20 })}>Clear Filter</Button>
+          <Button className="ml-auto" loading={busy} onClick={async () => { setBusy(true); try { await downloadSessionsExcel(projectId, projectCode, f); } finally { setBusy(false); } }}><Download className="size-4" aria-hidden />Export Excel</Button>
+        </div>
+        {(f.from || f.to) && d ? <p className="mb-2 text-xs text-[#6B7280]">Dates are UTC days. A session counts when it overlaps the range; only the time inside the range is added to the total and the Duration column, and the full session length is shown below it when different. Excel uses the same filters.</p> : null}
+        {q.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : q.isError ? <p className="text-sm text-[#B91C1C]">Could not load the recce sessions.</p> : !d || d.items.length === 0 ? (
+          <EmptyState title="No recce sessions" description={filtered ? "No session matches these filters." : "A session appears here when a person presses Start on this project in the mobile app."} />
+        ) : (
+          <>
+            <div className="overflow-auto rounded-xl border border-[#EEF0F3]">
+              <table className="w-full min-w-[1100px] text-sm">
+                <thead><tr><th className={th}>#</th><th className={th}>Person</th><th className={th}>Type</th><th className={`${th} text-right`}>Assigned Shops</th><th className={th}>Status</th><th className={th}>Start Time &amp; Location</th><th className={th}>End Time &amp; Location</th><th className={th}>Duration</th><th className={th}>Actions</th></tr></thead>
+                <tbody className="divide-y divide-[#F3F4F6]">
+                  {d.items.map((r, i) => (
+                    <tr key={r.id} className="align-top hover:bg-[#FAFAFB]">
+                      <td className="px-3 py-2.5 tabular-nums text-[#6B7280]">{(d.meta.page - 1) * d.meta.limit + i + 1}</td>
+                      <td className="px-3 py-2.5 font-semibold text-[#111827]">{r.person.name}{r.person.vendorName ? <span className="block text-xs font-normal text-[#6B7280]">{r.person.vendorName}</span> : null}</td>
+                      <td className="px-3 py-2.5">{r.person.type === "VENDOR" ? "Vendor" : "In-house"}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums" title="At start / at end / now">{r.assignedShops.current}<span className="block text-[11px] text-[#9CA3AF]">{r.assignedShops.atStart ?? "-"} → {r.assignedShops.atEnd ?? "-"}</span></td>
+                      <td className="px-3 py-2.5"><Pill s={r.status === "ACTIVE" ? { label: "Active", color: "#B45309", bg: "#FFFBEB" } : { label: r.endKind === "FORCE_END" ? "Force ended" : r.endKind === "COMPLETE_END" ? "Completed" : "Ended", color: "#475569", bg: "#F1F5F9" }} />
+                        {r.status === "ACTIVE" ? <span className="mt-1 block"><Pill s={HEALTH[r.tracking.health]} /></span> : null}
+                        {r.longRunning ? <span className="mt-1 block text-[11px] font-semibold text-[#B45309]">Running for a long time</span> : null}</td>
+                      <td className="px-3 py-2.5"><div>{fmtAt(r.start.at)}</div><Place g={r.start.gps} none="Location not available" /></td>
+                      <td className="px-3 py-2.5">{r.end ? <><div>{fmtAt(r.end.at)}</div>{r.end.gps ? <Place g={r.end.gps} /> : <span className="text-xs text-[#9CA3AF]">Location not available{r.end.locationUnavailable ? ` (${reason[r.end.locationUnavailable.reason] ?? r.end.locationUnavailable.reason})` : ""}</span>}</> : <span className="text-[#9CA3AF]">-</span>}</td>
+                      <td className="px-3 py-2.5 tabular-nums font-medium">{hms(shown(r))}{(f.from || f.to) && r.durationMs !== r.applicableMs ? <span className="block text-[11px] font-normal text-[#9CA3AF]">full {hms(r.status === "ACTIVE" ? r.durationMs + drift : r.durationMs)}</span> : null}</td>
+                      <td className="px-3 py-2.5"><Button size="sm" variant="outline" onClick={() => setTrack(r.id)}><MapPin className="size-4" aria-hidden />Track</Button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 flex items-center justify-between text-xs text-[#6B7280]">
+              <span>{d.meta.total} session{d.meta.total === 1 ? "" : "s"}</span>
+              <span className="flex items-center gap-2">
+                <Button size="sm" variant="outline" disabled={d.meta.page <= 1} onClick={() => setF({ ...f, page: d.meta.page - 1 })}>Previous</Button>
+                Page {d.meta.page} of {Math.max(1, Math.ceil(d.meta.total / d.meta.limit))}
+                <Button size="sm" variant="outline" disabled={d.meta.page * d.meta.limit >= d.meta.total} onClick={() => setF({ ...f, page: d.meta.page + 1 })}>Next</Button>
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

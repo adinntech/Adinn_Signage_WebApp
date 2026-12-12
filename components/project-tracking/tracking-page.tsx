@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, CheckCircle2, Clock3, ClipboardCheck, House, IndianRupee, Layers, Network, ReceiptIndianRupee, Store, TableProperties, Users, XCircle, type LucideIcon } from "lucide-react";
+import { CalendarDays, CheckCircle2, Clock3, ClipboardCheck, House, IndianRupee, Layers, Network, ReceiptIndianRupee, Store, TableProperties, Timer, Users, XCircle, type LucideIcon } from "lucide-react";
 import { SearchSelect, type SearchOption } from "@/components/ui/search-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
@@ -11,21 +11,22 @@ import { useAuth } from "@/lib/auth";
 import { useTrackingOverview, useTrackingShops, type TrackingOverview, type TrackMember } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { AllocationTabs } from "./allocation-tabs";
-import { ProjectLifecycles } from "./project-lifecycle";
 import { ExportBar } from "./export-bar";
 import { MindMap, type MapOpen } from "./mind-map";
 import { RecceBillsPanel } from "./recce-bills";
 import { RecceReturnsPanel } from "./recce-returns";
 import { LastActivity, OverallProgress } from "./progress-activity";
 import { ShopsDrawer, type DrawerTarget } from "./shops-drawer";
+import { RecceSessionsPanel } from "./recce-sessions";
 import { ShopsTable } from "./shops-table";
 import { fmtDate, INHOUSE, RED, STATUS, VENDOR } from "./ui";
 
-type Tab = "map" | "allocation" | "shops" | "approvals" | "bills" | "returns";
+type Tab = "map" | "allocation" | "shops" | "sessions" | "approvals" | "bills" | "returns";
 const TABS: { key: Tab; label: string; icon: LucideIcon }[] = [
   { key: "map", label: "Recce Mind Map", icon: Network },
   { key: "allocation", label: "Allocation List", icon: Layers },
   { key: "shops", label: "Shop Details", icon: TableProperties },
+  { key: "sessions", label: "Recce Sessions", icon: Timer },
   { key: "approvals", label: "Approvals", icon: ClipboardCheck },
   { key: "bills", label: "Recce Bills", icon: ReceiptIndianRupee },
   { key: "returns", label: "Return Amount", icon: IndianRupee },
@@ -183,8 +184,9 @@ export function ProjectTrackingPage() {
                   </div>
                 </div>
               )}
-              {tab === "allocation" && <div className="space-y-4"><div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><AllocationTabs data={d} onSelect={openMember} /></div><ProjectLifecycles projectId={d.project.id} /></div>}
+              {tab === "allocation" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><AllocationTabs data={d} onSelect={openMember} /></div>}
               {tab === "shops" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><ShopsTable key={`all-${d.project.id}`} data={d} onOpen={(s) => openShop(s.siteId, s.siteCode)} /></div>}
+              {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} />}
               {tab === "approvals" && (
                 <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
                   <p className="mb-3 text-sm text-[#4B5563]">Submitted shops waiting for the Client Servicing decision.</p>
