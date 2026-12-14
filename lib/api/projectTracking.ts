@@ -3,6 +3,7 @@ import { api, apiBlob, apiPage, saveBlob, type PageMeta } from "@/lib/api";
 import { qs } from "./common";
 import type { Decision, RecceStatus } from "./recceReview";
 import type { ShopContactBlock } from "./shopContact";
+import type { RefusalRow } from "./shopRefusal";
 
 /**
  * Project Tracking (Client Servicing): allocation mind map, shop-wise progress and activity of one project. Reads the same shops
@@ -88,6 +89,8 @@ export interface TrackShop {
   ops: { decision: Decision; decidedAt: string | null } | null;
   /** Shop contact verification (newer servers; null when not allocated). */
   contact?: ShopContactBlock | null;
+  /** Latest shop refusal (visit proof) of this shop, when one exists. */
+  refusal?: RefusalRow | null;
 }
 export interface TrackShopFilters {
   channel?: "all" | Channel;
@@ -112,6 +115,32 @@ export const useTrackingShops = (projectId: string | null, f: TrackShopFilters, 
   useQuery({ queryKey: [KEY, "tracking", "shops", projectId, f], queryFn: () => api<TrackShops>(`${B}/tracking/projects/${projectId}/shops${qs(f)}`), enabled: !!projectId && enabled, placeholderData: keepPreviousData });
 export const useTrackingActivity = (projectId: string | null, page: number, enabled: boolean) =>
   useQuery({ queryKey: [KEY, "tracking", "activity", projectId, page], queryFn: () => apiPage<ActivityEvent>(`${B}/tracking/projects/${projectId}/activity${qs({ page, limit: 20 })}`), enabled: !!projectId && enabled, placeholderData: keepPreviousData });
+
+/** Project Start / End work sessions of every person on the project (read only: the mobile app starts and ends them). */
+export interface LifecycleSession {
+  id: string;
+  startedAt: string;
+  startedBy: string | null;
+  startGps: { lat: number; lng: number; accuracy: number; deviceTime: string | null; flags: string[] } | null;
+  endedAt: string | null;
+  endedBy: string | null;
+  endKind: "END" | "COMPLETE_END" | null;
+}
+export interface PersonLifecycle {
+  assignee: { id: string; name: string; role: string };
+  channel: Channel;
+  vendorName: string | null;
+  lifecycle: "ACTIVE" | "REWORK_REQUIRED" | "COMPLETED";
+  sessionState: "NOT_STARTED" | "IN_PROGRESS" | "ENDED";
+  counts: { assigned: number; submitted: number; approved: number; pending: number; rework: number; unclaimed: number };
+  startedAt: string | null;
+  endedAt: string | null;
+  completedAt: string | null;
+  completedBy: string | null;
+  sessions: LifecycleSession[];
+}
+export const useProjectLifecycles = (projectId: string | null) =>
+  useQuery({ queryKey: [KEY, "tracking", "lifecycle", projectId], queryFn: () => api<{ project: { id: string; code: string; name: string }; items: PersonLifecycle[] }>(`${B}/tracking/projects/${projectId}/lifecycle`), enabled: !!projectId, refetchInterval: 60_000 });
 
 /** The report PDF of ONE unit of a board (its own size, installation, answers and front photo). `unitKey` empty = a board without units. */
 export async function downloadUnitReport(projectId: string, projectCode: string, ref: { siteId: string; boardKey: string; unitKey: string | null }) {

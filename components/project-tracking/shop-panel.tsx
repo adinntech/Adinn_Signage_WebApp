@@ -10,6 +10,7 @@ import { markName } from "@/components/recce-review/board-review";
 import { BoardUnits } from "./board-units";
 import { RecceReports, SalesManagerCard, UnitsSummary } from "./shop-extras";
 import { ShopContactCard } from "./shop-contact";
+import { ShopRefusalCard } from "./shop-refusal";
 import { allUnits, catLabel, fmtIst, personName } from "@/components/unit-review/unit-shared";
 import { useApprovalWorkspace } from "@/lib/api/projectApproval";
 import type { TrackShop } from "@/lib/api/projectTracking";
@@ -36,6 +37,7 @@ export function ShopPanel({ shop }: { shop: TrackShop }) {
       <div className="space-y-4 pb-4">
         <Facts shop={shop} />
         {shop.channel && <ShopContactCard siteId={shop.siteId} />}
+        {shop.channel && <ShopRefusalCard siteId={shop.siteId} />}
         <EmptyState icon={Store} title={shop.status === "IN_PROGRESS" ? "Recce in progress" : "Recce not started yet"} description="Boards, photos, measurements and answers appear here once the shop is submitted." />
       </div>
     );
@@ -146,6 +148,7 @@ function Loaded({ w, shop }: { w: Workspace; shop: TrackShop }) {
           <div className="space-y-4">
             <Facts shop={shop} w={w} />
             <ShopContactCard siteId={shop.siteId} />
+            <ShopRefusalCard siteId={shop.siteId} />
             <div className="grid gap-4 lg:grid-cols-2">
               <SalesManagerCard w={w} />
               <RecceReports id={w.id} />

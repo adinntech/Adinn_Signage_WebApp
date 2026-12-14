@@ -82,7 +82,7 @@ function ExcessModal({ projectId, userId, scope, onClose }: { projectId: string;
     </div>
   );
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title="Excess Amount" description={scope} className="max-w-2xl">
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Overflow Amount" description={scope} className="max-w-2xl">
       {q.isPending ? (
         <Skeleton className="h-64 rounded-xl" />
       ) : q.isError || !x ? (
@@ -96,7 +96,7 @@ function ExcessModal({ projectId, userId, scope, onClose }: { projectId: string;
             {row(`Active submitted bills (${x.submittedBillsCount})`, x.submittedBillsAmount)}
             {row("Returned Amount", x.returned)}
             {row("Total recognised expense", x.recognizedExpense)}
-            {row("Excess Amount", x.excessAmount, true)}
+            {row("Overflow Amount", x.excessAmount, true)}
           </div>
           <p className="text-xs text-[#6B7280]">Excess = settled + active submitted bills above the issued cash (less returned cash), per person; calculated by the server, the same figure the recce app shows.</p>
           {x.people.length > 1 && (
@@ -324,11 +324,11 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
     <div className="space-y-4">
       {/* Fixed order (2026-12-08): Outstanding, Issued, Submitted, Approved, Excess, Rejected. Every figure is the backend's. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-        <Tile icon={Wallet} color="#DC2626" label="Outstanding Suspense" amount={d.suspense?.outstanding} sub={money} />
+        <Tile icon={Wallet} color="#DC2626" label="Excess Amount" amount={d.suspense?.outstanding} sub={money} />
         <Tile icon={Banknote} color="#2563EB" label="Issued Amount" amount={d.suspense?.issued} sub={money} />
         <Tile icon={ReceiptIndianRupee} color="#F59E0B" label="Submitted Bills & Amount" count={d.summary.submittedBillsCount} amount={d.summary.submittedBillsAmount} highlight={d.summary.submittedBillsCount > 0} />
         <Tile icon={CheckCircle2} color="#16A34A" label="Approved Amount" count={(d.summary.approved ?? d.summary.settled).count} amount={(d.summary.approved ?? d.summary.settled).amount} />
-        <Tile icon={AlertTriangle} color="#DC2626" label="Excess Amount" amount={d.suspense?.excess?.excessAmount} sub={d.suspense?.excess ? money : "Not available"} alert={(d.suspense?.excess?.excessAmount ?? 0) > 0} onClick={d.suspense?.excess ? () => setExcessOpen(true) : undefined} />
+        <Tile icon={AlertTriangle} color="#DC2626" label="Overflow Amount" amount={d.suspense?.excess?.excessAmount} sub={d.suspense?.excess ? money : "Not available"} alert={(d.suspense?.excess?.excessAmount ?? 0) > 0} onClick={d.suspense?.excess ? () => setExcessOpen(true) : undefined} />
         <Tile icon={XCircle} color="#DC2626" label="Rejected Amount" count={d.summary.rejected.count} amount={d.summary.rejected.amount} />
       </div>
       {excessOpen && <ExcessModal projectId={projectId} userId={userId} scope={money} onClose={() => setExcessOpen(false)} />}
