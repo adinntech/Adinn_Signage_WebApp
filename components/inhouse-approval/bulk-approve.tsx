@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { useBulkApprove, type PlanItem, type PlanVersionView } from "@/lib/api/planApproval";
+import { allowanceNote, useBulkApprove, type PlanItem, type PlanVersionView } from "@/lib/api/planApproval";
 import { inr } from "@/components/ops/plan/leg-card";
 
 const who = (i: PlanItem) => (i.kind === "IN_HOUSE" ? i.employeeName ?? "In-house" : i.vendorName ?? "Vendor");
@@ -38,7 +38,7 @@ export function BulkApproveBar({ projectId, stage, version, open, picked, setPic
   const send = () =>
     bulk.mutate({ versionNo: version.versionNo, items: chosen.map((i) => ({ itemKey: i.key, fingerprint: i.fingerprint })), ...(comment.trim() ? { comment: comment.trim() } : {}) }, {
       onSuccess: (r) => {
-        toast(`${r.approved} approved${r.skipped.length ? `; ${r.skipped.length} skipped (${r.skipped[0]!.reason})` : ""}`, r.skipped.length ? "error" : undefined);
+        toast(`${r.approved} approved${r.skipped.length ? `; ${r.skipped.length} skipped (${r.skipped[0]!.reason})` : ""}${allowanceNote(r.allowanceMail)}`, r.skipped.length || r.allowanceMail?.error ? "error" : undefined);
         setPicked(new Set());
         setConfirm(false);
         setComment("");

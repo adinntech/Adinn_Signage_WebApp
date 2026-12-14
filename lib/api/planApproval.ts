@@ -126,10 +126,15 @@ export const useInhouseWorkload = (pid: string, enabled = true) =>
 
 export type HeadDecisionBody = { itemKey: string; versionNo: number; fingerprint: string; decision: "APPROVE" | "REJECT" | "CHANGE_VENDOR"; comment?: string; vendorId?: string; suggestedVendorId?: string };
 export type CmdDecisionBody = { itemKey: string; versionNo: number; fingerprint: string; decision: "APPROVE" | "REJECT"; comment?: string };
+/** CMD approval of in-house people (2026-12-12): the allowance mail sent to Accounts by itself. */
+export interface AllowanceMail { sent: number; people: string[]; missingBank: string[]; error?: string }
+/** The toast line for it (empty when nothing was mailed). */
+export const allowanceNote = (m?: AllowanceMail | null) =>
+  !m ? "" : m.error ? ` · allowance mail failed: ${m.error}` : ` · allowance mail sent to Accounts (${m.people.join(", ")})${m.missingBank.length ? `; bank details missing for ${m.missingBank.join(", ")}` : ""}`;
 function useDecision<B>(pid: string, stage: "head" | "cmd") {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: B) => api<ApprovalView>(`/projects/${pid}/cost/approval/${stage}`, { method: "POST", body: JSON.stringify(b) }),
+    mutationFn: (b: B) => api<ApprovalView & { allowanceMail?: AllowanceMail | null }>(`/projects/${pid}/cost/approval/${stage}`, { method: "POST", body: JSON.stringify(b) }),
     onSuccess: (data) => {
       qc.setQueryData(akey(pid), data);
       qc.invalidateQueries({ queryKey: ["cost", pid] });
@@ -142,7 +147,7 @@ export const useCmdDecision = (pid: string) => useDecision<CmdDecisionBody>(pid,
 
 /** Bulk approve (2026-12-10): several ticked lines at once. Lines decided meanwhile come back in `skipped`. */
 export type BulkBody = { versionNo: number; items: { itemKey: string; fingerprint: string }[]; comment?: string };
-export interface BulkResult { approved: number; skipped: { itemKey: string; reason: string }[]; view: ApprovalView }
+export interface BulkResult { approved: number; skipped: { itemKey: string; reason: string }[]; view: ApprovalView; allowanceMail?: AllowanceMail | null }
 export function useBulkApprove(pid: string, stage: "head" | "cmd") {
   const qc = useQueryClient();
   return useMutation({

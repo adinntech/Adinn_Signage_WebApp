@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage, fieldErrorsOf } from "@/lib/api";
-import { useCmdDecision, useHeadDecision, useVendorWorkload, type PlanItem, type PlanVersionView } from "@/lib/api/planApproval";
+import { allowanceNote, useCmdDecision, useHeadDecision, type AllowanceMail, useVendorWorkload, type PlanItem, type PlanVersionView } from "@/lib/api/planApproval";
 import { inr } from "@/components/ops/plan/leg-card";
 import { VendorWorkloadButton } from "@/components/ops/plan/vendor-workload";
 
@@ -41,7 +41,7 @@ export function DecisionModal({ projectId, stage, item, version, mode, onClose }
     setErr(e);
     if (Object.keys(e).length) return;
     const base = { itemKey: item.key, versionNo: version.versionNo, fingerprint: item.fingerprint, comment: comment.trim() || undefined };
-    const done = { onSuccess: () => { toast(`${who}: ${mode === "APPROVE" ? "approved" : mode === "REJECT" ? "rejected" : "vendor changed"}`); onClose(); }, onError: (x: unknown) => { const fe = fieldErrorsOf(x); if (Object.keys(fe).length) setErr(fe); else toast(errorMessage(x), "error"); } };
+    const done = { onSuccess: (d?: { allowanceMail?: AllowanceMail | null }) => { toast(`${who}: ${mode === "APPROVE" ? "approved" : mode === "REJECT" ? "rejected" : "vendor changed"}${allowanceNote(d?.allowanceMail)}`, d?.allowanceMail?.error ? "error" : undefined); onClose(); }, onError: (x: unknown) => { const fe = fieldErrorsOf(x); if (Object.keys(fe).length) setErr(fe); else toast(errorMessage(x), "error"); } };
     if (stage === "CMD") cmd.mutate({ ...base, decision: mode === "REJECT" ? "REJECT" : "APPROVE" }, done);
     else head.mutate({ ...base, decision: mode, ...(mode === "CHANGE_VENDOR" ? { vendorId } : {}), ...(mode === "REJECT" && vendorId ? { suggestedVendorId: vendorId } : {}) }, done);
   }
