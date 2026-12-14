@@ -59,6 +59,8 @@ import {
   useSetHandoverType,
   useAddSoDocuments,
   useRemoveSoDocument,
+  clientContactsComplete,
+  contactPersonsOf,
   useSetOrderContacts,
   useSetSoContacts,
   type HandoverState,
@@ -197,7 +199,9 @@ function ClientSection({
   const c = order.client;
   // Client without contact persons: this order's own contact persons replace the empty table (decided by the client's
   // contacts only, not by the ones added here).
-  const manual = c.contacts.length === 0 && (manualEditable || orderContacts.length > 0);
+  // Also when none of the client's contacts has a mobile number (Recce needs one): the mobile is entered here, for this order.
+  const noMobile = c.contacts.length > 0 && !clientContactsComplete(c);
+  const manual = (c.contacts.length === 0 || (recce && noMobile)) && (manualEditable || orderContacts.length > 0);
   // null: closed; -1: add; >= 0: edit that contact.
   const [editing, setEditing] = useState<number | null>(null);
   // Each open gets a fresh form (no values, errors or index left from the previous add / edit).
@@ -280,7 +284,7 @@ function ClientSection({
         </div>
       )}
       {manual ? (
-        <OrderContactsSection orderId={order._id} saved={orderContacts} editable={manualEditable} prefill={contactPrefillOf(c)} />
+        <OrderContactsSection orderId={order._id} saved={orderContacts} editable={manualEditable} prefill={contactPrefillOf(c)} noMobile={noMobile} />
       ) : (
       <div className="mt-5 max-h-[min(280px,45dvh)] overflow-auto overscroll-contain rounded-lg border border-border">
         <table className="w-full min-w-[720px] text-left text-sm">
@@ -385,6 +389,9 @@ const mobileOf = (v?: string | null) => {
  * phone and email when known; designation blank. The user completes what is missing.
  */
 function contactPrefillOf(c: Order["client"]): ContactRow {
+  // Zoho has contacts but none with a mobile: start from the primary one (name, designation, email); the mobile is typed.
+  const k = c.contacts.find((x) => x.isPrimary) ?? c.contacts[0];
+  if (k?.name?.trim()) return { ...blankContact(), name: k.name.trim(), designation: (k.designation ?? "").trim(), phone: mobileOf(k.phone) || mobileOf(c.phone), email: (k.email ?? c.email ?? "").trim(), isPrimary: true };
   const name = (c.clientName ?? "").trim() || (c.name ?? "").trim();
   return { ...blankContact(), name, phone: mobileOf(c.phone), email: (c.email ?? "").trim(), isPrimary: true };
 }
@@ -419,7 +426,7 @@ function rowErrorsOf(e: unknown, sent: { key: string }[], rows: { key: string }[
  * saved on its own (no Save / Discard); otherwise the user fills the blanks and saves with "Save Contacts" (the forward
  * actions save it too). Kept on the order only: Zoho and the client record are not changed.
  */
-function OrderContactsSection({ orderId, saved, editable, prefill }: { orderId: string; saved: OrderContact[]; editable: boolean; prefill: ContactRow }) {
+function OrderContactsSection({ orderId, saved, editable, prefill, noMobile = false }: { orderId: string; saved: OrderContact[]; editable: boolean; prefill: ContactRow; noMobile?: boolean }) {
   const toast = useToast();
   const save = useSetOrderContacts(orderId);
   const savedKey = JSON.stringify(saved);
@@ -509,7 +516,9 @@ function OrderContactsSection({ orderId, saved, editable, prefill }: { orderId: 
           <Contact className="size-4" aria-hidden /> Contact Person {editable && <span className="text-danger">*</span>}
         </p>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {editable ? "This client has no contact persons in Zoho. Enter the contact person for this order (name and mobile required); Zoho and the client record are not changed." : "Contact person entered for this order (the client has none in Zoho)."}
+          {noMobile
+            ? editable ? "The client's contact persons in Zoho have no mobile number. Enter the mobile number for this order (name and mobile required); Zoho and the client record are not changed." : "Contact person entered for this order (the Zoho contacts have no mobile number)."
+            : editable ? "This client has no contact persons in Zoho. Enter the contact person for this order (name and mobile required); Zoho and the client record are not changed." : "Contact person entered for this order (the client has none in Zoho)."}
         </p>
       </div>
       {editable && !savedValid && !autoSaving && (
@@ -1349,7 +1358,8 @@ export function HandoverTab({
                 editable={details}
                 // Recce route: required for every type; the BD / Client Servicing handover: SO only.
                 required={recce || data.type === "ASO"}
-                clientContacts={pocChoicesOf(order.client.contacts?.length ? order.client.contacts : (data.orderContacts ?? []))}
+                // Same rule as the contact person section: Zoho contacts without a mobile give way to this order's own (with the mobile).
+                clientContacts={pocChoicesOf(contactPersonsOf({ client: order.client, orderContacts: data.orderContacts }))}
                 primary={data.primaryContact ?? null}
               />
             )}

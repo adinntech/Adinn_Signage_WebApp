@@ -28,13 +28,13 @@ export function ApproverDashboard({ stage }: { stage: "HEAD" | "CMD" }) {
   ].filter((c) => stage === "HEAD" || c.tab !== "pending");
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <header className="flex flex-wrap items-center gap-3 rounded-2xl bg-gradient-to-r from-[#102449] to-[#2563EB] px-5 py-4 text-white shadow-soft">
-        <span className="grid size-11 place-items-center rounded-xl bg-white/15"><Icon className="size-6" aria-hidden /></span>
+      <header className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#dbe6fb] bg-gradient-to-r from-[#EEF4FF] to-[#F8FAFF] px-5 py-4 text-navy shadow-soft">
+        <span className="grid size-11 place-items-center rounded-xl bg-royal/10 text-royal"><Icon className="size-6" aria-hidden /></span>
         <div className="min-w-0 flex-1">
           <h1 className="text-lg font-bold">{title} dashboard</h1>
-          <p className="text-sm text-white/80">Welcome{user?.name ? `, ${user.name}` : ""}. Recce allocation approvals of every project.</p>
+          <p className="text-sm text-muted-foreground">Welcome{user?.name ? `, ${user.name}` : ""}. Recce allocation approvals of every project.</p>
         </div>
-        {q.data && <p className="text-sm text-white/85">Approval: <strong>{MODE_LABEL[q.data.mode]}</strong></p>}
+        {q.data && <p className="text-sm text-muted-foreground">Approval: <strong className="text-navy">{MODE_LABEL[q.data.mode]}</strong></p>}
       </header>
 
       {s.isError ? <ErrorState error={s.error} onRetry={() => s.refetch()} title="Could not load the counts" />

@@ -483,7 +483,11 @@ export interface OrderContact {
   isPrimary: boolean;
 }
 /** The order's contact persons: the client's own when it has any, otherwise the ones saved for this order. */
-export const contactPersonsOf = (o: Pick<Order, "client" | "orderContacts">) => (o.client.contacts?.length ? o.client.contacts : (o.orderContacts ?? []));
+/** The client's own contacts are complete when one of them has both a name and a mobile number. */
+export const clientContactsComplete = (c: Pick<Order["client"], "contacts">) => (c.contacts ?? []).some((k) => !!k.name?.trim() && !!k.phone?.trim());
+// Zoho contacts without any mobile number: the contact saved for this order (with the mobile) is used instead (same as the server).
+export const contactPersonsOf = (o: Pick<Order, "client" | "orderContacts">) =>
+  o.client.contacts?.length && (clientContactsComplete(o.client) || !o.orderContacts?.length) ? o.client.contacts : (o.orderContacts ?? []);
 /** One column of the uploaded Excel: internal id, original header (may be blank / repeated), the shop field it feeds internally. */
 export interface ShopColumn {
   id: string;
