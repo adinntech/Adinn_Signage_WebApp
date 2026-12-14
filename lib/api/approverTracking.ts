@@ -23,6 +23,8 @@ export interface TrackLine {
 }
 export interface TrackProject {
   projectId: string; code: string; client: string | null; campaign: string | null; projectStatus: string; targetDate: string | null;
+  /** List columns (2026-12-14). */
+  startDate: string | null; orderNo: string | null; csPerson: string | null; opsPerson: string | null;
   versionNo: number; submittedAt: string; submittedBy: string | null; editing: boolean;
   reason: string | null; justification: string | null; mode: string | null; areas: string[]; lastActivity: string;
   shops: number; inHouseShops: number; vendorShops: number; total: number; inHouse: number; vendor: number; approvedAmount: number;
@@ -59,6 +61,32 @@ export const useTrackingOverview = () =>
 export const useTrackingProject = (projectId: string) =>
   useQuery({ queryKey: ["approver-tracking", projectId], queryFn: () => api<TrackProjectDetail>(`/approver-tracking/projects/${projectId}`), enabled: !!projectId });
 /** Loaded only when the Shops, Money & bills or Activity tab opens. */
+/** Mind map (2026-12-14): Client Servicing side, project dates / people, phone holders, cash returns, allowance mails. */
+export interface TrackContact { name: string; designation: string | null; phone: string | null; email: string | null; isPrimary: boolean }
+export interface TrackFlow {
+  project: {
+    id: string; code: string; name: string; campaign: string | null; status: string; statusReason: string | null; estimationCode: string | null; shops: number; origin: string | null;
+    createdAt: string | null; createdBy: string | null; operations: string | null; assignedAt: string | null; assignedBy: string | null;
+    plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; planStatus: string | null;
+  };
+  order: null | {
+    orderNo: string; createdAt: string | null; createdBy: string | null;
+    client: { name: string | null; clientId: string | null; email: string | null; phone: string | null; address: string } | null;
+    handoverType: "ASO" | "SHOP_DETAILS" | "SHOP_MEASUREMENT" | null; contacts: TrackContact[]; poc: TrackContact[];
+    shopList: { file: string | null; total: number | null }; documents: number; messages: number; handoverDoneAt: string | null; handoverDoneBy: string | null;
+    rateCard: { required: boolean; choice: "INCLUDED" | "SKIPPED" | null; revision: number | null; doneAt: string | null; doneBy: string | null };
+    emails: { kind: string; requestId: string | null; status: string; error: string | null; subject: string | null; to: string[]; cc: string[]; at: string | null; rateCard: number | null; attachments: string[] }[];
+    codes: { projectCode: string | null; estimationCode: string | null; clientId: string | null; savedAt: string | null; savedBy: string | null };
+    assign: { to: string | null; by: string | null; at: string | null; note: string | null };
+  };
+  mobile: { userId: string; name: string | null; channel: "IN_HOUSE" | "VENDOR" | null; vendorId: string | null; shops: number; firstAt: string | null; lastAt: string | null }[];
+  unassigned: number;
+  returns: { id: string; userId: string; person: string | null; status: "PENDING" | "REJECTED" | "POSTING" | "RETURNED"; amount: number; submittedAt: string | null; approvedAt: string | null; rejectionReason: string | null }[];
+  allowances: { id: string; requestId: string; userId: string; person: string | null; amount: number; status: "SENT" | "FAILED"; source: "MANUAL" | "CMD_APPROVAL"; rows: { from: string; to: string; description: string; days: number; perDay: number; amount: number }[]; sentAt: string | null; error: string | null }[];
+}
+export const useTrackingFlow = (projectId: string) =>
+  useQuery({ queryKey: ["approver-tracking", projectId, "flow"], queryFn: () => api<TrackFlow>(`/approver-tracking/projects/${projectId}/flow`), enabled: !!projectId, staleTime: 60_000 });
+
 export const useTrackingRecords = (projectId: string, enabled: boolean) =>
   useQuery({ queryKey: ["approver-tracking", projectId, "records"], queryFn: () => api<TrackRecords>(`/approver-tracking/projects/${projectId}/records`), enabled: enabled && !!projectId, staleTime: 60_000 });
 

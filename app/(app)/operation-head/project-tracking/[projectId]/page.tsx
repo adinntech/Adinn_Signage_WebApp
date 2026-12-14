@@ -1,5 +1,5 @@
-import { TrackingProject } from "@/components/approver-tracking/tracking-project";
+import { TrackingMindMap } from "@/components/approver-tracking/tracking-mindmap";
 
 export default function Page() {
-  return <TrackingProject stage="HEAD" />;
+  return <TrackingMindMap stage="HEAD" />;
 }

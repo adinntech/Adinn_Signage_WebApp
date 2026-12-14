@@ -141,7 +141,7 @@ const eyeBtn = (l: TrackLine, onShops: (l: TrackLine) => void) => <button type="
 
 /* ---------------------------------------- Overview ---------------------------------------- */
 
-function Overview({ p, onShops }: { p: TrackProjectDetail; onShops: (l: TrackLine) => void }) {
+export function Overview({ p, onShops }: { p: TrackProjectDetail; onShops: (l: TrackLine) => void }) {
   const all = addCounts(p.inHouseCounts, p.vendorCounts);
   const split = (c: "approved" | "waiting" | "rejected") => `In-house ${p.inHouseCounts[c]} · Vendor ${p.vendorCounts[c]}`;
   const n = p.lines.length;
@@ -231,7 +231,7 @@ function Overview({ p, onShops }: { p: TrackProjectDetail; onShops: (l: TrackLin
 
 /* ---------------------------------------- Allocations ---------------------------------------- */
 
-function Allocations({ p, onShops }: { p: TrackProjectDetail; onShops: (l: TrackLine) => void }) {
+export function Allocations({ p, onShops }: { p: TrackProjectDetail; onShops: (l: TrackLine) => void }) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("");
   const [st, setSt] = useState("");
@@ -289,7 +289,7 @@ function Allocations({ p, onShops }: { p: TrackProjectDetail; onShops: (l: Track
 
 /* ---------------------------------------- Vendors ---------------------------------------- */
 
-function Vendors({ p, onShops }: { p: TrackProjectDetail; onShops: (l: TrackLine) => void }) {
+export function Vendors({ p, onShops }: { p: TrackProjectDetail; onShops: (l: TrackLine) => void }) {
   const vendors = p.lines.filter((l) => l.kind === "VENDOR");
   if (!vendors.length) return <EmptyState icon={Building2} title="No vendors in this plan" className="py-10" />;
   return (

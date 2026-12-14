@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { STATUS_LOOK } from "@/lib/api/planApproval";
 import { useTrackingOverview, type TrackCounts, type TrackPerson, type TrackVendor } from "@/lib/api/approverTracking";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { inr } from "@/components/ops/plan/leg-card";
 import { approverBase } from "@/components/inhouse-approval/approver-dashboard";
@@ -57,7 +57,7 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
   const projects = useMemo(() => (data?.projects ?? []).filter((p) => {
     const c = addCounts(p.inHouseCounts, p.vendorCounts);
     return statusOk(c, st) && stageOk(c, lineStage) && (!dist || p.areas.some((a) => a.toLowerCase().includes(dist))) && (!pStatus || p.projectStatus === pStatus) && sentOk(p.submittedAt)
-      && has(needle, p.client, p.code, p.campaign, ...p.areas);
+      && has(needle, p.client, p.code, p.campaign, p.orderNo, p.csPerson, p.opsPerson, ...p.areas);
   }), [data, st, lineStage, dist, pStatus, from, to, needle]); // eslint-disable-line react-hooks/exhaustive-deps
   const whoOk = (v: { counts: TrackCounts; name: string; list: { code: string; client: string | null; legName: string }[] }) =>
     statusOk(v.counts, st) && stageOk(v.counts, lineStage) && (!dist || v.list.some((l) => l.legName.toLowerCase().includes(dist))) && has(needle, v.name, ...v.list.map((l) => `${l.code} ${l.client ?? ""} ${l.legName}`));
@@ -198,33 +198,31 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
             {tab === "projects" && (
               <table className="w-full text-sm">
                 <thead className="bg-[#EEF3FB]"><tr>
-                  <th className={th}>S.No</th><th className={th}>Project</th><th className={th}>Due</th><th className={cn(th, "text-right")}>Shops</th>
-                  <th className={cn(th, "text-right")}>In-house</th><th className={cn(th, "text-right")}>Vendor</th><th className={cn(th, "text-right")}>Total / approved</th>
-                  <th className={th}>In-house A/W/R</th><th className={th}>Vendor A/W/R</th><th className={th}>Recce</th><th className={th}>Suspense</th><th className={th}>Bills</th><th className={th}>Last activity</th><th className={th}>View</th>
+                  <th className={th}>S.No</th><th className={th}>Order no</th><th className={th}>Project code</th><th className={th}>Client</th><th className={th}>Client Servicing</th><th className={th}>Operations</th>
+                  <th className={cn(th, "text-right")}>Shops</th><th className={cn(th, "text-right")}>In-house / vendor</th><th className={th}>Start / end</th><th className={th}>Approval (A/W/R)</th><th className={th}>Recce</th>
+                  <th className={cn(th, "text-right")}>Issued suspense</th><th className={cn(th, "text-right")}>Outstanding</th><th className={th}>Project status</th><th className={th}>Mind map</th>
                 </tr></thead>
                 <tbody>
                   {slice(projects).map((p, i) => (
                     <tr key={p.projectId} className="border-t border-border hover:bg-[#F8FAFF]">
                       <td className={td}>{sno(i)}</td>
-                      <td className={td}>
-                        <Link href={`${base}/${p.projectId}`} className="font-semibold text-royal hover:underline">{p.client ?? "-"} · {p.code}</Link>
-                        <p className="text-xs text-muted-foreground">V{p.versionNo}{p.campaign ? ` · ${p.campaign}` : ""}{p.editing ? " · being changed" : ""}</p>
-                      </td>
-                      <td className={cn(td, "whitespace-nowrap", overdue(p.targetDate) && p.progress.done < p.shops && "font-semibold text-loss")}>
-                        {p.targetDate ? formatDate(p.targetDate) : "–"}
+                      <td className={cn(td, "whitespace-nowrap font-semibold text-navy")}>{p.orderNo ?? "–"}</td>
+                      <td className={td}><Link href={`${base}/${p.projectId}`} className="font-semibold text-royal hover:underline">{p.code}</Link><p className="text-xs text-muted-foreground">V{p.versionNo}{p.editing ? " · being changed" : ""}</p></td>
+                      <td className={td}>{p.client ?? "–"}{p.campaign && <p className="text-xs text-muted-foreground">{p.campaign}</p>}</td>
+                      <td className={td}>{p.csPerson ?? "–"}</td>
+                      <td className={td}>{p.opsPerson ?? "–"}</td>
+                      <td className={cn(td, "text-right font-semibold tabular-nums")}>{p.shops}</td>
+                      <td className={cn(td, "text-right tabular-nums")}>{p.inHouseShops} / {p.vendorShops}</td>
+                      <td className={cn(td, "whitespace-nowrap text-xs", overdue(p.targetDate) && p.progress.done < p.shops && "font-semibold text-loss")}>
+                        {p.startDate ? formatDate(p.startDate) : "–"} – {p.targetDate ? formatDate(p.targetDate) : "–"}
                         {overdue(p.targetDate) > 0 && p.progress.done < p.shops && <p className="text-[11px]">Overdue {overdue(p.targetDate)} day(s)</p>}
                       </td>
-                      <td className={cn(td, "text-right tabular-nums")}><p className="font-semibold">{p.shops}</p><p className="text-[11px] text-muted-foreground">{p.inHouseShops} / {p.vendorShops}</p></td>
-                      <td className={cn(td, "text-right tabular-nums")}>{inr(p.inHouse)}<p className="text-[11px] text-muted-foreground">{p.people} people</p></td>
-                      <td className={cn(td, "text-right tabular-nums")}>{inr(p.vendor)}<p className="text-[11px] text-muted-foreground">{p.vendors} vendor(s)</p></td>
-                      <td className={cn(td, "text-right tabular-nums")}><p className="font-bold text-navy">{inr(p.total)}</p><p className={cn("text-[11px]", p.approvedAmount ? "text-finance" : "text-muted-foreground")}>{inr(p.approvedAmount)} approved</p></td>
-                      <td className={td}><CountPills c={p.inHouseCounts} /></td>
-                      <td className={td}><CountPills c={p.vendorCounts} /></td>
+                      <td className={td}><CountPills c={addCounts(p.inHouseCounts, p.vendorCounts)} /></td>
                       <td className={td}><ProgressCell p={p.progress} /></td>
-                      <td className={td}><MoneyCell m={p.people ? p.suspense : null} /></td>
-                      <td className={td}><BillsCell b={p.bills} /></td>
-                      <td className={cn(td, "whitespace-nowrap text-xs text-muted-foreground")}>{formatDateTime(p.lastActivity)}</td>
-                      <td className={td}><Link href={`${base}/${p.projectId}`} title="View project" aria-label={`View ${p.code}`} className="inline-grid size-8 place-items-center rounded-lg border border-border text-royal hover:bg-[#EEF4FF]"><Eye className="size-4" aria-hidden /></Link></td>
+                      <td className={cn(td, "text-right tabular-nums")}>{p.people ? inr(p.suspense.issued) : "–"}</td>
+                      <td className={cn(td, "text-right font-semibold tabular-nums", p.suspense.balance > 0 && "text-approval")}>{p.people ? inr(p.suspense.balance) : "–"}</td>
+                      <td className={td}><Badge tone={p.projectStatus === "COMPLETED" ? "success" : p.projectStatus === "CANCELLED" || p.projectStatus === "LOSS" ? "danger" : "info"}>{p.projectStatus.replace(/_/g, " ").toLowerCase().replace(/^\w/, (x) => x.toUpperCase())}</Badge></td>
+                      <td className={td}><Link href={`${base}/${p.projectId}`} title="View mind map" aria-label={`View mind map of ${p.code}`} className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-border px-2 py-1 text-xs font-semibold text-royal hover:bg-[#EEF4FF]"><Eye className="size-3.5" aria-hidden /> View</Link></td>
                     </tr>
                   ))}
                 </tbody>
