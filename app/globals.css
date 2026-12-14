@@ -31,6 +31,10 @@
 }
 
 @theme {
+  /* Breakpoints measure the window, not the area beside the sidebar. A 1920x1080 screen at 150% scale is a 1280 px window,
+     so xl (three-column and side-panel layouts) starts at 1440 px, where there is room for it. */
+  --breakpoint-xl: 90rem;
+
   --color-background: #f6f8fb;
   --color-foreground: #0f1b33;
   --color-surface: #ffffff;
@@ -217,6 +221,21 @@ textarea[data-locked] {
   box-shadow: none;
 }
 
+/* A hard on/off blink (no fade): half the time on, half the time dim. Used on the border of the cheapest choice, never on its text. */
+@keyframes hard-blink {
+  50% {
+    opacity: 0.12;
+  }
+}
+.hard-blink {
+  animation: hard-blink 1.3s step-end infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hard-blink {
+    animation: none;
+  }
+}
+
 /* The Adinn Connect launcher: three soft rings when something new arrives, then it rests. */
 @keyframes connect-ping {
   0% {
@@ -297,3 +316,7 @@ textarea[data-locked] {
     scroll-behavior: auto !important;
   }
 }
+
+/* Independent panels scroll without a visible bar. */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }

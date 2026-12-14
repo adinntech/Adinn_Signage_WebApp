@@ -106,7 +106,7 @@ export function MapBusy({ text }: { text: string | null }) {
 export interface HowRates { workStart: string; workEnd: string; minutesPerShop: number; avgSpeedKmph: number; foodMode: string; foodFlatPerDay: number; dailyFoodMax: number; stayPerNight: number; stayMaxAmount: number; kmRate: number; localBusPerDay: number; busHomeLocalPerTrip: number }
 
 /** Four short cards: how the numbers on this page come about. Values are the ones Admin set in Recce Cost. */
-export function HowItWorks({ r, companyRate }: { r: HowRates | null; companyRate: number }) {
+export function HowItWorks({ r, companyRate, bare }: { r: HowRates | null; companyRate: number; /** Inside a panel that already has the title: no frame and no heading. */ bare?: boolean }) {
   const shopsADay = r ? Math.floor((Number(r.workEnd.slice(0, 2)) * 60 + Number(r.workEnd.slice(3)) - Number(r.workStart.slice(0, 2)) * 60 - Number(r.workStart.slice(3))) / Math.max(15, r.minutesPerShop)) : null;
   const items = [
     { icon: MapPin, title: "Road km", text: "Real two-wheeler road route from Google: start point, the shops nearest first, and back." },
@@ -115,8 +115,8 @@ export function HowItWorks({ r, companyRate }: { r: HowRates | null; companyRate
     { icon: Users, title: "Vendors", text: `Only vendors with a saved cost are offered. A price above the company rate (${inr(companyRate)}) counts once approved.` },
   ];
   return (
-    <section aria-label="How it works" className="rounded-xl border border-border bg-surface p-4">
-      <h4 className="mb-3 text-sm font-semibold text-navy">How it works</h4>
+    <section aria-label="How it works" className={bare ? undefined : "rounded-xl border border-border bg-surface p-4"}>
+      {!bare && <h4 className="mb-3 text-sm font-semibold text-navy">How it works</h4>}
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {items.map(({ icon: Icon, title, text }) => (
           <li key={title} className="flex gap-3 rounded-lg bg-muted/40 p-3">

@@ -1,16 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import { History as HistoryIcon, Info } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bus, CarFront, Clock, Coffee, Moon, Sun, FileText, Gauge, History as HistoryIcon, Lock, ReceiptText, ShieldCheck, Utensils, Wallet, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DragCarousel } from "@/components/ui/drag-carousel";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { TimeInput, openPicker } from "@/components/ui/time-input";
 import { ErrorState, RowsSkeleton } from "@/components/ui/states";
-import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage, fieldErrorsOf } from "@/lib/api";
 import { label, previewRates, useRateHistory, useRates, useSaveRates, type RateImpact, type RatePolicy, type Rates } from "@/lib/api/recce-cost";
@@ -22,6 +23,25 @@ import { BusFareTab } from "./bus-fare-tab";
  * mandatory reason, impact preview first). Claims already submitted keep the rates they were submitted with.
  */
 type Draft = Record<string, string | boolean | string[]>;
+/**
+ * Side columns follow the page like the centre column. When one is taller than the visible area it scrolls with the page
+ * until its bottom shows (just above the save bar), then stays; a short one stays at the top. No inner scrolling.
+ */
+function useStickyTop() {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [top, setTop] = useState(-24);
+  useEffect(() => {
+    if (!el) return;
+    const main = el.closest("main");
+    const bar = document.getElementById("rate-publish-bar");
+    const calc = () => { if (!main) return; const cs = getComputedStyle(main); const avail = main.clientHeight - parseFloat(cs.paddingTop) - (bar?.offsetHeight ?? 0) - 12; setTop(Math.min(-24, Math.round(avail - el.offsetHeight))); };
+    calc();
+    const ro = new ResizeObserver(calc);
+    ro.observe(el); if (main) ro.observe(main); if (bar) ro.observe(bar);
+    return () => ro.disconnect();
+  }, [el]);
+  return { ref: setEl, style: { top } };
+}
 const D = (v: string) => v.replace(/[^\d.]/g, "").slice(0, 9);
 const INT = (v: string) => v.replace(/\D/g, "").slice(0, 4);
 const MEALS = ["breakfast", "lunch", "dinner"] as const;
@@ -50,7 +70,7 @@ const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString("en-
 function toDraft(r: Rates, p: RatePolicy): Draft {
   const d: Draft = {
     workStart: r.workStart, workEnd: r.workEnd, minutesPerShop: String(r.minutesPerShop), avgSpeedKmph: String(r.avgSpeedKmph), localBusPerDay: String(r.localBusPerDay), busHomeLocalPerTrip: String(r.busHomeLocalPerTrip),
-    bikeMaxKm: String(r.bikeMaxKm), bikeKmBasis: r.bikeKmBasis, foodMode: r.foodMode, foodFlatPerDay: String(r.foodFlatPerDay), receiptRequiredModes: [...p.receiptRequiredModes].sort(),
+    bikeMaxKm: String(r.bikeMaxKm), bikeKmBasis: r.bikeKmBasis, foodMode: "MEAL_WINDOWS", foodFlatPerDay: String(r.foodFlatPerDay), receiptRequiredModes: [...p.receiptRequiredModes].sort(),
     kmRate: String(r.kmRate), maxTripKm: String(r.maxTripKm), longDistanceWarnKm: String(p.longDistanceWarnKm), transportModes: [...p.transportModes].sort(),
     "localAllowance.amount": String(p.localAllowance.amount), "localAllowance.unit": p.localAllowance.unit, dailyFoodMax: String(r.dailyFoodMax), mealMinOverlapMinutes: String(r.mealMinOverlapMinutes),
     stayDistanceKm: String(r.stayDistanceKm), stayDurationHours: String(r.stayDurationHours), stayPerNight: String(r.stayPerNight), stayMaxAmount: String(r.stayMaxAmount), stayOrigin: r.stayOrigin, stayRule: r.stayRule ?? "DISTANCE_OR_DURATION",
@@ -67,7 +87,7 @@ function toBody(d: Draft, effectiveFrom: string, reason: string) {
   return {
     effectiveFrom: `${effectiveFrom}:00+05:30`, reason: reason.trim(),
     workStart: d.workStart, workEnd: d.workEnd, minutesPerShop: n("minutesPerShop"), avgSpeedKmph: n("avgSpeedKmph"), localBusPerDay: n("localBusPerDay"), busHomeLocalPerTrip: n("busHomeLocalPerTrip"),
-    bikeMaxKm: n("bikeMaxKm"), bikeKmBasis: d.bikeKmBasis, foodMode: d.foodMode, foodFlatPerDay: n("foodFlatPerDay"), receiptRequiredModes: d.receiptRequiredModes,
+    bikeMaxKm: n("bikeMaxKm"), bikeKmBasis: d.bikeKmBasis, foodMode: "MEAL_WINDOWS", foodFlatPerDay: n("foodFlatPerDay"), receiptRequiredModes: d.receiptRequiredModes,
     kmRate: n("kmRate"), maxTripKm: n("maxTripKm"), longDistanceWarnKm: n("longDistanceWarnKm"), transportModes: d.transportModes,
     localAllowance: { amount: n("localAllowance.amount"), unit: d["localAllowance.unit"] },
     breakfast: meal("breakfast"), lunch: meal("lunch"), dinner: meal("dinner"), dailyFoodMax: n("dailyFoodMax"), mealMinOverlapMinutes: n("mealMinOverlapMinutes"),
@@ -78,14 +98,31 @@ function toBody(d: Draft, effectiveFrom: string, reason: string) {
   };
 }
 
-const TABS = [{ key: "transport", label: "Transport" }, { key: "food", label: "Food" }, { key: "stay", label: "Accommodation" }, { key: "bus", label: "Bus Fare (City to City)" }, { key: "other", label: "Other Expenses" }, { key: "history", label: "Version History" }];
+/** Left menu. Food and Accommodation share one section because the same trip decides both. */
+const SECTIONS: { key: string; label: string; icon: LucideIcon }[] = [
+  { key: "transport", label: "Transport & Fleet", icon: CarFront },
+  { key: "food", label: "Food & Accommodation", icon: Utensils },
+  { key: "bus", label: "City Bus Fares", icon: Bus },
+  { key: "bills", label: "Expense & Bills Policy", icon: ReceiptText },
+  { key: "history", label: "Audit & Version Log", icon: HistoryIcon },
+];
+const TRANSPORT_KEYS = new Set(["workStart", "workEnd", "minutesPerShop", "avgSpeedKmph", "localBusPerDay", "busHomeLocalPerTrip", "bikeMaxKm", "bikeKmBasis", "kmRate", "maxTripKm", "longDistanceWarnKm", "transportModes", "localAllowance.amount", "localAllowance.unit"]);
+const FOOD_KEYS = /^(foodMode|foodFlatPerDay|dailyFoodMax|mealMinOverlapMinutes|stay|breakfast|lunch|dinner)/;
+const sectionOf = (k: string) => (TRANSPORT_KEYS.has(k) ? "transport" : FOOD_KEYS.test(k) ? "food" : "bills");
+const MEAL_STYLE: Record<string, { icon: LucideIcon; tone: string }> = { breakfast: { icon: Coffee, tone: "bg-amber-100 text-amber-700" }, lunch: { icon: Sun, tone: "bg-orange-100 text-orange-600" }, dinner: { icon: Moon, tone: "bg-indigo-100 text-indigo-700" } };
+const stateTone = (s: string) => (s === "CURRENT" ? "success" : s === "SCHEDULED" ? "warning" : "neutral") as "success" | "warning" | "neutral";
 
-function Panel({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+function Panel({ title, hint, icon: Icon, badge, cols = 2, className, children }: { title: string; hint?: string; icon?: LucideIcon; badge?: React.ReactNode; cols?: 1 | 2 | 3; className?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-border bg-surface p-3 shadow-soft">
-      <p className="font-semibold text-navy">{title}</p>
-      {hint && <p className="mb-2 text-xs text-muted-foreground">{hint}</p>}
-      <div className={cn("grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4", !hint && "mt-2")}>{children}</div>
+    <section className={cn("@container rounded-xl border border-border bg-surface p-4 shadow-soft", className)}>
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 basis-40 items-start gap-2">
+          {Icon && <Icon className="mt-0.5 size-4 shrink-0 text-royal" aria-hidden />}
+          <div><p className="font-semibold text-navy">{title}</p>{hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}</div>
+        </div>
+        {badge}
+      </div>
+      <div className={cn("grid gap-3", cols === 1 ? "grid-cols-1" : cols === 2 ? "@sm:grid-cols-2" : "@sm:grid-cols-3")}>{children}</div>
     </section>
   );
 }
@@ -102,6 +139,9 @@ export function RateSettings() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [impact, setImpact] = useState<RateImpact | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sim, setSim] = useState({ km: "120", meals: "3", nights: "1" });
+  const stickyNav = useStickyTop();
+  const stickyAside = useStickyTop();
 
   if (cur.isPending) return <RowsSkeleton rows={6} />;
   if (cur.isError) return <ErrorState error={cur.error} onRetry={() => cur.refetch()} title="Could not load the rates" />;
@@ -110,21 +150,48 @@ export function RateSettings() {
   const set = (k: string, v: string | boolean | string[]) => setDraft({ ...d, [k]: v });
   const changed = Object.keys(base).filter((k) => JSON.stringify(base[k]) !== JSON.stringify(d[k]));
   const err = (e: unknown) => { const fe = fieldErrorsOf(e); setErrors(fe); toast(Object.values(fe)[0] ?? errorMessage(e), "error"); };
-  const ready = changed.length > 0 && reason.trim().length >= 5 && !!eff;
+  const ready = changed.length > 0 && !!eff;
 
-  const num = (k: string, l: string, hint: string, int = false) => (
+
+  const num = (k: string, l: string, hint: string | undefined, int = false, pre?: string, suf?: string) => (
     <Field label={l} htmlFor={`rt-${k}`} hint={hint} error={errors[k]}>
-      <Input id={`rt-${k}`} inputMode="decimal" value={String(d[k])} onChange={(e) => set(k, int ? INT(e.target.value) : D(e.target.value))} />
+      <div className="relative max-w-[16rem]">
+        {pre && <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{pre}</span>}
+        <Input id={`rt-${k}`} inputMode="decimal" className={cn("tabular-nums", pre && "pl-7", suf && "pr-14", changed.includes(k) && "border-approval bg-[#fff9f0]")} value={String(d[k])} onChange={(e) => set(k, int ? INT(e.target.value) : D(e.target.value))} />
+        {suf && <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{suf}</span>}
+      </div>
     </Field>
   );
   const toggle = (k: string, l: string, hint?: string) => (
-    <div className="flex items-start justify-between gap-3 rounded-lg bg-muted/60 px-3 py-2">
-      <div><p className="text-sm font-medium">{l}</p>{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</div>
+    <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
+      <div><p className="text-sm font-medium text-navy">{l}</p>{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</div>
       <Switch checked={d[k] === true} onChange={(on) => set(k, on)} label={l} />
     </div>
   );
+  // One line of chips: drag it or use the arrows when some are hidden (never wraps onto a second line).
+  const chips = (k: string, options: [string, string][], what: string) => {
+    const cur2 = d[k] as string[];
+    return (
+      <DragCarousel compact label={what} className="sm:col-span-full">
+        {options.map(([key, l]) => {
+          const on = cur2.includes(key);
+          return (
+            <button key={key} type="button" aria-pressed={on} onClick={() => set(k, (on ? cur2.filter((m) => m !== key) : [...cur2, key]).sort())}
+              className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium transition-colors", on ? "border-navy bg-navy text-white" : "border-border bg-surface text-muted-foreground hover:bg-muted")}>
+              <span aria-hidden className={cn("size-1.5 rounded-full", on ? "bg-emerald-400" : "bg-muted-foreground/40")} />{l}
+            </button>
+          );
+        })}
+      </DragCarousel>
+    );
+  };
 
   async function preview() {
+    if (reason.trim().length < 5) {
+      setErrors({ reason: "Write a reason (at least 5 letters) before saving." });
+      document.getElementById("rt-reason")?.focus();
+      return;
+    }
     setBusy(true);
     try { setErrors({}); setImpact(await previewRates(toBody(d, eff, reason))); } catch (e) { err(e); } finally { setBusy(false); }
   }
@@ -135,177 +202,244 @@ export function RateSettings() {
     });
   }
 
-  const modes = d.transportModes as string[];
   const history = hist.data ?? [];
-
   const curIdx = history.findIndex((h) => h.state === "CURRENT");
   const vNo = curIdx >= 0 ? history.length - curIdx : 0;
-  const recent = history.slice(0, 3);
+  const modesOn = (d.transportModes as string[]).length;
+  const dirty = (key: string) => changed.filter((k) => sectionOf(k) === key).length;
+  const workMinutes = (() => { const t = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5)); return Math.max(0, t(String(d.workEnd)) - t(String(d.workStart))); })();
+  const shopsPerDay = Math.floor(workMinutes / Math.max(15, Number(d.minutesPerShop) || 90));
+
+  // Trip cost simulator: a preview from the values on screen (saved or not). The server prices real claims.
+  const nn = (k: string) => Number(d[k]) || 0;
+  const simKm = Number(sim.km) || 0;
+  const simMeals = Math.min(3, Number(sim.meals) || 0);
+  const simNights = Number(sim.nights) || 0;
+  const travel = simKm * nn("kmRate");
+  const foodRaw = d.foodMode === "DAILY_FLAT" ? nn("foodFlatPerDay") : MEALS.slice(0, simMeals).reduce((a, m) => a + nn(`${m}.amount`), 0);
+  const food = nn("dailyFoodMax") > 0 ? Math.min(foodRaw, nn("dailyFoodMax")) : foodRaw;
+  const stayRaw = simNights * nn("stayPerNight");
+  const stay = nn("stayMaxAmount") > 0 ? Math.min(stayRaw, nn("stayMaxAmount")) : stayRaw;
+  const simTotal = travel + food + stay;
+  const simInput = (k: "km" | "meals" | "nights", l: string, max: number) => (
+    <label className="block rounded-lg bg-white/10 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">
+      {l}
+      <input aria-label={l} inputMode="numeric" value={sim[k]} onChange={(e) => setSim({ ...sim, [k]: e.target.value.replace(/\D/g, "").slice(0, max) })} className="mt-0.5 block w-full bg-transparent text-lg font-bold normal-case text-white outline-none focus-visible:underline" />
+    </label>
+  );
+
+  const hint = changed.length === 0 ? "Change a value on the left to enable saving." : reason.trim().length < 5 ? "Write a reason (at least 5 letters), then press Save New Version." : "You will see the impact before it is saved.";
 
   return (
-    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
-    <div className="min-w-0 space-y-2.5">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/50 px-3 py-2 text-sm text-navy">
-        <Info className="size-4 shrink-0" aria-hidden />
-        <span><b>{vNo ? `Version v${vNo} (current)` : "Company defaults"} · in force now:</b> ₹{cur.data.rates.kmRate}/km · food up to ₹{cur.data.rates.dailyFoodMax}/day · stay ₹{cur.data.rates.stayPerNight}/night. A new version never changes claims that are already submitted or plans that are approved.</span>
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[200px_minmax(0,1fr)_300px]">
+      {/* Left: policy sections */}
+      <div className="lg:col-span-2 2xl:col-span-1">
+      <nav aria-label="Policy sections" ref={stickyNav.ref} style={stickyNav.style} className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-surface p-2 shadow-soft 2xl:sticky 2xl:flex-col 2xl:flex-nowrap 2xl:p-3">
+        <p className="hidden px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground xl:block">Policy sections</p>
+        {SECTIONS.map((s) => {
+          const on = tab === s.key;
+          const n = s.key === "history" ? 0 : dirty(s.key);
+          return (
+            <button key={s.key} type="button" aria-current={on ? "page" : undefined} onClick={() => setTab(s.key)}
+              className={cn("flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium transition-colors", on ? "bg-[#eaf1ff] text-royal" : "text-navy hover:bg-muted")}>
+              <s.icon className="size-4 shrink-0" aria-hidden />
+              <span className="flex-1">{s.label}</span>
+              {n > 0 && <span title={`${n} unsaved change(s)`} className="rounded-full bg-approval px-1.5 text-[10px] font-bold text-white">{n}</span>}
+              {s.key === "history" && vNo > 0 && <span className="rounded bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">v{vNo}</span>}
+            </button>
+          );
+        })}
+        <div className="mt-2 hidden rounded-lg bg-muted/60 p-2.5 text-xs text-muted-foreground xl:block">
+          <p className="mb-1 flex items-center gap-1.5 font-semibold text-navy"><Lock className="size-3.5" aria-hidden /> Version isolation</p>
+          Each save creates a new version. Claims already submitted keep the rates they were submitted with.
+        </div>
+      </nav>
       </div>
-      <Tabs label="Rate settings sections" value={tab} onChange={setTab} tabs={TABS} />
 
-      {tab === "transport" && (
-        <div className="space-y-2.5">
-          <Panel title="Own vehicle" hint="Used for private-vehicle claims (odometer distance × rate).">
-            {num("kmRate", "Rate per km", "₹ / km")}
-            {num("maxTripKm", "Flag trips above", "km in one trip")}
-            {num("longDistanceWarnKm", "Long-distance warning", "km: shown as a warning")}
-          </Panel>
-          <Panel title="Recce day and shops" hint="The engine fits shops into this working day. A far area loses the drive time, so fewer shops fit and a night away may be needed.">
-            <Field label="Recce day starts" htmlFor="rt-ws" error={errors.workStart}><Input id="rt-ws" type="time" value={String(d.workStart)} onChange={(e) => set("workStart", e.target.value)} /></Field>
-            <Field label="Recce day ends" htmlFor="rt-we" error={errors.workEnd}><Input id="rt-we" type="time" value={String(d.workEnd)} onChange={(e) => set("workEnd", e.target.value)} /></Field>
-            {num("minutesPerShop", "Minutes for one shop", `a full day holds ${Math.max(0, Math.floor(((Number(String(d.workEnd).slice(0, 2)) * 60 + Number(String(d.workEnd).slice(3))) - (Number(String(d.workStart).slice(0, 2)) * 60 + Number(String(d.workStart).slice(3)))) / Math.max(15, Number(d.minutesPerShop) || 90)))} shops`, true)}
-            {num("avgSpeedKmph", "Average speed", "km/h, to turn distance into drive time", true)}
-          </Panel>
-          <Panel title="By bus: local travel" hint="When the first shop is beyond the bike limit the team goes by bus. Local bus / auto / bike taxi at the shops is added as an approximate amount instead of fuel.">
-            {num("localBusPerDay", "Local travel at the shop area", "₹ per field day")}
-            {num("busHomeLocalPerTrip", "Bus stand / start location to office, both ends", "₹ once per trip")}
-          </Panel>
-          <Panel title="Bike limit" hint="A bike claim above this distance cannot be submitted; the person must use Bus / Train legs. A car is not limited here.">
-            {num("bikeMaxKm", "Bike allowed up to", "km")}
-            <Field label="Limit is counted" htmlFor="rt-bkb" hint={d.bikeKmBasis === "ONE_WAY" ? `One way, so up to ${Number(d.bikeMaxKm || 0) * 2} km in a round trip` : "The whole distance of the claim"}>
-              <Select id="rt-bkb" value={String(d.bikeKmBasis)} onChange={(e) => set("bikeKmBasis", e.target.value)}><option value="ONE_WAY">One way (home to area)</option><option value="DAY_TOTAL">Whole claim distance</option></Select>
-            </Field>
-          </Panel>
-          <Panel title="Transport modes" hint="Modes an employee may choose in a trip.">
-            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
-              {MODES.map(([k, l]) => {
-                const on = modes.includes(k);
-                return <button key={k} type="button" aria-pressed={on} onClick={() => set("transportModes", (on ? modes.filter((m) => m !== k) : [...modes, k]).sort())} className={cn("rounded-full border px-3 py-1 text-sm", on ? "border-navy bg-navy text-white" : "border-border bg-surface text-muted-foreground hover:bg-muted")}>{l}</button>;
-              })}
+      {/* Centre: the section being edited */}
+      <div className="@container min-w-0 space-y-3">
+        {tab === "transport" && (
+          <div className="space-y-3">
+            <div className="grid gap-3 @xl:grid-cols-2">
+              <Panel title="Own vehicle rate" icon={Gauge} hint="Private-vehicle claims: odometer distance × rate." badge={<Badge tone="info">Odometer × rate</Badge>} cols={1}>
+                {num("kmRate", "Rate per km", `100 km = ${inr(nn("kmRate") * 100)}`, false, "₹", "/ km")}
+              </Panel>
+              <Panel title="Recce day & shop timing" icon={Clock} hint="Shops are fitted into this working day." badge={<Badge tone="success">{shopsPerDay} shops / full day</Badge>} cols={1}>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Day starts" htmlFor="rt-ws" error={errors.workStart}><TimeInput id="rt-ws" value={String(d.workStart)} onChange={(v) => set("workStart", v)} /></Field>
+                  <Field label="Day ends" htmlFor="rt-we" error={errors.workEnd}><TimeInput id="rt-we" value={String(d.workEnd)} onChange={(v) => set("workEnd", v)} /></Field>
+                  <div className="col-span-2">{num("minutesPerShop", "Minutes per shop", undefined, true, undefined, "min")}</div>
+                </div>
+              </Panel>
             </div>
-            {errors.transportModes && <p className="text-xs text-danger sm:col-span-2">{errors.transportModes}</p>}
-          </Panel>
-          <Panel title="Local travel allowance" hint="Default allowance for travel inside a city.">
-            {num("localAllowance.amount", "Amount", "₹")}
-            <Field label="Counted" htmlFor="rt-lau" hint={`Charged ${UNIT_LABEL[String(d["localAllowance.unit"])]}`}>
-              <Select id="rt-lau" value={String(d["localAllowance.unit"])} onChange={(e) => set("localAllowance.unit", e.target.value)}>
-                <option value="PER_DAY">Per day</option><option value="PER_TRIP">Per trip</option><option value="PER_PERSON">Per person</option>
-              </Select>
-            </Field>
-          </Panel>
-          <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">City-to-city bus fares are kept in the <button type="button" className="font-medium text-royal underline" onClick={() => setTab("bus")}>Bus Fare</button> tab.</p>
-        </div>
-      )}
-
-      {tab === "food" && (
-        <div className="space-y-2.5">
-          <Panel title="How food is worked out" hint="Meal windows count each meal the trip overlaps. Flat gives one fixed amount for every calendar day of the trip (for example the ₹300 per recce day on the paper claim).">
-            <Field label="Food is worked out" htmlFor="rt-fm" className="sm:col-span-2">
-              <Select id="rt-fm" value={String(d.foodMode)} onChange={(e) => set("foodMode", e.target.value)}><option value="MEAL_WINDOWS">By meal windows</option><option value="DAILY_FLAT">One flat amount per day</option></Select>
-            </Field>
-            {d.foodMode === "DAILY_FLAT" && num("foodFlatPerDay", "Flat food per day", "₹ (not above the daily maximum)")}
-          </Panel>
-          <Panel title="Meal windows and allowances" hint="A meal is suggested when the trip overlaps its window for at least the minimum time, counted for every calendar date of the trip.">
-            {MEALS.map((m) => (
-              <div key={m} className="grid grid-cols-3 gap-2 rounded-lg bg-muted/60 p-2 sm:col-span-2 lg:col-span-4 lg:grid-cols-[110px_1fr_1fr_1fr]">
-                <p className="col-span-3 self-center text-sm font-semibold capitalize text-navy lg:col-span-1">{m}</p>
-                <Field label="Starts" htmlFor={`rt-${m}f`} error={errors[`${m}.from`]}><Input id={`rt-${m}f`} type="time" value={String(d[`${m}.from`])} onChange={(e) => set(`${m}.from`, e.target.value)} /></Field>
-                <Field label="Ends" htmlFor={`rt-${m}t`} error={errors[`${m}.to`]}><Input id={`rt-${m}t`} type="time" value={String(d[`${m}.to`])} onChange={(e) => set(`${m}.to`, e.target.value)} /></Field>
-                {num(`${m}.amount`, "Allowance", "₹ per meal")}
-              </div>
-            ))}
-          </Panel>
-          <Panel title="Limits">
-            {num("mealMinOverlapMinutes", "Minimum eligible overlap", "minutes inside a window", true)}
-            {num("dailyFoodMax", "Daily maximum", "₹ per calendar day")}
-          </Panel>
-        </div>
-      )}
-
-      {tab === "stay" && (
-        <div className="space-y-2.5">
-          <Panel title="Eligibility" hint="Stay is allowed when the trip meets the rule below.">
-            <Field label="Eligibility rule" htmlFor="rt-rule" className="sm:col-span-2" error={errors.stayRule}>
-              <Select id="rt-rule" value={String(d.stayRule)} onChange={(e) => set("stayRule", e.target.value)}>{Object.entries(RULE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
-            </Field>
-            <Field label="Distance counted from" htmlFor="rt-or" className="sm:col-span-2"><Select id="rt-or" value={String(d.stayOrigin)} onChange={(e) => set("stayOrigin", e.target.value)}><option value="OFFICE">Company office</option><option value="CURRENT_LOCATION">Authorised current location</option></Select></Field>
-            {num("stayDistanceKm", "Distance from", "km")}
-            {num("stayDurationHours", "Travel time from", "hours")}
-          </Panel>
-          <Panel title="Amounts">
-            {num("stayPerNight", "Allowance per night", "₹ / night")}
-            {num("stayMaxAmount", "Maximum permitted stay amount", "₹ per trip")}
-          </Panel>
-          <section className="space-y-2 rounded-xl border border-border bg-surface p-3 shadow-soft">
-            <p className="font-semibold text-navy">Nights: suggested and manual override</p>
-            <p className="text-xs text-muted-foreground">Nights are suggested from the trip dates. An authorised person can change them.</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {toggle("stayManualOverride.allowed", "Allow manual change of nights", "Off: only the suggested nights can be used")}
-              {toggle("stayManualOverride.reasonRequired", "Reason required for a change", "The person must say why the nights differ")}
+            <div className="grid gap-3 @5xl:grid-cols-3">
+              <Panel title="By bus: local travel" icon={Bus} hint="Added when the first shop is beyond the bike limit." cols={2}>
+                {num("localBusPerDay", "At shop area", "per field day", false, "₹", "/ day")}
+                {num("busHomeLocalPerTrip", "Bus stand ↔ office", "both ends, once per trip", false, "₹", "/ trip")}
+              </Panel>
+              <Panel title="Bike distance limit" icon={CarFront} hint="A bike claim above this cannot be submitted. Cars are not limited." cols={2}>
+                {num("bikeMaxKm", "Allowed up to", d.bikeKmBasis === "ONE_WAY" ? `One way, so ${Number(d.bikeMaxKm || 0) * 2} km round trip` : "Whole distance of the claim", false, undefined, "km")}
+                <Field label="Counted as" htmlFor="rt-bkb">
+                  <Select id="rt-bkb" value={String(d.bikeKmBasis)} onChange={(e) => set("bikeKmBasis", e.target.value)}><option value="ONE_WAY">One way (home to area)</option><option value="DAY_TOTAL">Whole claim distance</option></Select>
+                </Field>
+              </Panel>
+              <Panel title="Local allowance" icon={Wallet} hint="Flat allowance for travel inside a city." cols={2}>
+                {num("localAllowance.amount", "Amount", undefined, false, "₹")}
+                <Field label="Charged" htmlFor="rt-lau">
+                  <Select id="rt-lau" value={String(d["localAllowance.unit"])} onChange={(e) => set("localAllowance.unit", e.target.value)}><option value="PER_DAY">Per day</option><option value="PER_TRIP">Per trip</option><option value="PER_PERSON">Per person</option></Select>
+                </Field>
+              </Panel>
             </div>
-          </section>
-        </div>
-      )}
+            <Panel title="Enabled transport modes" hint="Click a chip to allow or hide that mode in employee trip forms." badge={<Badge tone="info">{modesOn} / {MODES.length} active</Badge>} cols={1}>
+              {chips("transportModes", MODES, "Enabled transport modes")}
+              {errors.transportModes && <p className="text-xs text-danger">{errors.transportModes}</p>}
+            </Panel>
+          </div>
+        )}
 
-      {tab === "bus" && <BusFareTab />}
-
-      {tab === "other" && (
-        <div className="space-y-2.5">
-          <section className="space-y-2 rounded-xl border border-border bg-surface p-3 shadow-soft">
-            <p className="font-semibold text-navy">Approved additional expenses</p>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {toggle("additional.tollAllowed", "Toll")}
-              {toggle("additional.parkingAllowed", "Parking")}
-              {toggle("additional.otherAllowed", "Other approved charges")}
-            </div>
-            {toggle("additional.exceptionReasonRequired", "Reason required for policy exceptions", "Needed when an amount goes beyond a limit set here")}
-          </section>
-          <Panel title="Bills and approval" hint="One bill-free amount, and the claim total that needs one more approval.">
-            {num("receiptRequiredAbove", "Bill required above", "₹ for any single expense")}
-            {num("adminApprovalAbove", "Additional approval above", "₹ claim total")}
-          </Panel>
-          <Panel title="Bill always needed for" hint="Tick the travel modes whose bill is mandatory even for a small amount (bus ticket, auto receipt). Others need a bill only above the amount set here.">
-            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
-              {MODES.filter(([k]) => k !== "OWN_VEHICLE").map(([k, l]) => {
-                const on = (d.receiptRequiredModes as string[]).includes(k);
-                return <button key={k} type="button" aria-pressed={on} onClick={() => set("receiptRequiredModes", (on ? (d.receiptRequiredModes as string[]).filter((m) => m !== k) : [...(d.receiptRequiredModes as string[]), k]).sort())} className={cn("rounded-full border px-3 py-1 text-sm", on ? "border-navy bg-navy text-white" : "border-border bg-surface text-muted-foreground hover:bg-muted")}>{l}</button>;
-              })}
-            </div>
-          </Panel>
-        </div>
-      )}
-
-      {tab === "history" && (
-        <section className="rounded-xl border border-border bg-surface p-3 shadow-soft">
-          <p className="mb-2 flex items-center gap-2 font-semibold text-navy"><HistoryIcon className="size-4" /> Rate versions</p>
-          {hist.isPending ? <RowsSkeleton rows={3} /> : history.length === 0 ? <p className="text-sm text-muted-foreground">Company defaults are in use. Save once to start the history.</p> : (
-            <ol className="max-h-[65vh] space-y-2 overflow-auto">
-              {history.map((h) => (
-                <li key={h._id} className="rounded-lg border border-border px-3 py-2 text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <b className="text-navy">Effective {when(h.effectiveFrom)}</b>
-                    <Badge tone={h.state === "CURRENT" ? "success" : h.state === "SCHEDULED" ? "warning" : "neutral"}>{h.state === "CURRENT" ? "Current" : h.state === "SCHEDULED" ? "Scheduled" : "Historical"}</Badge>
+        {tab === "food" && (
+          <div className="space-y-3">
+            <div className="grid gap-3 @3xl:grid-cols-2">
+              <Panel title="Food allowance" icon={Utensils} hint="Food is worked out by meal windows for each calendar day of the trip." badge={<Badge tone="success">By meal window</Badge>} cols={1}>
+                  <div className="space-y-2">
+                    <div className="hidden grid-cols-[7rem_1fr_1fr_1fr] gap-2 px-1 text-xs font-medium text-muted-foreground @md:grid"><span>Meal</span><span>Starts</span><span>Ends</span><span>Allowance</span></div>
+                    {MEALS.map((m) => {
+                      const { icon: Icon, tone } = MEAL_STYLE[m]!;
+                      return (
+                        <div key={m} className="grid grid-cols-2 items-center gap-2 rounded-lg border border-border bg-muted/30 p-2 @md:grid-cols-[7rem_1fr_1fr_1fr]">
+                          <p className="col-span-2 flex items-center gap-2 text-sm font-semibold capitalize text-navy @md:col-span-1"><span className={cn("flex size-7 items-center justify-center rounded-full", tone)}><Icon className="size-4" aria-hidden /></span>{m}</p>
+                          <TimeInput aria-label={`${m} starts`} value={String(d[`${m}.from`])} onChange={(v) => set(`${m}.from`, v)} />
+                          <TimeInput aria-label={`${m} ends`} value={String(d[`${m}.to`])} onChange={(v) => set(`${m}.to`, v)} />
+                          <div className="relative col-span-2 @md:col-span-1"><span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₹</span><Input aria-label={`${m} allowance`} inputMode="decimal" className={cn("pl-7 tabular-nums", changed.includes(`${m}.amount`) && "border-approval bg-[#fff9f0]")} value={String(d[`${m}.amount`])} onChange={(e) => set(`${m}.amount`, D(e.target.value))} /></div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <p className="text-xs text-muted-foreground">Created {when(h.createdAt)} by {h.createdBy?.name ?? "system"}</p>
-                  {(h.reason ?? h.note) && <p className="mt-0.5 text-xs italic">Reason: “{h.reason ?? h.note}”</p>}
-                  {h.changes && h.changes.length > 0 ? (
-                    <table className="mt-1.5 w-full text-xs"><thead className="text-left text-muted-foreground"><tr><th className="py-0.5">Field</th><th>Previous</th><th>New</th></tr></thead>
-                      <tbody>{h.changes.map((c) => <tr key={c.field} className="border-t border-border"><td className="py-0.5">{FIELD_LABEL[c.field] ?? label(c.field.replace(/\./g, " "))}</td><td>{show(c.oldValue)}</td><td className="font-medium">{show(c.newValue)}</td></tr>)}</tbody></table>
-                  ) : <p className="mt-1 text-xs text-muted-foreground">Saved before change tracking: no field-level record.</p>}
-                </li>
-              ))}
-            </ol>
+                {[...MEALS].some((m) => errors[`${m}.from`] || errors[`${m}.to`] || errors[`${m}.amount`]) && <p className="text-xs text-danger">{MEALS.map((m) => errors[`${m}.from`] ?? errors[`${m}.to`] ?? errors[`${m}.amount`]).find(Boolean)}</p>}
+              </Panel>
+              <Panel title="Accommodation & stay" icon={FileText} hint="When a night away is allowed, and how much it pays." cols={1}>
+                <Field label="Eligibility rule" htmlFor="rt-rule" error={errors.stayRule}>
+                  <Select id="rt-rule" value={String(d.stayRule)} onChange={(e) => set("stayRule", e.target.value)}>{Object.entries(RULE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+                </Field>
+                <Field label="Distance counted from" htmlFor="rt-or"><Select id="rt-or" value={String(d.stayOrigin)} onChange={(e) => set("stayOrigin", e.target.value)}><option value="OFFICE">Company office</option><option value="CURRENT_LOCATION">Authorised current location</option></Select></Field>
+                <div className="grid gap-3 @sm:grid-cols-2">
+                  {num("stayDistanceKm", "Distance from", undefined, false, undefined, "km")}
+                  {num("stayDurationHours", "Travel time from", undefined, false, undefined, "hrs")}
+                  {num("stayPerNight", "Allowance per night", undefined, false, "₹", "/ night")}
+                  {num("stayMaxAmount", "Max stay amount", undefined, false, "₹", "/ trip")}
+                </div>
+                {toggle("stayManualOverride.allowed", "Allow manual change of nights", "Off: only the nights suggested from trip dates apply")}
+                {toggle("stayManualOverride.reasonRequired", "Reason required for night change", "The person must say why the nights differ")}
+              </Panel>
+            </div>
+          </div>
+        )}
+
+        {tab === "bus" && (
+          <div className="space-y-2">
+            <div><p className="text-lg font-semibold text-navy">City-to-city bus fares</p><p className="text-xs text-muted-foreground">Fares are never guessed: a missing route shows “Fare not configured”. Fares are saved on their own, not with the rate version.</p></div>
+            <BusFareTab />
+          </div>
+        )}
+
+        {tab === "bills" && (
+          <div className="space-y-3">
+            <div className="grid gap-3 @xl:grid-cols-2">
+              <Panel title="Bills and approval" icon={ReceiptText} hint="When a bill is needed and when one more approval is needed." cols={1}>
+                {num("receiptRequiredAbove", "Bill required above", "For any single expense", false, "₹")}
+                {num("adminApprovalAbove", "Extra approval above", "Claim total", false, "₹")}
+              </Panel>
+              <Panel title="Approved additional expenses" icon={Wallet} hint="Switch on what an employee may add to a claim." cols={1}>
+                {toggle("additional.tollAllowed", "Toll")}
+                {toggle("additional.parkingAllowed", "Parking")}
+                {toggle("additional.otherAllowed", "Other approved charges")}
+                {toggle("additional.exceptionReasonRequired", "Reason required for exceptions", "Needed when an amount goes beyond a limit set here")}
+              </Panel>
+            </div>
+            <Panel title="Bill always needed for" hint="Bus ticket, auto receipt and similar: the bill is mandatory even for a small amount. Other modes need one only above the amount set here." cols={1}>
+              {chips("receiptRequiredModes", MODES.filter(([k]) => k !== "OWN_VEHICLE"), "Modes that always need a bill")}
+            </Panel>
+          </div>
+        )}
+
+        {tab === "history" && (
+          <section className="space-y-2">
+            <div><p className="text-lg font-semibold text-navy">Rate version history</p><p className="text-xs text-muted-foreground">Every published recce rate configuration, newest first. Entries are never edited or deleted.</p></div>
+            {hist.isPending ? <RowsSkeleton rows={3} /> : history.length === 0 ? <p className="rounded-xl border border-border bg-surface p-4 text-sm text-muted-foreground">Company defaults are in use. Publish once to start the history.</p> : (
+              <div className="max-h-[70vh] overflow-auto rounded-xl border border-border bg-surface shadow-soft">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-muted text-left text-[11px] uppercase text-muted-foreground"><tr><th className="p-3">Version</th><th>Effective from</th><th>Change summary &amp; reason</th><th>Author</th><th className="pr-3 text-right">Status</th></tr></thead>
+                  <tbody>
+                    {history.map((h, i) => (
+                      <tr key={h._id} className="border-t border-border align-top">
+                        <td className="p-3 font-semibold text-navy">v{history.length - i}</td>
+                        <td className="whitespace-nowrap py-3">{when(h.effectiveFrom)}</td>
+                        <td className="py-3 pr-3">
+                          {h.changes && h.changes.length > 0 ? h.changes.map((c) => <p key={c.field}>{FIELD_LABEL[c.field] ?? label(c.field.replace(/\./g, " "))}: <span className="text-muted-foreground">{show(c.oldValue)}</span> → <b>{show(c.newValue)}</b></p>) : <p>First saved version</p>}
+                          {(h.reason ?? h.note) && <p className="text-xs italic text-muted-foreground">Reason: {h.reason ?? h.note}</p>}
+                        </td>
+                        <td className="py-3">{h.createdBy?.name ?? "system"}<p className="text-xs text-muted-foreground">{when(h.createdAt)}</p></td>
+                        <td className="py-3 pr-3 text-right"><Badge tone={stateTone(h.state)}>{h.state === "CURRENT" ? "Current" : h.state === "SCHEDULED" ? "Scheduled" : "Historical"}</Badge></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+
+      {/* Right: simulator, publish, recent versions */}
+      <aside aria-label="Simulator and versions">
+      <div ref={stickyAside.ref} style={stickyAside.style} className="space-y-3 lg:sticky">
+
+
+        <section className="rounded-xl bg-navy p-4 text-white shadow-soft" aria-label="Trip cost simulator">
+          <p className="mb-2.5 flex items-center justify-between text-sm font-bold text-sky-300">TRIP COST SIMULATOR <span className="text-[11px] font-normal text-white/60">{changed.length ? "With your changes" : "Live preview"}</span></p>
+          <div className="grid grid-cols-3 gap-2">{simInput("km", "Dist (km)", 4)}{simInput("meals", "Meals", 1)}{simInput("nights", "Nights", 2)}</div>
+          <dl className="mt-3 space-y-1.5 border-t border-white/15 pt-3 text-sm">
+            <div className="flex justify-between"><dt className="text-white/80">Travel ({simKm} km)</dt><dd className="tabular-nums">{inr(travel)}</dd></div>
+            <div className="flex justify-between"><dt className="text-white/80">{d.foodMode === "DAILY_FLAT" ? "Food (flat day)" : `Food (${simMeals} windows)`}</dt><dd className="tabular-nums">{inr(food)}</dd></div>
+            <div className="flex justify-between"><dt className="text-white/80">Stay ({simNights} night{simNights === 1 ? "" : "s"})</dt><dd className="tabular-nums">{inr(stay)}</dd></div>
+            <div className="flex justify-between border-t border-white/15 pt-2 font-bold"><dt>Estimated total</dt><dd className="text-lg tabular-nums text-emerald-300">{inr(simTotal)}</dd></div>
+          </dl>
+        </section>
+
+
+        <section aria-label="Recent rate versions">
+          <p className="mb-2 flex items-center justify-between px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Recent versions <button type="button" className="text-xs font-medium normal-case text-royal hover:underline" onClick={() => setTab("history")}>Full log</button></p>
+          {history.length === 0 ? <p className="rounded-xl border border-border bg-surface p-3 text-xs text-muted-foreground">No version saved yet.</p> : (
+            <ul className="space-y-2">
+              {history.slice(0, 3).map((h, i) => {
+                const cur2 = h.state === "CURRENT";
+                const c0 = h.changes?.[0];
+                const more = (h.changes?.length ?? 0) - 1;
+                return (
+                  <li key={h._id} className={cn("rounded-xl border px-3 py-2 text-sm shadow-soft", cur2 ? "border-emerald-300 bg-emerald-50" : "border-border bg-surface")}>
+                    <div className="flex items-center justify-between"><span className="font-bold text-navy">v{history.length - i}</span>
+                      <span className={cn("rounded px-2 py-0.5 text-[10px] font-bold uppercase", cur2 ? "bg-emerald-200 text-emerald-800" : h.state === "SCHEDULED" ? "bg-amber-100 text-amber-800" : "bg-muted text-muted-foreground")}>{cur2 ? "Current" : h.state === "SCHEDULED" ? "Scheduled" : "Past"}</span></div>
+                    <p className="text-navy">{c0 ? <>{FIELD_LABEL[c0.field] ?? label(c0.field.replace(/\./g, " "))}: {show(c0.oldValue)} → {show(c0.newValue)}{more > 0 && <span className="text-muted-foreground"> +{more} more</span>}</> : "First saved version"}</p>
+                    <p className="text-xs text-muted-foreground">{h.createdBy?.name ?? "system"} · {when(h.createdAt)}</p>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
-      )}
+      </div>
+      </aside>
 
-      {tab !== "bus" && tab !== "history" && (
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface p-3 shadow-soft">
-          <Field label="Effective from (India time)" htmlFor="rt-eff" className="w-56" error={errors.effectiveFrom}><Input id="rt-eff" type="datetime-local" value={eff} onChange={(e) => setEff(e.target.value)} /></Field>
-          <Field label="Reason for change *" htmlFor="rt-reason" className="min-w-52 flex-1" error={errors.reason}><Input id="rt-reason" maxLength={300} placeholder="e.g. Fuel price revision" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-          <Button variant="outline" disabled={!draft} onClick={() => { setDraft(null); setErrors({}); }}>Reset</Button>
+      <section id="rate-publish-bar" className="sticky bottom-[-1.75rem] z-30 rounded-t-xl border border-border bg-surface py-3 pl-4 pr-24 shadow-[0_-6px_24px_rgba(16,36,73,0.14)] lg:col-span-2 2xl:col-span-3" aria-label="Publish rate version">
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Effective from (India time)" htmlFor="rt-eff" error={errors.effectiveFrom}><Input id="rt-eff" type="datetime-local" className="cursor-pointer" value={eff} onClick={openPicker} onChange={(e) => setEff(e.target.value)} /></Field>
+          <div className="min-w-[14rem] flex-1"><Field label="Reason for change" required htmlFor="rt-reason" error={errors.reason}><Input id="rt-reason" maxLength={300} placeholder="e.g. Fuel price revision" value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div>
+          <Badge tone="info">Next: v{history.length + 1}</Badge>
+          <Button variant="outline" disabled={!draft && !reason} onClick={() => { setDraft(null); setReason(""); setErrors({}); }}>Reset</Button>
           <Button onClick={preview} disabled={!ready || busy || save.isPending}>{busy ? "Checking…" : "Save New Version"}</Button>
-          <p className="w-full text-xs text-muted-foreground">{changed.length ? `Changing: ${changed.map((k) => FIELD_LABEL[k] ?? k).join(" · ")}` : "Change a value to enable saving. You will see the impact before it is saved."}</p>
         </div>
-      )}
+        <p className="mt-1.5 text-xs text-muted-foreground">{hint}{changed.length > 0 && <> <b className="text-navy">Changing:</b> {changed.map((k) => FIELD_LABEL[k] ?? k).join(" · ")}</>}</p>
+      </section>
 
       {impact && (
         <Modal open onOpenChange={(o) => !o && setImpact(null)} persistent title="Preview impact" description={`Effective ${when(impact.effectiveFrom)} · nothing is saved yet`}
@@ -321,18 +455,6 @@ export function RateSettings() {
           </div>
         </Modal>
       )}
-    </div>
-    <aside className="h-fit rounded-xl border border-border bg-surface p-3 shadow-soft xl:sticky xl:top-3" aria-label="Recent changes">
-      <p className="mb-2 flex items-center justify-between font-semibold text-navy"><span className="flex items-center gap-2"><HistoryIcon className="size-4" /> Recent changes</span><button type="button" className="text-xs font-medium text-royal" onClick={() => setTab("history")}>View all</button></p>
-      {recent.length === 0 ? <p className="text-xs text-muted-foreground">No version saved yet. Company defaults are in use.</p> : (
-        <ol className="space-y-2">{recent.map((h, i) => (
-          <li key={h._id} className="rounded-lg bg-muted/60 px-2.5 py-2 text-xs">
-            <div className="flex items-center justify-between"><b>v{history.length - i}</b><Badge tone={h.state === "CURRENT" ? "success" : h.state === "SCHEDULED" ? "warning" : "neutral"}>{h.state === "CURRENT" ? "Current" : h.state === "SCHEDULED" ? "Scheduled" : "Past"}</Badge></div>
-            <p className="mt-0.5">{(h.changes ?? []).slice(0, 2).map((c) => `${FIELD_LABEL[c.field] ?? c.field}: ${show(c.oldValue)} → ${show(c.newValue)}`).join(" · ") || "First saved version"}</p>
-            <p className="mt-0.5 text-muted-foreground">{h.createdBy?.name ?? "system"} · {when(h.createdAt)}</p>
-          </li>))}</ol>
-      )}
-    </aside>
     </div>
   );
 }

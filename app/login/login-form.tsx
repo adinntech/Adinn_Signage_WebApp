@@ -162,7 +162,7 @@ export function LoginForm() {
         </FormAlert>
       )}
       <FormProvider {...form}>
-        <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate style={{ "--accent": accent } as CSSProperties} className="mt-6 grid gap-6 xl:mt-8 xl:grid-cols-[minmax(15rem,0.82fr)_minmax(0,1.18fr)] xl:gap-8 2xl:gap-10">
+        <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate style={{ "--accent": accent } as CSSProperties} className="mt-6 grid gap-6 min-[80rem]:mt-8 min-[80rem]:grid-cols-[minmax(15rem,0.82fr)_minmax(0,1.18fr)] min-[80rem]:gap-8 2xl:gap-10">
           <div className="min-w-0">
             <RoleCards registration={register("role")} invalid={!!errors.role} />
             {errors.role && (

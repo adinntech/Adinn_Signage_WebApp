@@ -32,7 +32,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
  * The real Google map (same look as Google Maps: roads, shop and landmark names, street view). Takes the same props as the
  * OpenStreetMap view so every screen that shows a map can use either.
  */
-export default function GoogleMapView({ pins, origin, routes = [], onPick, height = 460, focusId = null }: MapViewProps) {
+export default function GoogleMapView({ pins, origin, routes = [], onPick, height = 460, focusId = null, onPinClick, fitIds = null }: MapViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +42,10 @@ export default function GoogleMapView({ pins, origin, routes = [], onPick, heigh
   const fitSig = useRef("");
   const pick = useRef(onPick);
   useEffect(() => { pick.current = onPick; }, [onPick]);
+  const pinClick = useRef(onPinClick);
+  useEffect(() => { pinClick.current = onPinClick; }, [onPinClick]);
+  // The pins the map fits to: the ones in fitIds when given (and found), else all.
+  const fitKey = fitIds ? fitIds.join(",") : "";
   const focused = focusId ? pins.find((p) => p.id === focusId) : undefined;
 
   // Create the map once.
@@ -115,7 +119,7 @@ export default function GoogleMapView({ pins, origin, routes = [], onPick, heigh
         icon: { path: PIN_PATH, scale: isFocus ? 1.05 : 0.8, anchor: new google.maps.Point(12, 36), labelOrigin: new google.maps.Point(12, 12), fillColor: p.color, fillOpacity: 1, strokeColor: isFocus ? "#102449" : "#ffffff", strokeWeight: isFocus ? 2.5 : 1.5 },
         ...(numberOf(p) ? { label: { text: numberOf(p)!, color: "#ffffff", fontSize: "12px", fontWeight: "700" } } : {}),
       })) as google.maps.Marker;
-      m.addListener("click", () => show(m, p.name, p.sub));
+      m.addListener("click", () => { show(m, p.name, p.sub); pinClick.current?.(p.id); });
       markers.current.set(p.id, m);
     }
     if (origin) {
@@ -127,7 +131,8 @@ export default function GoogleMapView({ pins, origin, routes = [], onPick, heigh
   // Show everything, unless a shop is focused (then the map stays on that shop).
   useEffect(() => {
     if (!map || focused) return;
-    const pts = pins.map((p) => ({ lat: p.lat, lng: p.lng }));
+    const own = fitKey ? pins.filter((p) => fitKey.split(",").includes(p.id)) : [];
+    const pts = (own.length ? own : pins).map((p) => ({ lat: p.lat, lng: p.lng }));
     if (origin) pts.push({ lat: origin.lat, lng: origin.lng });
     if (!pts.length) return;
     // Fit only when the points really changed. Re-renders, hover/focus clearing or a refetch must not undo the user's zoom and pan.
@@ -139,7 +144,7 @@ export default function GoogleMapView({ pins, origin, routes = [], onPick, heigh
     map.fitBounds(b, 40);
     const once = google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > 14) map.setZoom(14); });
     return () => once.remove();
-  }, [map, pins, origin, focused]);
+  }, [map, pins, origin, focused, fitKey]);
 
   // Fly to the focused shop at street level and open its card.
   useEffect(() => {

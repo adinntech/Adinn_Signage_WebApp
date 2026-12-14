@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ShieldAlert, X } from "lucide-react";
@@ -17,6 +17,9 @@ import { AdinnLogo } from "./adinn-logo";
 import { Header } from "./header";
 import { SidebarUser } from "./sidebar-user";
 import { SidebarNav } from "./sidebar-nav";
+
+const NARROW = "(max-width: 1439px)";
+const subscribeNarrow = (cb: () => void) => { const q = window.matchMedia(NARROW); q.addEventListener("change", cb); return () => q.removeEventListener("change", cb); };
 
 function Brand({ collapsed }: { collapsed?: boolean }) {
   return (
@@ -55,7 +58,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { status, user, sessionExpired } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
+  // Narrow windows (a 1920x1080 screen at 150% is 1280 px) start with the slim sidebar so pages keep their width.
+  // Once the person uses the toggle, their choice wins.
+  const narrow = useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches, () => false);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const collapsed = chosen ?? narrow;
+  const setCollapsed = (v: boolean | ((c: boolean) => boolean)) => setChosen(typeof v === "function" ? v(collapsed) : v);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [lastPath, setLastPath] = useState(pathname);
 
@@ -134,7 +142,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Header onOpenMobile={() => setMobileOpen(true)} onToggleCollapse={() => setCollapsed((c) => !c)} />
-        <main className={cn("flex-1", pathname.startsWith("/connect") ? "overflow-hidden" : "overflow-auto p-4 lg:p-6")}>
+        <main className={cn("flex-1", pathname.startsWith("/connect") ? "overflow-hidden" : "overflow-auto p-4 lg:p-6 no-scrollbar")}>
           <PushPrompt />
           {allowed ? (
             children

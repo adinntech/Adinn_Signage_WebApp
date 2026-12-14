@@ -165,7 +165,6 @@ const TAB_HELP: Record<string, { what: string; how: string }> = {
   review: { what: "Claims that employees have submitted and that wait for a decision.", how: "Press Review, take the claim for review, then Approve or Reject (Finance / Admin only). Changing an amount or rejecting needs a remark. Claims above the Admin limit need an Admin." },
   vendor: { what: "Rates agreed with outside vendors (per shop, per day, per location or a fixed project rate).", how: "Add a rate plan for a vendor and recce type, then use Apply a vendor rate to a project to record that vendor's cost for the project." },
   report: { what: "Total recce cost of approved claims and vendor costs, by client, project, employee, vendor and date.", how: "Read-only. It is internal cost only and never reaches client invoices." },
-  rates: { what: "Company rates for recce cost (km rate, food, stay, bus fares, bills).", how: "Admin / Finance change values, give a reason and an effective date, check the impact preview and save. Each save is a new version; claims already submitted keep their old rates." },
 };
 
 export function RecceCostPage() {
@@ -178,10 +177,10 @@ export function RecceCostPage() {
   const mineCount = mine.data?.length;
   const reviewCount = all.data?.filter((t) => t.status === "SUBMITTED" || t.status === "UNDER_REVIEW").length;
   const tabs = [
+    ...(isAdminish ? [{ key: "rates", label: "Rate settings" }] : []),
     ...(canSubmit ? [{ key: "mine", label: "My claims", count: mineCount }] : []),
     ...(canReview ? [{ key: "review", label: "Review", count: reviewCount }] : []),
-    ...(canReview || isAdminish ? [{ key: "vendor", label: "Vendor rates" }, { key: "report", label: "Cost report" }] : []),
-    ...(isAdminish ? [{ key: "rates", label: "Rate settings" }] : []),
+    ...(canReview || isAdminish ? [{ key: "report", label: "Cost report" }] : []),
   ];
   const [tab, setTab] = useState(tabs[0]?.key ?? "mine");
   const [editing, setEditing] = useState<Trip | null | undefined>(undefined);
@@ -204,7 +203,6 @@ export function RecceCostPage() {
         list.data.length === 0 ? <EmptyState title={tab === "mine" ? "You have no claims yet" : "Nothing to review"} description={tab === "mine" ? "After a recce trip, press New claim to add your travel, food, stay and bills." : "Claims that employees submit will appear here for review."} action={tab === "mine" && canSubmit ? <Button onClick={() => setEditing(null)}><Plus className="size-4" /> New claim</Button> : undefined} /> :
         <TripTable rows={tab === "review" ? list.data.filter((t) => t.status !== "DRAFT") : list.data} reviewer={tab === "review"} onOpen={(t) => setEditing(t)} onReview={setReviewing} />
       )}
-      {tab === "vendor" && <VendorTab canEdit={isAdminish} />}
       {tab === "report" && <ReportTab />}
       {tab === "rates" && <RateSettings />}
       {editing !== undefined && <TripEditor trip={editing} onClose={() => setEditing(undefined)} />}

@@ -7,9 +7,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LocateShops } from "@/components/allocation/locate-shops";
 import { AllocationMap } from "@/components/allocation/map-loader";
 import { useSetCoords, useSetOrigin } from "@/lib/api/allocation";
-import { BedDouble, CheckCircle2, History, Loader2, Pencil, Save, Sun } from "lucide-react";
+import { BedDouble, CheckCircle2, ChevronDown, History, Info, Loader2, Pencil, Save, Sun, TriangleAlert } from "lucide-react";
 import { BudgetStrip, HowItWorks, MapBusy, SkillPicker } from "./pre-setup-parts";
 import { Badge } from "@/components/ui/badge";
+import { DragCarousel } from "@/components/ui/drag-carousel";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { DateInput } from "@/components/ui/date-input";
@@ -293,12 +294,17 @@ const F = {
   big: "text-xl",
 };
 
-/** A gradient border that runs round the edge and blinks, so the cheaper way is seen at once. Still when the user prefers less motion. */
+/**
+ * A gradient border that runs round the edge and blinks on and off (a hard blink, not a fade), so the cheaper way is seen at once.
+ * Only the border blinks: the tile and its text stay fully visible. Still when the user prefers less motion.
+ */
 function Glow({ on, children }: { on: boolean; children: React.ReactNode }) {
   if (!on) return <div className="h-full min-w-0 rounded-xl">{children}</div>;
   return (
-    <div className="relative h-full min-w-0 overflow-hidden rounded-xl p-[2px] animate-pulse motion-reduce:animate-none">
-      <span aria-hidden className="absolute -inset-[60%] animate-[spin_2.6s_linear_infinite] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_200deg,#0f766e_290deg,#2563eb_330deg,#f59e0b_352deg,transparent_360deg)] motion-reduce:animate-none" />
+    <div className="relative h-full min-w-0 overflow-hidden rounded-xl bg-border p-[2px]">
+      <span aria-hidden className="hard-blink absolute inset-0">
+        <span className="absolute -inset-[60%] animate-[spin_2.6s_linear_infinite] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_200deg,#0f766e_290deg,#2563eb_330deg,#f59e0b_352deg,transparent_360deg)] motion-reduce:animate-none" />
+      </span>
       <div className="relative h-full rounded-[10px] bg-surface">{children}</div>
     </div>
   );
@@ -309,7 +315,7 @@ function ChoiceTile({ title, sub, total, perShop, color, active, cheapest, badge
   const body = empty ? <p className="mt-1 text-xs text-muted-foreground">{empty}</p> : (
     <>
       <span className="truncate text-xs text-muted-foreground" title={sub}>{sub}</span>
-      <span className="mt-1 flex items-baseline gap-2">
+      <span className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="text-lg font-semibold tabular-nums text-navy">{inr(total ?? 0)}</span>
         <span className="text-xs text-muted-foreground">{inr(perShop ?? 0)} / shop</span>
         {cheapest && <span className="ml-auto rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">Cheapest</span>}
@@ -334,7 +340,7 @@ function CostTable({ opt, title }: { opt: Option; title: string }) {
   const lines = opt.lines.length ? opt.lines : [{ label: "Recce charge", how: opt.note, amount: opt.total } as Option["lines"][number]];
   const sum = lines.reduce((a, l) => a + l.amount, 0);
   return (
-    <details open className={cn("mt-3 text-muted-foreground", F.small)} onClick={(e) => e.stopPropagation()}>
+    <details open className={cn("text-muted-foreground", F.small)}>
       <summary className="cursor-pointer select-none font-medium text-navy">How {inr(opt.total)} is worked out · {title}</summary>
       <div className="mt-2 overflow-hidden rounded-lg border border-border">
         {lines.map((l) => (
@@ -373,7 +379,7 @@ function VendorPicker({ label, vendors, disabled, onPick }: { label: string; ven
       .slice(0, 30);
   }, [vendors, q]);
   return (
-    <div ref={box} className="relative mt-2" onClick={(e) => e.stopPropagation()}>
+    <div ref={box} className="relative">
       <Input aria-label={label} disabled={disabled} value={q} placeholder="Search vendor by name, ID, number or cost…" autoComplete="off" onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }} />
       {open && (
         <ul role="listbox" aria-label="Vendors" className="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-lg border border-border bg-surface py-1 shadow-card">
@@ -404,20 +410,23 @@ function TripPlan({ c, canEdit, busy, onStay, onTrip }: { c: AreaCard; canEdit: 
   const canToggle = canEdit && !busy && !needed && (c.saved ? c.channel === "IN_HOUSE" : true);
   const toggle = () => (c.saved ? onTrip() : onStay(!on));
   return (
-    <div className={cn("mt-3 rounded-xl border border-border bg-muted/30 p-3", F.small)} onClick={(e) => e.stopPropagation()}>
+    <div className={cn("rounded-xl border border-border bg-muted/30 p-3", F.small)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className={cn("font-semibold text-navy", F.body)}>Trip plan</p>
         {p && <p className="text-muted-foreground">{p.workStart}–{p.workEnd} a day · {p.minutesPerShop} min a shop · {p.shopsPerFullDay} shops fit a full day</p>}
       </div>
       {p && (
-        <ol className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Shops each day">
-          {p.perDay.map((n, i) => (
-            <li key={i} className="flex items-center gap-1.5">
-              <span className="rounded-lg bg-white px-2.5 py-1 font-medium text-navy shadow-soft"><Sun className="mr-1 inline size-3.5 text-planning" aria-hidden />Day {i + 1} · {n} shop{n === 1 ? "" : "s"}</span>
-              {i < p.perDay.length - 1 && <span className="flex items-center gap-1 text-muted-foreground"><BedDouble className="size-3.5" aria-hidden />night</span>}
-            </li>
-          ))}
-        </ol>
+        // One line however many days there are: drag it, or use the arrows that appear when some days are hidden.
+        <DragCarousel compact label="Shops each day" className="mt-2">
+          <ol className="flex shrink-0 items-center gap-1.5">
+            {p.perDay.map((n, i) => (
+              <li key={i} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+                <span className="rounded-lg bg-white px-2.5 py-1 font-medium text-navy shadow-soft"><Sun className="mr-1 inline size-3.5 text-planning" aria-hidden />Day {i + 1} · {n} shop{n === 1 ? "" : "s"}</span>
+                {i < p.perDay.length - 1 && <span className="flex items-center gap-1 text-muted-foreground"><BedDouble className="size-3.5" aria-hidden />night</span>}
+              </li>
+            ))}
+          </ol>
+        </DragCarousel>
       )}
       {c.channel !== "VENDOR" && (
         <div className="mt-3 flex items-center gap-3 rounded-lg border border-border bg-white px-3 py-2">
@@ -443,19 +452,42 @@ function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, f
   /** A saved plan changes at once; on the unsaved suggestion the pick is kept until "Use this plan". */
   const pick = (channel: Channel, vendorId?: string) => (c.saved ? onChoose(channel, vendorId) : onPreview(channel, vendorId));
   const inCheaper = !c.vendor || c.inHouse.total <= c.vendor.total;
+  const useVendor = c.channel === "VENDOR" && !!c.vendor;
+  const gap = c.vendor ? Math.abs(c.inHouse.total - c.vendor.total) : 0;
+  const warn = c.warnings.length;
+  const meta = [`${c.shops.length} shop${c.shops.length > 1 ? "s" : ""}${onMap < c.shops.length ? ` (${onMap} on map)` : ""}`, c.routeKm > 0 ? `${Math.round(c.routeKm * 100) / 100} km round trip` : "", c.vendor && gap > 0 ? `${inCheaper ? "in-house" : "vendor"} saves ${inr(gap)}` : ""].filter(Boolean).join(" · ");
   return (
-    <article onClick={onSelect} onMouseEnter={() => onHot(true)} onMouseLeave={() => onHot(false)} className={cn("min-w-0 rounded-2xl border bg-surface p-4 shadow-soft transition-shadow 2xl:p-5", selected ? "border-navy ring-2 ring-navy/20" : hot ? "border-navy/50 shadow-card" : "border-border")}>
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="size-3.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
-        <h3 className={cn("font-semibold text-navy", F.title)}>{c.name}</h3>
-        <span className={cn("rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground", F.small)}>{c.shops.length} shop{c.shops.length > 1 ? "s" : ""}{onMap < c.shops.length ? ` · ${onMap} on map` : ""}</span>
-        {c.routeKm > 0 && <span className={cn("rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground", F.small)}>{Math.round(c.routeKm * 100) / 100} km round trip</span>}
-        {canEdit && c.saved && <Button size="sm" variant="outline" className="ml-auto" onClick={(e) => { e.stopPropagation(); onEdit(); }}><Pencil className="size-3.5" aria-hidden /> Edit shops</Button>}
-        {canEdit && c.saved && c.channel === "IN_HOUSE" && <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); onTrip(); }}><Pencil className="size-3.5" aria-hidden /> Edit trip & stay</Button>}
-      </header>
-      <details data-shop-list className={cn("mt-2 text-muted-foreground", F.small)} onClick={(e) => e.stopPropagation()}>
-        <summary className="cursor-pointer select-none truncate">{shopNames.slice(0, 3).join(" · ")}{shopNames.length > 3 ? ` +${shopNames.length - 3} more` : ""}</summary>
-        
+    <article data-area={c.key} onMouseEnter={() => onHot(true)} onMouseLeave={() => onHot(false)} style={{ borderLeftColor: color }}
+      className={cn("@container min-w-0 rounded-xl border border-l-4 bg-surface shadow-soft transition-shadow", selected ? "border-navy ring-2 ring-navy/20" : hot ? "border-navy/50 shadow-card" : "border-border")}>
+      {/* The title row: the route, its shops and km. Click it to show the route on the map and open the details (trip plan, cost table, vendors). */}
+      <button type="button" aria-expanded={selected} aria-controls={`area-body-${c.key}`} onClick={onSelect} className="flex w-full items-center gap-3 rounded-t-xl px-3 py-2.5 text-left hover:bg-muted/30">
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className={cn("truncate font-semibold text-navy", F.title)}>{c.name}</span>
+            {warn > 0 && <span title={c.warnings.join("\n")} className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#fff7ed] px-1.5 py-0.5 text-[10px] font-semibold text-approval"><TriangleAlert className="size-3" aria-hidden />{warn}</span>}
+          </span>
+          <span className={cn("block truncate text-muted-foreground", F.small)} title={meta}>{meta}</span>
+        </span>
+        <span className={cn("flex shrink-0 items-center gap-1 text-muted-foreground", F.small)}>{selected ? "Less" : "Details"}<ChevronDown className={cn("size-4 transition-transform", selected && "rotate-180")} aria-hidden /></span>
+      </button>
+      {/* In-house against vendor: always in view, so the choice is made without opening anything. */}
+      <div className="space-y-2 px-3 pb-3">
+        <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2" role="radiogroup" aria-label="Who does this route">
+          <ChoiceTile title="In-house team" sub={c.inHouse.note} total={c.inHouse.total} perShop={c.inHouse.perShop} color={IN_COLOR} active={c.channel === "IN_HOUSE"} cheapest={inCheaper && !!c.vendor} badge={c.channel === "IN_HOUSE" ? (c.saved ? "Selected" : "★ Suggested") : undefined} onPick={canEdit && !busy ? () => pick("IN_HOUSE") : undefined} />
+          <ChoiceTile title={c.vendorName ?? "Vendor"} sub={c.vendor?.note} {...(c.vendor ? { total: c.vendor.total, perShop: c.vendor.perShop } : { empty: "No vendor with a cost in Vendor master for this route. Add costs in Vendors → Vendor master" })} color={VENDOR_COLOR} active={c.channel === "VENDOR"} cheapest={!!c.vendor && !inCheaper} badge={c.channel === "VENDOR" ? (c.saved ? "Selected" : "★ Suggested") : undefined} onPick={canEdit && !busy && c.vendorId ? () => pick("VENDOR", c.vendorId!) : undefined} />
+        </div>
+        {c.saved && canEdit && <VendorPicker label={`Vendor for ${c.name}`} disabled={busy} vendors={vendors} onPick={(id) => onChoose("VENDOR", id)} />}
+      </div>
+      {selected && (
+      <div id={`area-body-${c.key}`} className="space-y-3 border-t border-border p-3">
+      {canEdit && c.saved && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={onEdit}><Pencil className="size-3.5" aria-hidden /> Edit shops</Button>
+          {c.channel === "IN_HOUSE" && <Button size="sm" variant="outline" onClick={onTrip}><Pencil className="size-3.5" aria-hidden /> Edit trip & stay</Button>}
+        </div>
+      )}
+      <details open={shopNames.length <= 6} data-shop-list className={cn("text-muted-foreground", F.small)}>
+        <summary className="cursor-pointer select-none font-medium text-navy">Shops in visiting order ({shopNames.length})</summary>
         <ol className="mt-1 list-decimal space-y-0.5 pl-5">
           {shopList.map((s) => (
             <li key={s.id}>
@@ -469,28 +501,17 @@ function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, f
         </ol>
       </details>
 
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Who does this route" onClick={(e) => e.stopPropagation()}>
-        <ChoiceTile title="In-house team" sub={c.inHouse.note} total={c.inHouse.total} perShop={c.inHouse.perShop} color={IN_COLOR} active={c.channel === "IN_HOUSE"} cheapest={inCheaper && !!c.vendor} badge={c.channel === "IN_HOUSE" ? (c.saved ? "Selected" : "★ Suggested") : undefined} onPick={canEdit && !busy ? () => pick("IN_HOUSE") : undefined} />
-        <ChoiceTile title={c.vendorName ?? "Vendor"} sub={c.vendor?.note} {...(c.vendor ? { total: c.vendor.total, perShop: c.vendor.perShop } : { empty: "No vendor with a cost in Vendor master for this route. Add costs in Vendors → Vendor master" })} color={VENDOR_COLOR} active={c.channel === "VENDOR"} cheapest={!!c.vendor && !inCheaper} badge={c.channel === "VENDOR" ? (c.saved ? "Selected" : "★ Suggested") : undefined} onPick={canEdit && !busy && c.vendorId ? () => pick("VENDOR", c.vendorId!) : undefined} />
-      </div>
-      {c.saved && canEdit && <VendorPicker label={`Vendor for ${c.name}`} disabled={busy} vendors={vendors} onPick={(id) => onChoose("VENDOR", id)} />}
-      {c.vendor && (
-        <p className={cn("mt-2 flex items-center gap-1.5 font-medium text-navy", F.small)} onClick={(e) => e.stopPropagation()}>
-          <CheckCircle2 className="size-4 text-finance" aria-hidden />
-          {c.inHouse.total === c.vendor.total ? "Both cost the same" : <>{c.inHouse.total < c.vendor.total ? "In-house team" : c.vendorName ?? "Vendor"} saves {inr(Math.abs(c.inHouse.total - c.vendor.total))} <span className="font-normal text-muted-foreground">({Math.round((Math.abs(c.inHouse.total - c.vendor.total) / Math.max(c.inHouse.total, c.vendor.total, 1)) * 100)}% less)</span></>}
-        </p>
-      )}
       {(c.inHouse.plan || !c.saved || c.channel === "IN_HOUSE") && <TripPlan c={c} canEdit={canEdit} busy={busy || stayBusy} onStay={onStay} onTrip={onTrip} />}
-      <CostTable opt={c.channel === "VENDOR" && c.vendor ? c.vendor : c.inHouse} title={c.channel === "VENDOR" && c.vendor ? (c.vendorName ?? "Vendor") : "In-house team"} />
+      <CostTable opt={useVendor ? c.vendor! : c.inHouse} title={useVendor ? (c.vendorName ?? "Vendor") : "In-house team"} />
       {edits.length > 0 && (
-        <details className={cn("mt-2 rounded-xl border border-border", F.small)} onClick={(e) => e.stopPropagation()}>
+        <details className={cn("rounded-xl border border-border", F.small)}>
           <summary className="cursor-pointer select-none px-3 py-2 font-semibold text-navy">Trip & stay changes ({edits.length})</summary>
           <div className="border-t border-border"><TripEdits rows={edits} area={c.name} /></div>
         </details>
       )}
 
       {c.candidates.some((v) => v.name !== c.vendorName) && (
-        <details className={cn("mt-3 rounded-xl border border-border", F.small)} onClick={(e) => e.stopPropagation()}>
+        <details className={cn("rounded-xl border border-border", F.small)}>
           <summary className="cursor-pointer select-none px-3 py-2 font-semibold text-navy">Vendors with cost ({c.candidates.filter((v) => v.name !== c.vendorName).length}), nearest first{canEdit && <span className="ml-2 font-normal text-muted-foreground">· click one to use it for this route</span>}</summary>
           <ul className="max-h-72 divide-y divide-border overflow-y-auto border-t border-border">
             {[...c.candidates].filter((v) => v.name !== c.vendorName).sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9) || a.total - b.total).map((v, i) => (
@@ -506,10 +527,12 @@ function Card({ c, color, hot, onHot, selected, onSelect, shopNames, shopList, f
       )}
 
       {(c.reasons.length > 0 || c.warnings.length > 0) && (
-        <details className={cn("mt-2 text-muted-foreground", F.small)} onClick={(e) => e.stopPropagation()}>
+        <details className={cn("text-muted-foreground", F.small)}>
           <summary className="cursor-pointer select-none text-navy">Why this suggestion</summary>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">{[...c.reasons, ...c.warnings].map((r, i) => <li key={i}>{r}</li>)}</ul>
         </details>
+      )}
+      </div>
       )}
     </article>
   );
@@ -545,6 +568,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   const [editing, setEditing] = useState<{ key: string; name: string } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [showHow, setShowHow] = useState(false);
   const [moving, setMoving] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
   const [pinned, setPinned] = useState<{ lat: number; lng: number } | null>(null);
@@ -661,6 +685,15 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   const orderOf = useMemo(() => new Map(cards.map((c) => [c.key, routeOrder(c.shops, byId, origin)])), [cards, byId, origin]);
   // The visiting order of the route being looked at (hovered, selected, the one of the shop clicked, or the only route): start point, then each shop with an arrow.
   const watched = selected ?? hover ?? cards.find((c) => focusShop && c.shops.includes(focusShop))?.key ?? (cards.length === 1 ? cards[0]!.key : null);
+  const watchedCard = cards.find((c) => c.key === watched);
+  // The route list scrolls inside the workspace; a route chosen on the map (pin click) or in the list is brought to the top of that list.
+  const wsRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = listRef.current;
+    const row = selected && box ? Array.from(box.querySelectorAll<HTMLElement>("[data-area]")).find((el) => el.dataset.area === selected) : null;
+    if (box && row) box.scrollTo({ top: Math.max(0, row.offsetTop - 36), behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [selected]);
   // The real road route (Google) of that route; asked only after the pointer rests on a route for a moment, so passing over cards costs nothing.
   const [roadFor, setRoadFor] = useState<string | null>(null);
   useEffect(() => { const t = setTimeout(() => setRoadFor(watched), 400); return () => clearTimeout(t); }, [watched]);
@@ -743,6 +776,27 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
     }
   };
   const savePlace = () => pinned && addBase.mutate({ name: placeName.trim(), ...pinned }, { onSuccess: (b) => setStart(b.name, b.lat, b.lng), onError: (e) => toast(errorMessage(e), "error") });
+  const stopMoving = () => { setMoving(false); setPinned(null); setPlaceName(""); };
+  // The form to pin a new start point. It sits right above the map when the map is shown (so the address, the pin and Save are in one view), else in the setup card.
+  const placeForm = moving ? (
+    <div className="space-y-2 rounded-lg border border-dashed border-border bg-surface p-2.5">
+      <div className="flex items-start gap-2">
+        <textarea aria-label="Address" rows={2} maxLength={300} value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste the address. Add ' - Adinn Factory' at the end to name it" className="min-w-0 flex-1 rounded-md border border-border bg-surface px-2 py-1.5 text-sm" />
+        <Button size="sm" variant="outline" disabled={addr.trim().length < 6} loading={finding} onClick={findAddress}>Find on map</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{pinned ? "Position found. Check the pin on the map (click the map to move it), name it and save." : "Or click the place on the map."}</p>
+      <div className="flex items-center gap-2">
+        <Input aria-label="Place name" maxLength={80} value={placeName} onChange={(e) => setPlaceName(e.target.value)} placeholder="e.g. Adinn Factory" />
+        <Button size="sm" disabled={!pinned || placeName.trim().length < 2} loading={addBase.isPending} onClick={savePlace}>Save and use</Button>
+        <Button size="sm" variant="ghost" onClick={stopMoving}>Cancel</Button>
+      </div>
+    </div>
+  ) : null;
+  // Opening the pin form (or choosing a shop to place) brings the map into view.
+  useEffect(() => {
+    if ((moving || placing) && cards.length) wsRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moving, placing]);
   const skills = (skillList.data ?? []).map((s) => s.name);
 
   const LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
@@ -776,18 +830,9 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
                   <option value="">{origin ? `Now: ${origin.name} · choose another…` : "Choose a saved place…"}</option>
                   {(bases.data ?? []).map((b) => <option key={b._id} value={b._id}>{b.name}</option>)}
                 </select>
-                {!moving ? <button type="button" className="text-xs font-medium text-royal hover:underline" onClick={() => setMoving(true)}>+ Pin a new place on the map</button> : (
-                  <div className="space-y-2 rounded-md border border-dashed border-border p-2">
-                    <textarea aria-label="Address" rows={3} maxLength={300} value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste the address. Add ' - Adinn Factory' at the end to name it" className="w-full rounded-md border border-border bg-surface px-2 py-1.5 text-sm" />
-                    <Button size="sm" variant="outline" disabled={addr.trim().length < 6} loading={finding} onClick={findAddress}>Find on map</Button>
-                    <p className="text-xs text-muted-foreground">{pinned ? "Position found. Check the pin on the map (you can click to move it), name it and save." : "Or click the place on the map below."}</p>
-                    <Input aria-label="Place name" maxLength={80} value={placeName} onChange={(e) => setPlaceName(e.target.value)} placeholder="e.g. Adinn Factory" />
-                    <div className="flex gap-2">
-                      <Button size="sm" disabled={!pinned || placeName.trim().length < 2} loading={addBase.isPending} onClick={savePlace}>Save place and use it</Button>
-                      <Button size="sm" variant="ghost" onClick={() => { setMoving(false); setPinned(null); setPlaceName(""); }}>Cancel</Button>
-                    </div>
-                  </div>
-                )}
+                {!moving ? <button type="button" className="text-xs font-medium text-royal hover:underline" onClick={() => setMoving(true)}>+ Pin a new place on the map</button>
+                  : cards.length === 0 ? placeForm
+                  : <p className="text-xs font-medium text-navy">Fill in the box above the map. <button type="button" className="font-medium text-royal hover:underline" onClick={stopMoving}>Cancel</button></p>}
               </div>
             ) : <p className="text-sm text-navy">{origin?.name ?? "Default base"}</p>}
             {unlocated > 0 && canEdit
@@ -809,14 +854,39 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
         <>
           <BudgetStrip title={result ? "Suggested budget" : "Chosen budget"} total={chosen} hint={`${total} shops · ${inShops} in-house, ${total - inShops} vendor`} allIn={allIn} allVendor={allVendor} hover={hover} onHover={setHover}
             parts={cards.map((c, i) => ({ key: c.key, label: c.name, sub: c.channel === "VENDOR" ? c.vendorName ?? "Vendor" : "In-house", value: costOf(c), color: PALETTE[i % PALETTE.length]! }))} />
-          {/* Both sides are sticky: whichever side is taller scrolls with the page, the other one stays in view beside it (no empty gap). */}
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-            <div className="flex flex-col gap-2 xl:sticky xl:top-24 xl:h-[max(22rem,calc(100dvh-13rem))] xl:self-start">
-              <div className="relative h-[360px] min-h-0 overflow-hidden rounded-xl xl:h-auto xl:flex-1"><AllocationMap pins={pins} routes={routes} origin={mapOrigin} height="100%" focusId={focusShop} onPick={canEdit && moving ? (lat, lng) => setPinned({ lat, lng }) : canEdit && placing ? placeShop : undefined} /><MapBusy text={mapBusyText} /></div>
-              {roadNote && <p className={cn("font-medium text-navy", F.small)}>{roadNote}</p>}
-              <p className={cn("text-muted-foreground", F.small)}>{pins.length} of {total} shops are on the map{pins.length < total ? ". The others have no position yet; they are still counted in the cost." : "."}</p>
+          {/*
+            Map on the left, the routes with In-house / Vendor on the right. The map is STICKY under the project header and is as tall as
+            the free part of the window (--ws-h: window minus app header, project header, step footer bar). The route list has NO fixed
+            height: it is as tall as its routes and only when it gets taller than --ws-h does it scroll on its own. This block is the last
+            thing on the page (How it works and History are buttons that open a panel), so scrolling to the end pins it exactly in the free
+            area. Width decides the layout (container query), not the window, because the sidebar takes room. Narrow: map on top, sticky.
+          */}
+          <section ref={wsRef} aria-label="Routes and map" className="@container" style={{ "--ws-h": "max(14rem, calc(100dvh - 11rem - var(--ops-head-end, 6rem)))" } as React.CSSProperties}>
+            <div className="grid gap-3 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @3xl:items-start">
+            <div className="sticky top-[calc(var(--ops-head-end,5rem)+0.25rem)] z-10 flex min-h-0 min-w-0 flex-col gap-1.5 bg-background pb-1 @3xl:top-[calc(var(--ops-head-end,5rem)+0.5rem)] @3xl:h-(--ws-h) @3xl:bg-transparent @3xl:pb-0">
+              {placeForm}
+              <div className="relative h-64 min-h-0 overflow-hidden rounded-xl @3xl:h-auto @3xl:flex-1">
+                <AllocationMap pins={pins} routes={routes} origin={mapOrigin} height="100%" focusId={focusShop} fitIds={selected ? (orderOf.get(selected) ?? null) : null}
+                  onPinClick={(id) => { const hit = cards.find((x) => x.shops.includes(id)); if (hit) setSelected(hit.key); }}
+                  onPick={canEdit && moving ? (lat, lng) => setPinned({ lat, lng }) : canEdit && placing ? placeShop : undefined} />
+                <MapBusy text={mapBusyText} />
+              </div>
+              <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground", F.small)}>
+                {watchedCard && <span className="flex min-w-0 items-center gap-1.5 font-semibold text-navy"><span className="size-2.5 shrink-0 rounded-full" style={{ background: PALETTE[cards.indexOf(watchedCard) % PALETTE.length] }} aria-hidden /><span className="truncate">{watchedCard.name}</span></span>}
+                {roadNote && <span className="font-medium text-navy">{roadNote}</span>}
+                <span>{pins.length} of {total} shops on the map{pins.length < total ? ", the others are still counted in the cost" : ""}</span>
+              </p>
             </div>
-            <div className="min-w-0 space-y-3 xl:sticky xl:top-24 xl:self-start">
+
+            <div ref={listRef} className="relative min-h-0 min-w-0 space-y-2 @3xl:max-h-(--ws-h) @3xl:overflow-y-auto @3xl:pr-1">
+              <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-background/95 pb-1 backdrop-blur">
+                <h3 className="text-sm font-semibold text-navy">Routes <span className="font-normal text-muted-foreground">· {cards.length}</span></h3>
+                <div className="flex items-center gap-1">
+                  {selected ? <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>Show all routes</Button> : <span className="hidden text-xs text-muted-foreground @5xl:inline">Click a route to see it on the map</span>}
+                  <Button size="sm" variant="ghost" onClick={() => setShowHow(true)}><Info className="size-4" aria-hidden /> How it works</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setShowHistory(true)}><History className="size-4" aria-hidden /> History</Button>
+                </div>
+              </div>
               {cards.map((c, i) => (
                 <Card key={c.key} c={c} color={PALETTE[i % PALETTE.length]!} hot={hover === c.key} onHot={(on) => setHover(on ? c.key : null)} selected={selected === c.key} onSelect={() => setSelected(selected === c.key ? null : c.key)} canEdit={canEdit} vendors={vendors.data ?? []} busy={choose.isPending} onMap={onMapOf(c)}
                   shopNames={(orderOf.get(c.key) ?? c.shops).map((id) => byId.get(id)?.name ?? "").filter(Boolean)}
@@ -828,16 +898,18 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
                   onTrip={() => setTripFor(c.key)} onStay={(on) => { const next = { ...stays, ...(on ? { [c.key]: true } : {}) }; if (!on) delete next[c.key]; setStays(next); run(false, { stays: next }); }} stayBusy={suggest.isPending} edits={(hist.data ?? []).filter((r) => r.action === "PLAN_TRIP_EDIT" && r.changes.some((x) => String(x.field).startsWith(`${c.name}: `)))} />
               ))}
             </div>
-          </div>
+            </div>
+          </section>
         </>
       )}
 
-      {cards.length > 0 && rates && <HowItWorks r={rateInfo.data?.rates ?? null} companyRate={rates.vendorRatePerShop} />}
-
-      <section className="rounded-lg border border-border bg-surface">
-        <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold text-navy" aria-expanded={showHistory} onClick={() => setShowHistory((s) => !s)}><History className="size-4" aria-hidden /> Planning history <span className="text-xs font-normal text-muted-foreground">who changed what (admin sees the same)</span></button>
-        {showHistory && <div className="border-t border-border"><PlanHistory projectId={projectId} /></div>}
-      </section>
+      {/* Two panels instead of two blocks under the map, so the routes and the map are the last thing on the page. */}
+      <Modal open={showHow} onOpenChange={setShowHow} title="How it works" description="How the numbers on this page come about" className="max-w-4xl">
+        {rates ? <HowItWorks bare r={rateInfo.data?.rates ?? null} companyRate={rates.vendorRatePerShop} /> : <p className="text-sm text-muted-foreground">Loading the rates…</p>}
+      </Modal>
+      <Modal open={showHistory} onOpenChange={setShowHistory} variant="drawer" title="Planning history" description="Who changed what (admin sees the same)">
+        <PlanHistory projectId={projectId} />
+      </Modal>
 
       {/* The plan summary and "Use this plan" live in the step footer bar (between Back and Next), so there is one bar, not two. Disabled until the suggestion differs from the saved plan. */}
       {cards.length > 0 && canEdit && actionSlot && createPortal(

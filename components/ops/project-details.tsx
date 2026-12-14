@@ -95,7 +95,13 @@ export function ProjectDetails() {
   const stickHead = useCallback((el: HTMLDivElement | null) => {
     headRo.current?.disconnect();
     if (!el) return;
-    const set = () => el.parentElement?.style.setProperty("--ops-head", `${el.offsetHeight + (parseFloat(getComputedStyle(el).top) || 0)}px`);
+    const set = () => {
+      const page = el.parentElement;
+      if (!page) return;
+      page.style.setProperty("--ops-head", `${el.offsetHeight + (parseFloat(getComputedStyle(el).top) || 0)}px`);
+      // Where the sticky header really ends, from the top of the scroll area. Its negative top cancels its negative margin, so it sits at the very top and its whole height counts.
+      page.style.setProperty("--ops-head-end", `${el.offsetHeight}px`);
+    };
     set();
     headRo.current = new ResizeObserver(set);
     headRo.current.observe(el);
