@@ -184,10 +184,13 @@ export interface RoadSeg { fromAt: string; toAt: string; kind: "ROAD" | "UNRESOL
  * returned unchanged and in order. A pair without a ROAD segment (unresolved, jitter, thinned line) stays a straight line; a GPS
  * gap is never touched (no segment exists for it).
  */
-export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSeg[] | null | undefined): (P & { estimated?: true })[] {
+export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSeg[] | null | undefined): (P & { estimated?: true; sampled?: true })[] {
   if (!segments?.length || points.length < 2) return points;
   const byPair = new Map(segments.filter((s) => s.kind === "ROAD" && s.path && s.path.length > 2).map((s) => [`${ms(s.fromAt)}|${ms(s.toAt)}`, s]));
-  const out: (P & { estimated?: true })[] = [points[0]!];
+  // Every drawn pair WITHOUT an accepted road (unresolved, not requested, or a thinned pair the server never saw) is a sampled chord:
+  // its END point carries `sampled`, so the map can dash or hide it. Stationary jitter pairs are not chords (drawn at one place).
+  const stationary = new Set(segments.filter((s) => s.kind === "STATIONARY").map((s) => `${ms(s.fromAt)}|${ms(s.toAt)}`));
+  const out: (P & { estimated?: true; sampled?: true })[] = [points[0]!];
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!;
     const seg = byPair.get(`${ms(a.at)}|${ms(b.at)}`);
@@ -203,8 +206,48 @@ export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSe
         out.push({ ...a, lat: p.lat, lng: p.lng, at: new Date(t0 + (dt * run) / total).toISOString(), estimated: true });
       });
     }
-    out.push(b);
+    out.push(!seg?.path && !stationary.has(`${ms(a.at)}|${ms(b.at)}`) ? { ...b, sampled: true } : b);
   }
+  return out;
+}
+
+/** Road view without any road answer for a track (not loaded / not asked): every pair is a sampled chord, never a matched road. */
+export const allSampled = <P extends TrackPoint>(points: P[]): (P & { sampled?: true })[] => points.map((p, i) => (i ? { ...p, sampled: true as const } : p));
+
+/** Coverage of the VISIBLE scope (selected sessions, selected IST day by END point): matched, unmatched by reason, idle pairs, gaps. */
+export function scopeCoverage(list: { segments: (RoadSeg & { reason?: string | null })[]; gaps: { fromAt: string; toAt: string }[] }[], day: string | null) {
+  const inDay = (iso: string) => day === null || dayKeyIST(iso) === day;
+  let road = 0, unresolved = 0, stationary = 0, gaps = 0;
+  const reasons: Record<string, number> = {};
+  for (const r of list) {
+    for (const s of r.segments) {
+      if (!inDay(s.toAt)) continue;
+      if (s.kind === "ROAD") road++;
+      else if (s.kind === "STATIONARY") stationary++;
+      else { unresolved++; const k = s.reason ?? "UNKNOWN"; reasons[k] = (reasons[k] ?? 0) + 1; }
+    }
+    gaps += r.gaps.filter((g) => inDay(g.toAt)).length;
+  }
+  return { road, unresolved, stationary, gaps, reasons, moving: road + unresolved, percent: road + unresolved ? Math.round((road / (road + unresolved)) * 100) : null };
+}
+
+/**
+ * Splits ONE gap-free run of drawn points into polylines: a new polyline wherever the day colour or the matched / sampled kind changes.
+ * With `hideSampled`, a sampled chord is left out and ENDS the polyline (the next starts at its far end): roads on either side are never joined.
+ */
+export function splitRuns<P extends { at: string; sampled?: boolean }>(seg: P[], colorAt: (at: string) => string, hideSampled: boolean) {
+  const out: { pts: P[]; color: string; sampled: boolean }[] = [];
+  if (seg.length < 2) return out;
+  const styleOf = (p: P) => ({ col: colorAt(p.at), sampled: !!p.sampled });
+  let cur = [seg[0]!];
+  let st = styleOf(seg[1]!);
+  for (let i = 1; i < seg.length; i++) {
+    const c = styleOf(seg[i]!);
+    if (hideSampled && c.sampled) { if (cur.length > 1) out.push({ pts: cur, color: st.col, sampled: st.sampled }); cur = [seg[i]!]; st = i + 1 < seg.length ? styleOf(seg[i + 1]!) : c; continue; }
+    if (c.col !== st.col || c.sampled !== st.sampled) { out.push({ pts: cur, color: st.col, sampled: st.sampled }); cur = [seg[i - 1]!]; st = c; }
+    cur.push(seg[i]!);
+  }
+  if (cur.length > 1) out.push({ pts: cur, color: st.col, sampled: st.sampled });
   return out;
 }
 

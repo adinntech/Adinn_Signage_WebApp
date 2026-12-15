@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiBlob, saveBlob } from "@/lib/api";
 import { qs } from "./common";
 
@@ -93,19 +93,53 @@ export interface RoadSegment {
   from: { lat: number; lng: number }; to: { lat: number; lng: number };
   kind: "ROAD" | "UNRESOLVED" | "STATIONARY";
   straightM: number; roadM: number | null; path: [number, number][] | null; reason: string | null;
+  /** Why this pair was routed as a two-wheeler (ASSUMED = travel mode was not recorded). Older servers: absent. */
+  basis?: "JOURNEY" | "DECLARED_MODE" | "ASSUMED" | "PUBLIC_TRANSPORT_ESTIMATE" | null;
+  mode?: "TWO_WHEELER" | "DRIVE" | null;
+  confidence?: "HIGH" | "ACCEPTABLE" | "LOW" | "REJECTED" | null; snapStartM?: number | null; snapEndM?: number | null; snapToleranceM?: number | null;
 }
 /** Estimated road route (presentation only, server-side road service; disabled = `enabled:false`). Never used for money. */
 export interface SessionRoadRoute {
   sessionId: string; enabled: boolean; provider: string | null; travelMode: string; modeAssumed: boolean; note: string;
   segments: RoadSegment[]; gaps: { fromAt: string; toAt: string }[]; roadDistanceM: number | null;
-  coverage: { pairs: number; road: number; unresolved: number; stationary: number; requests: number; notRequested: number } | null;
+  coverage: { pairs: number; road: number; unresolved: number; stationary: number; notBike?: number; roadByBasis?: { JOURNEY: number; DECLARED_MODE: number; ASSUMED: number; PUBLIC_TRANSPORT_ESTIMATE?: number }; confidence?: { HIGH: number; ACCEPTABLE: number; LOW: number }; maxSnapM?: number; roadSharePercent?: number | null; unroutedStraightM?: number; gapMs?: number; requests: number; notRequested: number } | null;
+  /** Confirmed bike journeys that overlap this session (older servers: absent). Road is estimated only inside them. */
+  bikeJourneys?: number;
+  bikeBasis?: "JOURNEY" | "DECLARED_MODE" | "ASSUMED" | "PUBLIC_TRANSPORT_ESTIMATE" | "NONE";
+  usage?: { day: string; requests: number; dailyBudget: number } | null;
   issue: string | null;
 }
 /**
  * Requested once per History session (and again only when the route's point count changes); never on a timer, a frame, zoom or pan.
  */
+/**
+ * Label for the road view. Never "actual / exact / verified": it is an estimate between recorded samples. An assumed two-wheeler and a
+ * public-transport estimate are always named; incomplete routing is "Partially Estimated Road Route".
+ */
+export const roadLabel = (rs: (SessionRoadRoute | null | undefined)[]) => {
+  const sum = (f: (r: SessionRoadRoute) => number) => rs.reduce((n, r) => n + (r ? f(r) : 0), 0);
+  const assumed = sum((r) => r.coverage?.roadByBasis?.ASSUMED ?? 0) > 0, pt = sum((r) => r.coverage?.roadByBasis?.PUBLIC_TRANSPORT_ESTIMATE ?? 0) > 0;
+  const partial = sum((r) => r.coverage?.unresolved ?? 0) > 0;
+  return `${partial ? "Partially Estimated Road Route" : "Estimated Road Route"}${assumed && pt ? " — Two-wheeler Assumed / Public Transport" : assumed ? " — Two-wheeler Assumed" : pt ? " — Public Transport" : ""}`;
+};
+/** The one contextual disclosure (map legend / tracking details), not repeated on every small card. */
+export const ROAD_SEGMENT_DISCLOSURE = "Reconstructed between recorded GPS samples; exact historical road is not verified.";
+export const ROAD_DISCLOSURE = "This route is reconstructed between recorded GPS samples and may not represent the exact road travelled.";
 export const useSessionRoadRoute = (projectId: string, sessionId: string | null, pointsKey: string, enabled: boolean) =>
   useQuery({ queryKey: [KEY, "road-route", sessionId, pointsKey], queryFn: () => api<SessionRoadRoute>(`${B(projectId)}/sessions/${sessionId}/road-route`), enabled: enabled && !!sessionId, staleTime: Infinity, gcTime: 30 * 60_000, retry: false, refetchOnWindowFocus: false });
+
+/**
+ * Track Overall: the same per-session road route for every visible session (max `maxSessions`, so one open page can never ask for
+ * an unbounded number of Google requests). Answers live in this open page only (no storage); one request set per session / point count.
+ */
+export const useSessionRoadRoutes = (projectId: string, items: { id: string; pointsKey: string }[], enabled: boolean) =>
+  useQueries({
+    queries: items.map((it) => ({
+      queryKey: [KEY, "road-route", it.id, it.pointsKey],
+      queryFn: () => api<SessionRoadRoute>(`${B(projectId)}/sessions/${it.id}/road-route`),
+      enabled, staleTime: Infinity, gcTime: 30 * 60_000, retry: false, refetchOnWindowFocus: false,
+    })),
+  });
 
 /** Interaction time in the app (shop screen open), not a confirmed physical visit. exit UNKNOWN = the app never reported leaving. */
 export interface ShopVisit {
