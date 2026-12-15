@@ -9,7 +9,8 @@ import { HEALTH, hms, Pill } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
 import { TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapShop } from "./tracking-map";
 import { DaySelector, RoutePlayback, TotalTravel, useMapInstance } from "./route-playback";
-import { buildDays, scopeDistance, scopeRuns, type Track } from "@/lib/tracking-playback";
+import { buildDays, dayColorOf, scopeDistance, scopeRuns, splitTracksByDay, type Track } from "@/lib/tracking-playback";
+import { stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession } from "./travel-timeline";
 import { fmtAt } from "./ui";
 
 /** Twelve distinguishable colours; with the dashed variant that makes 24 styles. Picked from the session id: never changes on refresh. */
@@ -24,6 +25,8 @@ const SHOP_COLOR: Record<ShopStatus, string> = { SUBMITTED: "#16A34A", PENDING: 
 const km = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`);
 const mins = (ms: number) => (ms < 60_000 ? "less than 1 min" : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${Math.floor(ms / 3_600_000)} h ${Math.round((ms % 3_600_000) / 60_000)} min`);
 const labelOf = (s: OverallSession) => `${s.person.name} · Session ${s.number ?? "?"}`;
+/** Points drawn for a session: the cleaned path (stationary jitter at one place, single outliers left out) unless Raw GPS is chosen. */
+const drawnOf = (s: OverallSession, raw: boolean): MapRoute["points"] => (!raw && s.analysis ? s.analysis.path : s.points);
 type Sub = "details" | "route" | "visits" | "alerts";
 
 const MapBlock = memo(function MapBlock(props: React.ComponentProps<typeof TrackingMap>) { return <TrackingMap {...props} />; });
@@ -48,25 +51,36 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
   const [day, setDay] = useState<string | null>(null);
   const [gmap, onMap] = useMapInstance();
   const [replay, setReplay] = useState<string | null>(null);
+  const [raw, setRaw] = useState(false);
+  const [stayId, setStayId] = useState<string | null>(null);
   // Days come from every LOADED session (hidden ones included) so a day's colour never changes when sessions are hidden.
-  const allTracks = useMemo<(Track & { personId: string })[]>(() => (sessions ?? []).map((s) => ({ id: s.id, personId: `${s.person.id}:${s.person.type}`, label: labelOf(s), color: styleOf(s.id).color, points: s.points, distanceM: s.distanceM, thinned: s.points.length < s.acceptedPoints })), [sessions]);
+  const allTracks = useMemo<(Track & { personId: string })[]>(() => (sessions ?? []).map((s) => ({ id: s.id, personId: `${s.person.id}:${s.person.type}`, label: labelOf(s), color: styleOf(s.id).color, points: drawnOf(s, raw), distanceM: s.distanceM, thinned: s.points.length < s.acceptedPoints })), [sessions, raw]);
   const days = useMemo(() => buildDays(allTracks), [allTracks]);
   const dayInfo = days.find((x) => x.key === day) ?? null; // a day no longer in the data falls back to All Days
   const dayKey = dayInfo?.key ?? null;
   // Scope = visible sessions (or the chosen one) on the chosen day. Each session stays its own track (never joined).
   const scoped = useMemo(() => allTracks.filter((t) => !hidden.has(t.id) && (!selected || t.id === selected)), [allTracks, hidden, selected]);
-  const playTracks = useMemo<Track[]>(() => (dayInfo ? scoped.map((t) => ({ ...t, color: dayInfo.color })) : scoped), [scoped, dayInfo]);
+  // All Days: each session is split into its day parts so playback keeps every day in its own colour.
+  const playTracks = useMemo<Track[]>(() => (dayInfo ? scoped.map((t) => ({ ...t, color: dayInfo.color })) : splitTracksByDay(scoped, days)), [scoped, dayInfo, days]);
   const travel = useMemo(() => scopeDistance(scoped, dayKey), [scoped, dayKey]);
   const combined = !filters.personId && new Set(scoped.map((t) => t.personId)).size > 1;
-  const scopeKey = JSON.stringify([projectId, filters.personId ?? "", filters.type ?? "", filters.status ?? "", filters.from ?? "", filters.to ?? "", dayKey, selected, [...hidden].sort()]);
+  const scopeKey = JSON.stringify([projectId, filters.personId ?? "", filters.type ?? "", filters.status ?? "", filters.from ?? "", filters.to ?? "", dayKey, selected, [...hidden].sort(), raw]);
   const replayOn = replay === scopeKey;
 
-  // All Days: the existing per-session colours. A chosen day: only that day's segments, in the day's colour (dash keeps sessions apart).
-  const routes = useMemo<MapRoute[]>(() => (sessions ?? []).filter((s) => !hidden.has(s.id)).flatMap((s) => {
-    if (!dayInfo) return [{ id: s.id, ...styleOf(s.id), label: labelOf(s), points: s.points, start: s.start, end: s.end }];
-    const pts = scopeRuns(s.points, dayInfo.key).flat();
+  // All Days: every segment in the colour of its day (END point rule); a chosen day: only that day's segments. Dash keeps sessions apart.
+  const dayKeyList = days.map((x) => `${x.key}:${x.color}`).join(",");
+  const routes = useMemo<MapRoute[]>(() => (sessions ?? []).filter((s) => !hidden.has(s.id)).flatMap((s): MapRoute[] => {
+    const st = styleOf(s.id);
+    if (!dayInfo) return [{ id: s.id, ...st, label: labelOf(s), points: drawnOf(s, raw), start: s.start, end: s.end, colorOf: dayColorOf(days, st.color), colorKey: dayKeyList }];
+    const pts = scopeRuns(drawnOf(s, raw), dayInfo.key).flat();
     return pts.length ? [{ id: s.id, color: dayInfo.color, dashed: styleOf(s.id).dashed, label: `${labelOf(s)} · ${dayInfo.short}`, points: pts, start: null, end: null }] : [];
-  }), [sessions, hidden, dayInfo]);
+  }), [sessions, hidden, dayInfo, raw, days, dayKeyList]);
+  // Stationary places of the visible sessions (or the chosen one) in scope; hidden during a replay and in Raw GPS view.
+  const analysed = useMemo<AnalysedSession[]>(() => (sessions ?? []).filter((s) => s.analysis && !hidden.has(s.id) && (!selected || s.id === selected)).map((s) => ({ id: s.id, label: labelOf(s), personName: s.person.name, analysis: s.analysis! })), [sessions, hidden, selected]);
+  const groups = useMemo(() => (raw ? [] : stayGroups(analysed, dayKey)), [analysed, dayKey, raw]);
+  const stationary = useMemo(() => (replayOn ? [] : stayMarkers(groups)), [groups, replayOn]);
+  const stay = groups.find((g) => g.id === stayId) ?? null;
+  const pickStay = useCallback((id: string) => { setStayId(id); setShopId(null); setShopIds([]); }, []);
   const persons = useMemo<MapPerson[]>(() => (replayOn ? [] : sessions ?? []).filter((s) => !hidden.has(s.id) && s.lastLocation && s.status === "ACTIVE").map((s) => ({ id: s.id, name: s.person.name, color: styleOf(s.id).color, lat: s.lastLocation!.lat, lng: s.lastLocation!.lng, accuracy: s.lastLocation!.accuracy, stale: !s.lastLocation!.live, live: s.lastLocation!.live, interrupted: s.tracking.health === "INTERRUPTED" })), [sessions, hidden, replayOn]);
   const shopRows = live.data?.shops;
   const shops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: SHOP_COLOR[x.status] })), [shopRows]);
@@ -103,10 +117,17 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" onClick={() => issue("fit")}><Maximize className="size-4" aria-hidden />Fit all</Button>
             <Button size="sm" variant="outline" disabled={!sel} onClick={() => sel && issue("route", sel.id)}><LocateFixed className="size-4" aria-hidden />Locate session</Button>
+            <div role="group" aria-label="Route view" className="inline-flex overflow-hidden rounded-lg border border-[#E5E7EB] text-xs">
+              <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)} className={`px-2.5 py-1.5 ${!raw ? "bg-[#111827] text-white" : "bg-white text-[#374151]"}`}>Cleaned GPS</button>
+              <button type="button" aria-pressed={raw} onClick={() => setRaw(true)} className={`px-2.5 py-1.5 ${raw ? "bg-[#111827] text-white" : "bg-white text-[#374151]"}`}>Raw GPS</button>
+            </div>
             <span className="text-xs text-[#6B7280]">Zoom with the + / − buttons, the mouse wheel or a pinch; drag to move; full screen at the top right. The map stays where you leave it.</span>
           </div>
           <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-            <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={routes} selectedRouteId={selected} selectedPersonId={selected} selectedShopId={shopId} command={command} onPickPerson={pickRoute} onPickShop={pickShop} height={520} onMap={onMap} faded={replayOn} />
+            <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={routes} selectedRouteId={selected} selectedPersonId={selected} selectedShopId={shopId} command={command} onPickPerson={pickRoute} onPickShop={pickShop} height={520} onMap={onMap} faded={replayOn} stationary={stationary} onPickStationary={pickStay} />
+            {stay && !shop ? (
+              <div className="pointer-events-none absolute left-3 top-3 w-[min(380px,calc(100%-24px))]"><div className="pointer-events-auto"><StayCard group={stay} onClose={() => setStayId(null)} /></div></div>
+            ) : null}
             {shop ? (
               <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]">
                 <div className="pointer-events-auto"><ShopCard shops={shopRows?.filter((x) => shopIds.includes(x.id)) ?? [shop]} selected={shop} onSelect={(id) => setShopId(id)} onClose={() => { setShopId(null); setShopIds([]); }} people={people} /></div>
@@ -116,7 +137,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
           <DaySelector days={days} value={dayKey} onChange={setDay} />
           <RoutePlayback map={gmap} tracks={playTracks} day={dayKey} scopeKey={scopeKey} onActiveChange={setReplay} />
           <div className="flex flex-wrap items-center gap-2"><TotalTravel metres={travel.metres} combined={combined} approximate={travel.approximate} estimatedRoad={null} />{dayInfo ? <span className="inline-flex items-center gap-1 text-xs text-[#6B7280]"><span className="size-2.5 rounded-full" style={{ background: dayInfo.color }} aria-hidden />{dayInfo.label} only</span> : null}</div>
-          <p className="text-xs text-[#6B7280]">S / E = each session&apos;s own Start and End. A session&apos;s route is never joined to another session, and a gap with no GPS is left open. Grey person = location not recent; orange ring = tracking interrupted. Points and accuracy circles are shown for the selected session.</p>
+          <p className="text-xs text-[#6B7280]">S / E = each session&apos;s own Start and End. A session&apos;s route is never joined to another session, and a gap with no GPS is left open. Grey person = location not recent; orange ring = tracking interrupted. Points and accuracy circles are shown for the selected session. All Days colours each segment by its day (Day 01 orange, Day 02 blue, Day 03 green, Day 04 purple…). Cleaned GPS draws stationary jitter as one place (grey square + circle of the detection radius; a number = repeated visits) and leaves out single outliers; Raw GPS shows every accepted point. Lines join recorded samples straight; they are not the road taken.</p>
         </div>
         <aside className="max-h-[600px] overflow-auto rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm" aria-label="Sessions">
           <div className="mb-2 flex items-center gap-2">
@@ -177,6 +198,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
           </div>
         ) : sub === "route" ? (
           <div className="space-y-2 text-xs">
+            <TravelTimeline sessions={analysed} day={dayKey} />
             <p className="text-[#6B7280]">{d.note} Distances are calculated from every accepted point; the map may draw fewer points for long sessions.</p>
             <div className="max-h-80 overflow-auto rounded-xl border border-[#EEF0F3]">
               <table className="w-full min-w-[800px]">

@@ -64,6 +64,25 @@ export interface SessionRoute {
   missingIntervals: { from: string; to: string; ms: number }[];
   sessionDurationMs: number;
   latestAccepted: { at: string; lat: number; lng: number; accuracy: number } | null;
+  /** Newer servers: derived travel / stationary / unknown timeline and the cleaned path to draw. */
+  analysis?: TrackAnalysis;
+}
+/** One derived stationary episode (location classification only: it does not mean the person was not working). */
+export interface StationaryEpisode {
+  id: string; seq: number; center: { lat: number; lng: number }; anchor: { lat: number; lng: number };
+  from: string; to: string; durationMs: number; points: number; outliers: number; accuracyM: { min: number; max: number }; radiusM: number; maxSpreadM: number;
+}
+export type TimelineInterval =
+  | { kind: "STATIONARY"; from: string; to: string; durationMs: number; episodeId: string }
+  | { kind: "TRAVEL"; from: string; to: string; durationMs: number; startAt: { lat: number; lng: number }; endAt: { lat: number; lng: number }; distanceM: number; points: number; legs: { toAt: string; m: number }[] }
+  | { kind: "UNKNOWN"; from: string; to: string; durationMs: number; reason: "GPS_GAP" | "NO_GPS_AFTER_START" | "NO_GPS_BEFORE_END" };
+/** Derived on the server from the accepted points (never stored). `path` = stationary jitter drawn at one place, single outliers left out. */
+export interface TrackAnalysis {
+  rules: { radiusM: number; maxAccuracyM: number; maxGapMin: number; exitConfirmation: number };
+  episodes: StationaryEpisode[]; intervals: TimelineInterval[];
+  path: { at: string; lat: number; lng: number; accuracy: number; episodeId: string | null }[]; thinned: boolean;
+  summary: { travelMs: number; stationaryMs: number; unknownMs: number; travelDistanceM: number; episodes: number; outliers: number; observedFrom: string | null; observedTo: string | null };
+  note: string;
 }
 export const useSessionRoute = (projectId: string, sessionId: string | null, live: boolean) =>
   useQuery({ queryKey: [KEY, "route", sessionId], queryFn: () => api<SessionRoute>(`${B(projectId)}/sessions/${sessionId}/route`), enabled: !!sessionId, refetchInterval: live ? 30_000 : false, placeholderData: keepPreviousData });
@@ -141,6 +160,7 @@ export interface OverallSession {
   lastLocation: { lat: number; lng: number; accuracy: number; at: string | null; stale: boolean; live: boolean } | null;
   tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null };
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];
+  analysis?: TrackAnalysis;
 }
 export interface OverallRoute {
   project: { id: string; code: string; name: string };

@@ -38,6 +38,8 @@ export interface Track {
   distanceM?: number | null;
   /** True when the drawn points are fewer than the accepted points (the backend thinned the line). */
   thinned?: boolean;
+  /** Playback: hide this track's marker once it has finished (a day part of a longer session; the next day part takes over). */
+  hideWhenDone?: boolean;
 }
 export interface DayInfo { key: string; index: number; label: string; short: string; color: string }
 
@@ -123,6 +125,55 @@ export function scopeDistance(tracks: Track[], day: string | null) {
   return { metres, approximate };
 }
 
+/* ------------------------------------------------ All Days colours ------------------------------------------------ */
+
+/** Colour of a segment by the IST day of its END point (the same day rule as `scopeRuns`); unknown day = fallback. */
+export function dayColorOf(days: DayInfo[], fallback: string) {
+  const by = new Map(days.map((d) => [d.key, d.color]));
+  return (at: string) => by.get(dayKeyIST(at)) ?? fallback;
+}
+
+/**
+ * All Days playback in day colours: every track becomes one track per day (same points, `scopeRuns` day rule, never a joined gap).
+ * Only the last day part keeps its marker when finished, so one marker per session is visible at a time.
+ */
+export function splitTracksByDay(tracks: Track[], days: DayInfo[]): Track[] {
+  const out: Track[] = [];
+  for (const t of tracks) {
+    const parts = days.map((d) => ({ d, pts: scopeRuns(t.points, d.key).flat() })).filter((x) => x.pts.length);
+    parts.forEach(({ d, pts }, i) => out.push({ id: `${t.id}|${d.key}`, label: t.label, color: d.color, points: pts, distanceM: null, thinned: t.thinned, hideWhenDone: i < parts.length - 1 }));
+  }
+  return out;
+}
+
+/* ------------------------------------------------ timeline scope (day) ------------------------------------------------ */
+
+export interface ScopeInterval { kind: "STATIONARY" | "TRAVEL" | "UNKNOWN"; from: string; to: string; durationMs: number; distanceM?: number; legs?: { toAt: string; m: number }[] }
+const dayBounds = (key: string) => { const a = new Date(`${key}T00:00:00+05:30`).getTime(); return [a, a + DAY_MS] as const; };
+
+/**
+ * Totals of derived intervals inside the scope. All Days: as sent. A day: durations clipped to the IST day (observed time only),
+ * travel distance from the legs whose END point is on that day (never split twice). Sums never overlap.
+ */
+export function timelineTotals(intervals: ScopeInterval[], day: string | null) {
+  let travelMs = 0, stationaryMs = 0, unknownMs = 0, travelM = 0;
+  for (const iv of intervals) {
+    let ms0 = iv.durationMs;
+    if (day) {
+      const [a, b] = dayBounds(day);
+      ms0 = Math.max(0, Math.min(b, ms(iv.to)) - Math.max(a, ms(iv.from)));
+    }
+    if (iv.kind === "TRAVEL") {
+      travelMs += ms0;
+      travelM += day ? (iv.legs ?? []).filter((l) => dayKeyIST(l.toAt) === day).reduce((n, l) => n + l.m, 0) : (iv.distanceM ?? 0);
+    } else if (iv.kind === "STATIONARY") stationaryMs += ms0;
+    else unknownMs += ms0;
+  }
+  return { travelMs, stationaryMs, unknownMs, travelM };
+}
+/** Intervals that touch the scope (a day), in time order. */
+export const intervalsInScope = <I extends { from: string; to: string }>(intervals: I[], day: string | null) => (day ? intervals.filter((iv) => { const [a, b] = dayBounds(day); return ms(iv.to) > a && ms(iv.from) < b; }) : intervals);
+
 /* ------------------------------------------------ estimated road route (presentation only) ------------------------------------------------ */
 
 export interface RoadSeg { fromAt: string; toAt: string; kind: "ROAD" | "UNRESOLVED" | "STATIONARY"; roadM: number | null; path: [number, number][] | null }
@@ -167,7 +218,7 @@ export function roadScope(segments: RoadSeg[] | null | undefined, day: string | 
 
 /* ------------------------------------------------ playback timeline ------------------------------------------------ */
 
-export interface PlaybackTrack { id: string; label: string; color: string; runs: { t: number; lat: number; lng: number }[][]; runTimes: number[][] }
+export interface PlaybackTrack { id: string; label: string; color: string; runs: { t: number; lat: number; lng: number }[][]; runTimes: number[][]; hideWhenDone?: boolean }
 export interface Timeline {
   tracks: PlaybackTrack[];
   /** Sorted unique real times (ms) and their virtual times: an interval longer than GAP_MS is compressed to GAP_MS. */
@@ -185,7 +236,7 @@ export function buildTimeline(tracks: Track[], day: string | null): Timeline {
     const runs = scopeRuns(t.points, day).map((r) => r.map((p) => ({ t: ms(p.at), lat: p.lat, lng: p.lng })));
     if (!runs.length) continue;
     runs.forEach((r) => r.forEach((p) => times.add(p.t)));
-    out.push({ id: t.id, label: t.label, color: t.color, runs, runTimes: runs.map((r) => r.map((p) => p.t)) });
+    out.push({ id: t.id, label: t.label, color: t.color, runs, runTimes: runs.map((r) => r.map((p) => p.t)), ...(t.hideWhenDone ? { hideWhenDone: true } : {}) });
   }
   const knotsReal = [...times].sort((a, b) => a - b);
   const knotsVirtual: number[] = [];
@@ -250,6 +301,6 @@ export function frameAt(tl: Timeline, t: number): TrackFrame[] {
       pos = head;
       break;
     }
-    return { id: tr.id, pos, revealed, inGap, done };
+    return { id: tr.id, pos: done && tr.hideWhenDone ? null : pos, revealed, inGap, done };
   });
 }
