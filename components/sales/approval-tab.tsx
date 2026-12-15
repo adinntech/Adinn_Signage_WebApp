@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field } from "@/components/ui/field";
 import { FileUploader } from "@/components/ui/file-uploader";
-import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
 import { Modal } from "@/components/ui/modal";
 import { DetailItem, SectionTitle } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
@@ -70,7 +70,7 @@ function UploadForm({ orderId, replace, onDone }: { orderId: string; replace?: A
           </Select>
         </Field>
         <Field label="Approval Date" htmlFor={`${p}-date`} error={errors.approvalDate}>
-          <Input id={`${p}-date`} type="date" value={date} max={toDateInput(new Date().toISOString())} onChange={(ev) => setDate(ev.target.value)} />
+          <DateInput id={`${p}-date`} allowPast value={date} max={toDateInput(new Date().toISOString())} onChange={setDate} />
         </Field>
       </div>
       <Field label="Upload Document" htmlFor={`${p}-file`} required error={errors.file}>
@@ -125,7 +125,7 @@ function DetailsDialog({ orderId, doc, onOpenChange }: { orderId: string; doc: A
     >
       <div className="space-y-4">
         <Field label="Approval Date" htmlFor="ad-date">
-          <Input id="ad-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput id="ad-date" allowPast value={date} onChange={setDate} />
         </Field>
         <Field label="Remarks" htmlFor="ad-remarks">
           <Textarea id="ad-remarks" maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} />

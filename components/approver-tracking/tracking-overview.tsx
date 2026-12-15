@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Building2, CheckCircle2, Clock, Eye, FileText, FolderKanban, Home, IndianRupee, RotateCcw, Search, Store, Wallet, XCircle } from "lucide-react";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
@@ -183,9 +184,9 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
                 </Select>
               </div>
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground">Sent
-                <Input type="date" aria-label="Sent from" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} onClick={(e) => (e.currentTarget as HTMLInputElement).showPicker?.()} className="w-36 rounded-xl" />
+                <DateInput aria-label="Sent from" allowPast clearable wrapperClassName="w-44" className="rounded-xl" {...(to ? { max: to } : {})} value={from} onChange={setFrom} />
                 to
-                <Input type="date" aria-label="Sent to" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} onClick={(e) => (e.currentTarget as HTMLInputElement).showPicker?.()} className="w-36 rounded-xl" />
+                <DateInput aria-label="Sent to" allowPast clearable wrapperClassName="w-44" className="rounded-xl" {...(from ? { min: from } : {})} value={to} onChange={setTo} />
               </label>
             </>
           )}

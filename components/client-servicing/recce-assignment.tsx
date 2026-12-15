@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { GradientHeader } from "@/components/ui/gradient-header";
-import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
@@ -356,13 +356,7 @@ function Screen({ orderId, d }: { orderId: string; d: Data }) {
                   error={dueError}
                   hint="Change it here if the deadline moved."
                 >
-                  <Input
-                    id="ra-due"
-                    type="date"
-                    value={due}
-                    aria-invalid={!!dueError}
-                    onChange={(e) => setDue(e.target.value)}
-                  />
+                  <DateInput id="ra-due" allowPast value={due} aria-invalid={!!dueError} onChange={setDue} />
                 </Field>
                 <Field
                   label="Note for the assignee (optional)"

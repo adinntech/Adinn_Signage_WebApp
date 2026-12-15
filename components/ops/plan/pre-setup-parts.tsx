@@ -18,12 +18,12 @@ export function SkillPicker({ skills, picked, onChange, disabled }: { skills: st
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
-  const label = picked.length === 0 ? "Any skills" : picked.length <= 2 ? picked.join(", ") : `${picked.slice(0, 2).join(", ")} +${picked.length - 2}`;
+  const label = picked.length === 0 ? "Any skill" : picked.length <= 2 ? picked.join(", ") : `${picked.slice(0, 2).join(", ")} +${picked.length - 2}`;
   return (
     <div ref={box} className="relative">
       <button type="button" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}
-        className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-navy hover:bg-muted/40 disabled:opacity-60">
-        <span className="min-w-0 truncate"><span className="text-muted-foreground">Skills: </span>{label}</span>
+        className="flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-foreground shadow-soft hover:bg-muted/40 disabled:opacity-60">
+        <span className="min-w-0 truncate">{label}</span>
         <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       {open && (

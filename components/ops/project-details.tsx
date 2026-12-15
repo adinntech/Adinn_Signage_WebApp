@@ -169,7 +169,8 @@ export function ProjectDetails() {
   }
 
   return (
-    <div className="mx-auto min-w-0 max-w-[1400px] space-y-4">
+    // A column that is at least as tall as the window, so the step bar (mt-auto) rests on the window bottom even when a step is short.
+    <div className="mx-auto flex min-h-full min-w-0 max-w-[1400px] flex-col space-y-4">
       <div ref={stickHead} className="sticky -top-4 z-40 -mx-4 -mt-4 bg-background px-4 pb-1 pt-4 lg:-top-6 lg:-mx-6 lg:-mt-6 lg:px-6 lg:pt-6">
       <header className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-2.5 shadow-soft">
         <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-royal text-white shadow-soft"><Building2 className="size-5" aria-hidden /></span>
@@ -262,6 +263,7 @@ export function ProjectDetails() {
           {asoPart === "areas" ? <AsoSurvey projectId={p._id} canEdit={canWork} /> : asoPart === "shops" ? <SitesTab project={p} readOnly={cancelled} /> : <BoardOptions projectId={p._id} canEdit={canWork} />}
         </RequirementPanel>
       ) : (
+        <>
         <section ref={planRef} aria-label="Planning" className="scroll-mt-24 rounded-lg border border-border bg-surface">
           <div className="overflow-x-auto border-b border-border bg-muted/30 px-5 py-3"><Stepper fill steps={STEPS.map((x) => x.title)} current={step} onStep={(i) => setStep(i)} /></div>
           <motion.div initial={false} animate={{ opacity: leaving ? 0 : 1, y: leaving ? 8 : 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>
@@ -292,14 +294,20 @@ export function ProjectDetails() {
             {step === 3 && (cost.data ? <PlanReview projectId={p._id} view={cost.data} dirty={false} closed={cancelled} /> : <p className="text-sm text-muted-foreground">Loading the plan…</p>)}
           </div>
           </motion.div>
-          <div className="sticky bottom-0 z-30 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-b-lg border-t border-border bg-surface/95 px-4 py-2.5 shadow-[0_-4px_12px_rgba(16,36,73,0.06)] backdrop-blur" role="region" aria-label="Step navigation">
-            <Button variant="outline" disabled={step === 0 || leaving} onClick={() => setStep(step - 1)}><ArrowLeft className="size-4" aria-hidden /> Back</Button>
-            {/* Middle of the bar: the Pre-setup step draws its plan summary and "Use this plan" here. */}
-            <div ref={setActionSlot} className="flex min-w-0 flex-1 justify-center" />
-            {step !== 2 && <span className="text-xs text-muted-foreground">{step < 3 && !canNext ? blocked[step] : ""}</span>}
-            {step < 3 ? <Button className="bg-navy hover:bg-navy/90" disabled={!canNext || leaving} onClick={() => setStep(step + 1)}>Next: {STEPS[step + 1]!.title} <ArrowRight className="size-4" aria-hidden /></Button> : <span />}
-          </div>
         </section>
+        {/*
+          The step bar (Back / plan summary / Next) is the LAST thing on the page and sticks to the very bottom of the window.
+          <main> has padding, and a sticky element stops at the padding edge, so the bar uses a negative bottom (and negative side and
+          end margins) to sit flush with the window edge and span the full width. It stays in normal flow, so it never covers content.
+        */}
+        <div className="sticky -bottom-4 z-30 -mx-4 -mb-4 mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border bg-surface/95 px-4 py-2.5 shadow-[0_-4px_12px_rgba(16,36,73,0.06)] backdrop-blur lg:-bottom-6 lg:-mx-6 lg:-mb-6 lg:px-6" role="region" aria-label="Step navigation">
+          <Button variant="outline" disabled={step === 0 || leaving} onClick={() => setStep(step - 1)}><ArrowLeft className="size-4" aria-hidden /> Back</Button>
+          {/* Middle of the bar: the Pre-setup step draws its plan summary and "Use this plan" here. */}
+          <div ref={setActionSlot} className="flex min-w-0 flex-1 justify-center" />
+          {step !== 2 && <span className="text-xs text-muted-foreground">{step < 3 && !canNext ? blocked[step] : ""}</span>}
+          {step < 3 ? <Button className="bg-navy hover:bg-navy/90" disabled={!canNext || leaving} onClick={() => setStep(step + 1)}>Next: {STEPS[step + 1]!.title} <ArrowRight className="size-4" aria-hidden /></Button> : <span />}
+        </div>
+        </>
       ))}
 
       <Modal open={drawer} onOpenChange={setDrawer} variant={HANDOVER_IN_DRAWER ? "drawer" : "dialog"} title="Client Servicing Handover" description={h ? `From order ${h.orderNo}` : "Details shared by Client Servicing"} className={HANDOVER_IN_DRAWER ? "max-w-3xl" : "h-[88dvh] max-w-5xl rounded-xl border border-border"}>

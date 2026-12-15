@@ -5,6 +5,7 @@ import { Image as ImageIcon, Mic, Pause, Play, RotateCcw, Ruler, Square, Trash2 
 import { MEASUREMENT_REASONS, PHOTO_REASONS } from "@/components/project-approval/review-parts";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
@@ -239,10 +240,10 @@ export function RejectUnitModal({ w, target, onClose, revert, onDone }: { w: Uni
 
   const reasonInputs = (c: Choice, set: (c: Choice) => void, reasons: string[], title: string) => (
     <div className="mt-2 grid gap-2 sm:grid-cols-2">
-      <select aria-label={`Reason for ${title}`} value={c.reason} onChange={(e) => set({ ...c, reason: e.target.value })} className={cn("h-9 rounded-md border bg-white px-2 text-sm", touched && !c.reason ? "border-danger" : "border-[#E5E7EB]")}>
+      <Select aria-label={`Reason for ${title}`} value={c.reason} onChange={(e) => set({ ...c, reason: e.target.value })} aria-invalid={touched && !c.reason} className="h-9 rounded-md">
         <option value="">Choose reason…</option>
         {[...reasons, "Other"].map((r) => <option key={r} value={r}>{r}</option>)}
-      </select>
+      </Select>
       <input aria-label={`Details for ${title}`} value={c.other} onChange={(e) => set({ ...c, other: e.target.value })} maxLength={300} placeholder={c.reason === "Other" ? "Type the reason *" : "Details (optional)"} className={cn("h-9 rounded-md border bg-white px-2 text-sm", touched && c.reason === "Other" && c.other.trim().length < 3 ? "border-danger" : "border-[#E5E7EB]")} />
     </div>
   );
@@ -272,10 +273,10 @@ export function RejectUnitModal({ w, target, onClose, revert, onDone }: { w: Uni
           </dl>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="text-sm font-medium">Revert reason <span className="text-danger">*</span>
-              <select value={revertReason} onChange={(e) => setRevertReason(e.target.value)} className={cn("mt-1 h-9 w-full rounded-md border bg-white px-2 text-sm font-normal", touched && !revertReason ? "border-danger" : "border-[#E5E7EB]")}>
+              <Select value={revertReason} onChange={(e) => setRevertReason(e.target.value)} aria-invalid={touched && !revertReason} wrapperClassName="mt-1" className="h-9 rounded-md font-normal">
                 <option value="">Choose reason…</option>
                 {REVERT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-              </select>
+              </Select>
             </label>
             {revertReason === "Other" && (
               <label className="text-sm font-medium">Type the reason <span className="text-danger">*</span>

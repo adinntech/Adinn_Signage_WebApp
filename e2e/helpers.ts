@@ -42,6 +42,23 @@ export function storedFiles(...segments: string[]): string[] {
 
 export const nextStep = (page: Page) => page.getByRole("button", { name: /^Next/ }).click();
 
+/**
+ * Choose an option in the custom Select (components/ui/select.tsx). It is a combobox button, so
+ * `selectOption` does not work. Same input as selectOption: a string is the option value,
+ * `{ label }` is the text shown in the list.
+ */
+export async function pickOption(page: Page, id: string, option: string | { label: string }) {
+  await page.locator(`#${id}`).click();
+  const list = page.getByRole("listbox");
+  await expect(list).toBeVisible();
+  const item =
+    typeof option === "string"
+      ? list.locator(`[role="option"][data-value="${option.replace(/"/g, '\\"')}"]`)
+      : list.getByRole("option", { name: option.label, exact: true });
+  await item.click();
+  await expect(list).toBeHidden();
+}
+
 export async function pickDate(page: Page, id: string, value: string) {
   await page.locator(`#${id}`).fill(value);
 }

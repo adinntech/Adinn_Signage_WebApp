@@ -16,7 +16,7 @@ export interface Rates {
   kmRate: number; breakfast: Meal; lunch: Meal; dinner: Meal; dailyFoodMax: number; mealMinOverlapMinutes: number;
   stayDistanceKm: number; stayDurationHours: number; stayPerNight: number; stayMaxAmount: number; stayOrigin: "OFFICE" | "CURRENT_LOCATION"; stayRule: StayRule;
   receiptRequiredAbove: number; adminApprovalAbove: number; maxTripKm: number;
-  workStart: string; workEnd: string; minutesPerShop: number; avgSpeedKmph: number; localBusPerDay: number; busHomeLocalPerTrip: number;
+  workStart: string; workEnd: string; minutesPerShop: number; avgSpeedKmph: number; localBusPerDay: number; busHomeLocalPerTrip: number; busLocalPerKm?: number; bikeCheckShops?: number;
   bikeMaxKm: number; bikeKmBasis: "ONE_WAY" | "DAY_TOTAL"; foodMode: "MEAL_WINDOWS" | "DAILY_FLAT"; foodFlatPerDay: number;
 }
 export interface RatePolicy {

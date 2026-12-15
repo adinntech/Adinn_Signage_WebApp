@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { GradientHeader } from "@/components/ui/gradient-header";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState } from "@/components/ui/states";
@@ -378,12 +379,7 @@ function ProjectForm({ orderId, d }: { orderId: string; d: ProjectDraft }) {
                   required
                   error={errors.startDate?.message}
                 >
-                  <Input
-                    id="startDate"
-                    type="date"
-                    {...register("startDate")}
-                    aria-invalid={!!errors.startDate}
-                  />
+                  <Controller control={control} name="startDate" render={({ field }) => <DateInput id="startDate" allowPast value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} aria-invalid={!!errors.startDate} />} />
                 </Field>
                 <Field
                   label="Expected End Date"
@@ -391,12 +387,7 @@ function ProjectForm({ orderId, d }: { orderId: string; d: ProjectDraft }) {
                   required
                   error={errors.endDate?.message}
                 >
-                  <Input
-                    id="endDate"
-                    type="date"
-                    {...register("endDate")}
-                    aria-invalid={!!errors.endDate}
-                  />
+                  <Controller control={control} name="endDate" render={({ field }) => <DateInput id="endDate" allowPast value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} aria-invalid={!!errors.endDate} />} />
                 </Field>
               </div>
             </Card>

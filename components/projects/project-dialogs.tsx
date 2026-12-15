@@ -4,6 +4,7 @@ import { useState } from "react";
 import { UserSelect } from "@/components/pickers";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
@@ -151,7 +152,7 @@ export function EditProjectDialog({ project, onClose }: { project: Project; onCl
             </Select>
           </Field>
           <Field label="Target date" htmlFor="ep-date" error={errors.targetDate}>
-            <Input id="ep-date" type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
+            <DateInput id="ep-date" allowPast value={targetDate} onChange={setTargetDate} />
           </Field>
         </div>
         <Field label="BD owner" htmlFor="ep-owner">

@@ -5,6 +5,8 @@ import { Download, FileSpreadsheet, Plus, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { DateInput } from "@/components/ui/date-input";
+import { DateTimeInput } from "@/components/ui/date-time-input";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
@@ -116,15 +118,15 @@ export function BusFareTab() {
       </section>
 
       {form && (
-        <Modal open onOpenChange={(o) => !o && setForm(null)} persistent title={form.revise ? "Revise bus fare" : "Add bus fare"} description="Saving adds a dated version; older fares stay in the history."
-          footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setForm(null)}>Cancel</Button><Button onClick={submit} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save fare"}</Button></div>}>
+        <Modal open onOpenChange={(o) => !o && setForm(null)} persistent locked={save.isPending} title={form.revise ? "Revise bus fare" : "Add bus fare"} description="Saving adds a dated version; older fares stay in the history."
+          footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={save.isPending} onClick={() => setForm(null)}>Cancel</Button><Button onClick={submit} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save fare"}</Button></div>}>
           <div className="grid gap-2.5 sm:grid-cols-2">
             <Field label="From city *" htmlFor="bf-from" error={errors.fromCity}><Input id="bf-from" readOnly={form.revise} value={form.f.fromCity} onChange={(e) => set("fromCity", CITY(e.target.value))} /></Field>
             <Field label="To city *" htmlFor="bf-to" error={errors.toCity}><Input id="bf-to" readOnly={form.revise} value={form.f.toCity} onChange={(e) => set("toCity", CITY(e.target.value))} /></Field>
             <Field label="Bus / service category *" htmlFor="bf-cat" error={errors.category}><Select id="bf-cat" disabled={form.revise} value={form.f.category} onChange={(e) => set("category", e.target.value)}>{BUS_CATEGORIES.map((c) => <option key={c} value={c}>{label(c)}</option>)}</Select></Field>
             <Field label="One-way fare (₹) *" htmlFor="bf-fare" error={errors.oneWayFare}><Input id="bf-fare" inputMode="decimal" value={form.f.oneWayFare} onChange={(e) => set("oneWayFare", MONEY(e.target.value))} /></Field>
-            <Field label="Effective from (India time) *" htmlFor="bf-eff" error={errors.effectiveFrom}><Input id="bf-eff" type="datetime-local" value={form.f.effectiveFrom} onChange={(e) => set("effectiveFrom", e.target.value)} /></Field>
-            <Field label="Last verified on *" htmlFor="bf-ver" error={errors.lastVerifiedOn}><Input id="bf-ver" type="date" value={form.f.lastVerifiedOn} onChange={(e) => set("lastVerifiedOn", e.target.value)} /></Field>
+            <Field label="Effective from (India time) *" htmlFor="bf-eff" error={errors.effectiveFrom}><DateTimeInput id="bf-eff" value={form.f.effectiveFrom} onChange={(v) => set("effectiveFrom", v)} /></Field>
+            <Field label="Last verified on *" htmlFor="bf-ver" error={errors.lastVerifiedOn}><DateInput id="bf-ver" allowPast value={form.f.lastVerifiedOn} onChange={(v) => set("lastVerifiedOn", v)} /></Field>
             <Field label="Fare source *" htmlFor="bf-src" className="sm:col-span-2" error={errors.source} hint="Where this number came from, e.g. depot counter, official notice"><Input id="bf-src" maxLength={200} value={form.f.source} onChange={(e) => set("source", e.target.value)} /></Field>
             {form.revise && <Field label="Reason for revision *" htmlFor="bf-reason" className="sm:col-span-2" error={errors.reason}><Input id="bf-reason" maxLength={300} value={form.f.reason} onChange={(e) => set("reason", e.target.value)} /></Field>}
             <div className="flex items-center gap-3 sm:col-span-2"><Switch checked={form.f.active} onChange={(on) => set("active", on)} label="Fare is active" /><span className="text-sm">{form.f.active ? "Active" : "Inactive: this route will show “Fare not configured”"}</span></div>

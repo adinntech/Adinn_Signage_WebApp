@@ -5,6 +5,7 @@ import { Building2, Check, Info, Store, Plus, ReceiptIndianRupee, X } from "luci
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
@@ -18,7 +19,7 @@ import { formatDate } from "@/lib/format";
 import { useProjects } from "@/lib/api/projects";
 import { useVendors } from "@/lib/api/vendors";
 import { STATUS_LABEL, label, useApplyVendorCost, useReport, useReviewTrip, useSaveVendorRate, useTrips, useVendorCosts, useVendorRates, type Trip, type TripStatus } from "@/lib/api/recce-cost";
-import { RateSettings } from "./rate-settings";
+import { RateSettings, RateVersionStrip } from "./rate-settings";
 import { TripEditor } from "./trip-editor";
 
 const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString("en-IN")}`;
@@ -108,8 +109,8 @@ function VendorTab({ canEdit }: { canEdit: boolean }) {
           <div className="grid gap-2.5 sm:grid-cols-4">
             <Field label="Vendor" htmlFor="vr-v" error={errors.vendorId}><Select id="vr-v" value={f.vendorId ?? ""} onChange={(e) => set("vendorId", e.target.value)}><option value="">Choose…</option>{(vendors.data?.data ?? []).map((v) => <option key={v._id} value={v._id}>{v.name}</option>)}</Select></Field>
             <Field label="Recce type" htmlFor="vr-t" error={errors.recceType}><Input id="vr-t" maxLength={60} value={f.recceType ?? ""} onChange={(e) => set("recceType", e.target.value)} /></Field>
-            <Field label="Effective from" htmlFor="vr-f"><Input id="vr-f" type="date" value={f.effectiveFrom} onChange={(e) => set("effectiveFrom", e.target.value)} /></Field>
-            <Field label="Effective to" htmlFor="vr-to" error={errors.effectiveTo}><Input id="vr-to" type="date" value={f.effectiveTo ?? ""} onChange={(e) => set("effectiveTo", e.target.value)} /></Field>
+            <Field label="Effective from" htmlFor="vr-f"><DateInput id="vr-f" allowPast value={f.effectiveFrom} onChange={(v) => set("effectiveFrom", v)} /></Field>
+            <Field label="Effective to" htmlFor="vr-to" error={errors.effectiveTo}><DateInput id="vr-to" allowPast clearable value={f.effectiveTo ?? ""} onChange={(v) => set("effectiveTo", v)} /></Field>
             {NUM.map((k) => <Field key={k} label={`${label(k.replace(/([A-Z])/g, "_$1"))} (₹)`} htmlFor={`vr-${k}`} error={errors[k]}><Input id={`vr-${k}`} inputMode="decimal" value={f[k] ?? ""} onChange={(e) => set(k, D(e.target.value))} /></Field>)}
           </div>
           <Button disabled={save.isPending} onClick={() => save.mutate({ body: { ...f, ...Object.fromEntries(NUM.map((k) => [k, Number(f[k] || 0)])), effectiveTo: f.effectiveTo || undefined } }, { onSuccess: () => { toast("Rate plan saved"); setErrors({}); }, onError: err })}>Save rate plan</Button>
@@ -190,7 +191,7 @@ export function RecceCostPage() {
   return (
     <div className="space-y-2.5 p-3">
       <PageHeader icon={ReceiptIndianRupee} title="Recce price management" subtitle="Travel, food, stay and small expenses for recce trips. Internal cost tracking: not billed to clients."
-        actions={tab === "mine" && canSubmit ? <Button onClick={() => setEditing(null)}><Plus className="size-4" /> New claim</Button> : undefined} />
+        actions={tab === "mine" && canSubmit ? <Button onClick={() => setEditing(null)}><Plus className="size-4" /> New claim</Button> : tab === "rates" ? <RateVersionStrip /> : undefined} />
       <Tabs label="Recce cost sections" value={tab} onChange={setTab} tabs={tabs} />
       {TAB_HELP[tab] && (
         <div className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-navy" role="note">

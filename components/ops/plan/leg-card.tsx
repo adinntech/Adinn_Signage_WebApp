@@ -3,6 +3,8 @@
 import { AlertTriangle, BadgeCheck, Building2, CalendarClock, ExternalLink, Home, Lightbulb, Route as RouteIcon, ShieldAlert, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
+import { DateTimeInput } from "@/components/ui/date-time-input";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { Channel, CostRates, LegInput, LegLinks, PlanLeg, RouteInfo } from "@/lib/api/costing";
@@ -81,7 +83,7 @@ export function LegCard({
         </div>
         <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
           <CalendarClock className="size-4" aria-hidden /> Recce by
-          <Input aria-label={`Recce deadline for ${leg.name}`} type="date" className="w-40" disabled={!canEdit} value={draft.deadline ?? ""} onChange={(e) => onChange({ deadline: e.target.value || undefined })} />
+          <DateInput aria-label={`Recce deadline for ${leg.name}`} allowPast wrapperClassName="w-40" disabled={!canEdit} value={draft.deadline ?? ""} onChange={(v) => onChange({ deadline: v || undefined })} />
         </label>
         <div role="group" aria-label={`How ${leg.name} will be done`} className="flex overflow-hidden rounded-lg border border-border">
           {(["IN_HOUSE", "VENDOR"] as const).map((ch) => (
@@ -120,8 +122,8 @@ export function LegCard({
         <section className={cn("space-y-3 bg-surface p-4", picked === "IN_HOUSE" && "bg-[#f3fbf7]")}>
           <h4 className="flex items-center gap-2 text-sm font-bold text-finance"><Home className="size-4" aria-hidden /> In-house team {c.recommended === "IN_HOUSE" && <Badge tone="success"><BadgeCheck className="size-3" aria-hidden />Recommended</Badge>}</h4>
           <div className="grid grid-cols-2 gap-2">
-            <Mini label="Trip starts" htmlFor={id("start")} error={errors.tripStart}><Input id={id("start")} type="datetime-local" disabled={!canEdit} value={draft.tripStart ?? ""} onChange={(e) => onChange({ tripStart: e.target.value })} /></Mini>
-            <Mini label="Trip ends" htmlFor={id("end")} error={errors.tripEnd}><Input id={id("end")} type="datetime-local" disabled={!canEdit} value={draft.tripEnd ?? ""} onChange={(e) => onChange({ tripEnd: e.target.value })} /></Mini>
+            <Mini label="Trip starts" htmlFor={id("start")} error={errors.tripStart}><DateTimeInput id={id("start")} className="min-w-0 px-2 text-[0.8rem]" disabled={!canEdit} value={draft.tripStart ?? ""} onChange={(v) => onChange({ tripStart: v })} /></Mini>
+            <Mini label="Trip ends" htmlFor={id("end")} error={errors.tripEnd}><DateTimeInput id={id("end")} className="min-w-0 px-2 text-[0.8rem]" disabled={!canEdit} value={draft.tripEnd ?? ""} onChange={(v) => onChange({ tripEnd: v })} /></Mini>
             <Mini label="Route km (all days)" htmlFor={id("km")} error={errors.routeKm}><Input id={id("km")} format="decimal" disabled={!canEdit} value={draft.routeKm ?? ""} placeholder={`${Math.round(2 * (draft.distanceKm || 0))} (round trip)`} onChange={(e) => onChange({ routeKm: num(e.target.value) })} /></Mini>
             <Mini label="One-way distance (km)" htmlFor={id("dist")} error={errors.distanceKm}><Input id={id("dist")} format="decimal" disabled={!canEdit} value={draft.distanceKm} onChange={(e) => onChange({ distanceKm: Number(e.target.value) || 0 })} /></Mini>
             <Mini label="Clients on this trip" htmlFor={id("shared")}><Input id={id("shared")} format="digits" disabled={!canEdit} value={draft.clientsShared} onChange={(e) => onChange({ clientsShared: Math.max(1, Number(e.target.value) || 1) })} /></Mini>

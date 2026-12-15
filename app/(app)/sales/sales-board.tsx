@@ -11,6 +11,7 @@ import type { OrderTab } from "@/components/sales/order-detail-view";
 import { OrderModal } from "@/components/sales/order-modal";
 import { STAGE_ICONS } from "@/components/sales/stage";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
@@ -300,9 +301,9 @@ export function SalesBoard() {
         </div>
         {preset === "custom" && (
           <div className="flex items-center gap-1.5">
-            <Input type="date" aria-label="From date" className="w-40" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+            <DateInput aria-label="From date" allowPast wrapperClassName="w-44" {...(to ? { max: to } : {})} value={from} onChange={setFrom} />
             <span className="text-xs text-muted-foreground">to</span>
-            <Input type="date" aria-label="To date" className="w-40" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+            <DateInput aria-label="To date" allowPast wrapperClassName="w-44" {...(from ? { min: from } : {})} value={to} onChange={setTo} />
           </div>
         )}
         <Button

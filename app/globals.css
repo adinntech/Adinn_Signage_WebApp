@@ -221,6 +221,21 @@ textarea[data-locked] {
   box-shadow: none;
 }
 
+/* Date / time picker panel: a short fade and lift when it opens (transform + opacity only; reduced motion is handled below). */
+@keyframes picker-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.picker-in {
+  animation: picker-in 0.14s ease-out;
+}
+
 /* A hard on/off blink (no fade): half the time on, half the time dim. Used on the border of the cheapest choice, never on its text. */
 @keyframes hard-blink {
   50% {

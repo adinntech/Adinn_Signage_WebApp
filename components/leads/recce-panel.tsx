@@ -19,6 +19,7 @@ import { ShopTable } from "@/components/handover/shop-table";
 import { Modal } from "@/components/ui/modal";
 import { Field } from "@/components/ui/field";
 import { FileUploader } from "@/components/ui/file-uploader";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { SearchSelect, type SearchOption } from "@/components/ui/search-select";
 import { Select } from "@/components/ui/select";
@@ -1036,14 +1037,6 @@ export function CodesView({ r, estimate, loading }: { r: RecceState; estimate?: 
 
 /** Today in India (YYYY-MM-DD), not UTC: before 5:30 AM IST the UTC date is still yesterday. */
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-/** Opens the browser's calendar on a click anywhere in a date input (not only on its icon). */
-const openPicker = (e: { currentTarget: HTMLInputElement }) => {
-  try {
-    e.currentTarget.showPicker?.();
-  } catch {
-    // Already open, or the browser refuses: the native icon still works.
-  }
-};
 
 /** Step 4: the Recce / Operations person, the project dates and location, and notes. Assigning completes the lead. */
 function AssignStep({ r, onAssigned }: { r: RecceState; onAssigned?: () => void }) {
@@ -1110,16 +1103,11 @@ function AssignStep({ r, onAssigned }: { r: RecceState; onAssigned?: () => void 
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Start Date" htmlFor="recce-start" required error={errors.startDate}>
-            <Input
+            <DateInput
               id="recce-start"
-              type="date"
-              className="cursor-pointer"
-              min={today()}
               value={startDate}
               aria-invalid={!!errors.startDate}
-              onClick={openPicker}
-              onChange={(e) => {
-                const v = e.target.value;
+              onChange={(v) => {
                 setStartDate(v);
                 setErrors((x) => ({ ...x, startDate: "" }));
                 // An end date before the new start date is cleared and asked again.
@@ -1131,16 +1119,13 @@ function AssignStep({ r, onAssigned }: { r: RecceState; onAssigned?: () => void 
             />
           </Field>
           <Field label="Expected End Date" htmlFor="recce-end" required error={errors.targetDate}>
-            <Input
+            <DateInput
               id="recce-end"
-              type="date"
-              className="cursor-pointer"
-              min={startDate || today()}
+              {...(startDate ? { min: startDate } : {})}
               value={targetDate}
               aria-invalid={!!errors.targetDate}
-              onClick={openPicker}
-              onChange={(e) => {
-                setTargetDate(e.target.value);
+              onChange={(v) => {
+                setTargetDate(v);
                 setErrors((x) => ({ ...x, targetDate: "" }));
               }}
             />
