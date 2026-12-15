@@ -11,7 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { STATUS_LOOK, useInhouseWorkload } from "@/lib/api/planApproval";
 import { StaffDetails } from "@/components/ops/plan/staff-workload";
-import { useTrackingOverview, type TrackCounts, type TrackPerson, type TrackVendor } from "@/lib/api/approverTracking";
+import { usePlanShops } from "@/lib/api/costing";
+import { useTrackingOverview, useTrackingProject, type TrackCounts, type TrackPerson, type TrackVendor } from "@/lib/api/approverTracking";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { inr } from "@/components/ops/plan/leg-card";
@@ -289,7 +290,7 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
         {total > 0 && <div className="border-t border-border px-4 py-3"><Pagination meta={{ page: pg, limit: size, total, totalPages: pages }} onPage={setPage} onLimit={setSize} sizes={[10, 25, 50]} /></div>}
       </section>
 
-      <WhoModal key={`v:${vendor?.id ?? ""}`} title={vendor?.name} kind="VENDOR" rows={vendor?.list ?? []} base={base} onClose={() => setVendor(null)} open={!!vendor} />
+      <WhoModal key={`v:${vendor?.id ?? ""}`} personId={vendor?.id} title={vendor?.name} kind="VENDOR" rows={vendor?.list ?? []} base={base} onClose={() => setVendor(null)} open={!!vendor} />
       <WhoModal key={`p:${person?.id ?? ""}`} personId={person?.id} pendingBills={person?.bills.pending} title={person?.name} kind="IN_HOUSE" rows={person?.list ?? []} base={base} onClose={() => setPerson(null)} open={!!person} />
     </div>
   );
@@ -311,6 +312,7 @@ function WhoModal({ open, title, kind, rows, base, onClose, personId, pendingBil
   // Suspense of every project this person holds: the staff workload already gives it per person; any of their projects opens it.
   const load = useInhouseWorkload(rows[0]?.projectId ?? "", open && inhouse && view === "suspense");
   const staff = load.data?.find((x) => x.id === personId);
+  const [pick, setPick] = useState<{ projectId: string; legName: string; label: string; shops: number } | null>(null);
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} variant="drawer" className="max-w-6xl" title={title ?? ""} description={inhouse ? "In-house person · every project and area in the latest plans" : "Vendor · every project and area in the latest plans"}
       icon={<span className={cn("grid size-10 place-items-center rounded-xl", inhouse ? "bg-finance/10 text-finance" : "bg-vendor/10 text-vendor")}>{inhouse ? <Home className="size-5" aria-hidden /> : <Building2 className="size-5" aria-hidden />}</span>}>
@@ -349,9 +351,9 @@ function WhoModal({ open, title, kind, rows, base, onClose, personId, pendingBil
             {list.slice((pg - 1) * size, pg * size).map(({ r, n }) => {
               const look = STATUS_LOOK[r.status];
               return (
-                <tr key={`${r.projectId}:${r.legName}:${n}`} className="border-t border-border">
+                <tr key={`${r.projectId}:${r.legName}:${n}`} onClick={() => setPick({ projectId: r.projectId, legName: r.legName, label: `${r.client ?? "-"} · ${r.code}`, shops: r.shops })} title="Click to see the shops" className="cursor-pointer border-t border-border hover:bg-[#F8FAFF]">
                   <td className={td}>{n}</td>
-                  <td className={td}><Link href={`${base}/${r.projectId}`} className="font-semibold text-royal hover:underline">{r.client ?? "-"} · {r.code}</Link></td>
+                  <td className={td}><Link href={`${base}/${r.projectId}`} onClick={(e) => e.stopPropagation()} className="font-semibold text-royal hover:underline">{r.client ?? "-"} · {r.code}</Link></td>
                   <td className={td}>{r.legName}</td>
                   <td className={cn(td, "text-right tabular-nums")}>{r.shops}</td>
                   <td className={cn(td, "text-right font-semibold tabular-nums")}>{inr(r.amount)}</td>
@@ -367,8 +369,34 @@ function WhoModal({ open, title, kind, rows, base, onClose, personId, pendingBil
         </table>
       </div>
       {list.length > 0 && <div className="mt-3"><Pagination meta={{ page: pg, limit: size, total: list.length, totalPages: pages }} onPage={setPage} onLimit={(n) => { setSize(n); setPage(1); }} sizes={[10, 25, 50]} /></div>}
-      {inhouse && <p className="mt-2 text-xs text-muted-foreground">Suspense and bills are per project, shown on the first area of each project.</p>}
+      <p className="mt-2 text-xs text-muted-foreground">Click a row to see its shops.{inhouse ? " Suspense and bills are per project, shown on the first area of each project." : ""}</p>
       </>)}
+      <Modal open={!!pick} onOpenChange={(o) => !o && setPick(null)} variant="drawer" title={pick ? `${title ?? ""} · ${pick.legName}` : ""} description={pick ? `${pick.label} · ${pick.shops} shop(s)` : undefined}>
+        {pick && <RowShops projectId={pick.projectId} legName={pick.legName} kind={kind} whoId={personId ?? ""} />}
+      </Modal>
     </Modal>
+  );
+}
+
+/** The shops of one person's / vendor's area in one project (latest plan), with name and location. */
+function RowShops({ projectId, legName, kind, whoId }: { projectId: string; legName: string; kind: "VENDOR" | "IN_HOUSE"; whoId: string }) {
+  const q = useTrackingProject(projectId);
+  const shopsQ = usePlanShops(projectId);
+  if (q.isPending || shopsQ.isPending) return <RowsSkeleton rows={6} />;
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the shops" />;
+  const shops = new Map((shopsQ.data ?? []).map((x) => [x.id, x]));
+  const lines = q.data.lines.filter((l) => l.kind === kind && l.id === whoId && l.legName === legName);
+  const ids = [...new Set(lines.flatMap((l) => l.siteIds))];
+  if (!lines.length) return <p className="py-6 text-center text-sm text-muted-foreground">No shops found for this area in the latest plan.</p>;
+  if (!ids.length) return <p className="text-sm text-muted-foreground">Every shop of {legName}.</p>;
+  return (
+    <div className="overflow-hidden rounded-xl border border-border">
+      <table className="w-full text-sm">
+        <thead className="bg-[#EEF3FB]"><tr><th className={th}>S.No</th><th className={th}>Shop</th><th className={th}>Location</th></tr></thead>
+        <tbody>
+          {ids.map((id, i) => { const x = shops.get(id); return <tr key={id} className="border-t border-border"><td className={td}>{i + 1}</td><td className={cn(td, "font-semibold text-navy")}>{x?.name ?? "Shop"}</td><td className={td}>{x ? [x.location, x.district].filter(Boolean).join(", ") : "–"}</td></tr>; })}
+        </tbody>
+      </table>
+    </div>
   );
 }

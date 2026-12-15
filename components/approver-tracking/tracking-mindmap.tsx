@@ -248,7 +248,18 @@ export function TrackingMindMap({ stage }: { stage: "HEAD" | "CMD" }) {
           </>
         );
       case "ops-plan":
-        return <Kv rows={[["Received", when(f.project.assignedAt)], ["Assigned by", f.project.assignedBy], ["Responsible Operations", f.project.operations], ["Start point", f.project.origin], ["Recce window", `${day(f.project.plannedStart)} – ${day(f.project.plannedEnd)}`], ["Plan status", words(f.project.planStatus)], ["Shops in project", f.project.shops], ["Plan version", `V${p.versionNo} · ${when(p.submittedAt)}`], ["Areas", p.areas.join(", ")], ["Reason / note", p.reason ?? p.justification]]} />;
+        {
+        const rej = p.lines.filter((l) => l.status === "REJECTED");
+        const planStatus = f.project.planStatus === "REJECTED" && p.lines.length
+          ? rej.length >= p.lines.length ? `Rejected – ${rej.length} rejected` : `Partly rejected – ${p.lines.filter((l) => l.status === "APPROVED").length} approved · ${rej.length} rejected`
+          : words(f.project.planStatus);
+        const rejNotes = rej.length ? (
+          <ul className="space-y-1">
+            {rej.map((l) => { const d = [...l.decisions].reverse().find((x) => x.decision === "REJECTED"); return <li key={l.key}><span className="text-loss">{l.name}</span> · {l.legName}: {d ? `${d.stage === "CMD" ? "CMD" : "Signage Head"}${d.byName ? ` (${d.byName})` : ""} – ${d.comment || "no comment"}` : "rejected"}</li>; })}
+          </ul>
+        ) : null;
+        return <Kv rows={[["Received", when(f.project.assignedAt)], ["Assigned by", f.project.assignedBy], ["Responsible Operations", f.project.operations], ["Start point", f.project.origin], ["Recce window", `${day(f.project.plannedStart)} – ${day(f.project.plannedEnd)}`], ["Plan status", planStatus], ["Shops in project", f.project.shops], ["Plan version", `V${p.versionNo} · ${when(p.submittedAt)}`], ["Areas", p.areas.join(", ")], ...(rejNotes ? [["Rejected - reason", rejNotes] as [string, ReactNode]] : []), ["Plan note (when sent)", p.reason ?? p.justification]]} />;
+        }
       case "ops-engine":
         return <><Overview p={p} onShops={setLineShops} full={false} /><H>Route & map</H><RouteBlock projectId={projectId} shops={shops} /></>;
       case "ops-team":
