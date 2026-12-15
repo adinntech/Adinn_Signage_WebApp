@@ -11,7 +11,8 @@ import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/alloc
 export interface MapPerson { id: string; name: string; color: string; lat: number; lng: number; stale: boolean; live: boolean; accuracy?: number; interrupted?: boolean }
 export interface MapShop { id: string; code: string; name: string; lat: number; lng: number; color: string }
 export interface MapRoutePoint { lat: number; lng: number; source: string }
-export type MapCommand = { kind: "fit" | "person" | "shop" | "route"; id?: string; token: number };
+/** `area`: show the given points (a clicked timeline interval); one point = pan + zoom. */
+export type MapCommand = { kind: "fit" | "person" | "shop" | "route" | "area"; id?: string; points?: { lat: number; lng: number }[]; token: number };
 /** One session's own route (Track Overall). Never joined to another session; a gap longer than `gapMs` is not drawn as travel. */
 export interface MapRoute {
   id: string; color: string; label: string; dashed?: boolean;
@@ -255,6 +256,10 @@ function TrackingMapImpl({ persons, shops, route, routeColor, selectedPersonId, 
       const r = L.routes.find((x) => x.id === command.id);
       const pts = r ? [...r.points, ...(r.start ? [r.start] : []), ...(r.end ? [r.end] : [])] : [];
       if (pts.length) { const b = new google.maps.LatLngBounds(); pts.forEach((p) => b.extend(p)); map.fitBounds(b, 60); google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > 17) map.setZoom(17); }); }
+    } else if (command.kind === "area") {
+      const pts = command.points ?? [];
+      if (pts.length === 1) { map.panTo(pts[0]!); map.setZoom(17); }
+      else if (pts.length > 1) { const b = new google.maps.LatLngBounds(); pts.forEach((p) => b.extend(p)); map.fitBounds(b, 80); google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > 17) map.setZoom(17); }); }
     } else {
       const p = command.kind === "person" ? L.persons.find((x) => x.id === command.id) : L.shops.find((x) => x.id === command.id);
       if (p) { map.panTo({ lat: p.lat, lng: p.lng }); map.setZoom(17); }

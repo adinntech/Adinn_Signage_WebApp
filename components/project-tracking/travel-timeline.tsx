@@ -80,8 +80,20 @@ const KIND: Record<TimelineInterval["kind"], { label: string; color: string }> =
 };
 const UNKNOWN_REASON = { GPS_GAP: "no GPS for more than the gap limit", NO_GPS_AFTER_START: "no GPS yet after Start", NO_GPS_BEFORE_END: "no GPS before End" } as const;
 
+/** A clicked timeline row: the session and the interval (the map highlights it). */
+export interface PickedInterval { sessionId: string; key: string; iv: TimelineInterval }
+export const intervalKey = (sessionId: string, iv: TimelineInterval) => `${sessionId}|${iv.kind}|${iv.from}`;
+
+/** Points of a travel interval on the drawn path (for the highlight); a stationary interval = its episode centre. */
+export function intervalPoints(a: TrackAnalysis, iv: TimelineInterval): { lat: number; lng: number; at: string; accuracy: number }[] {
+  if (iv.kind === "STATIONARY") { const e = a.episodes.find((x) => x.id === iv.episodeId); return e ? [{ ...e.center, at: e.from, accuracy: 0 }] : []; }
+  if (iv.kind === "UNKNOWN") return []; // nothing was observed: nothing to highlight
+  const from = Date.parse(iv.from), to = Date.parse(iv.to);
+  return a.path.filter((p) => { const t = Date.parse(p.at); return t >= from && t <= to; });
+}
+
 /** Summary metrics + chronological Travel / Stationary / Unknown timeline for the sessions in scope (derived on the server). */
-export function TravelTimeline({ sessions, day }: { sessions: AnalysedSession[]; day: string | null }) {
+export function TravelTimeline({ sessions, day, picked, onPick }: { sessions: AnalysedSession[]; day: string | null; picked?: string | null; onPick?: (p: PickedInterval | null) => void }) {
   if (!sessions.length) return <p className="text-[#6B7280]">No GPS timeline for this selection.</p>;
   let travelMs = 0, stationaryMs = 0, unknownMs = 0, travelM = 0, episodes = 0;
   for (const s of sessions) {
@@ -97,14 +109,18 @@ export function TravelTimeline({ sessions, day }: { sessions: AnalysedSession[];
           <div key={k} className="rounded-xl border border-[#EEF0F3] bg-white p-2.5"><p className="text-[11px] text-[#6B7280]">{k}</p><p className="text-base font-bold tabular-nums text-[#111827]">{v}</p></div>
         ))}
       </div>
-      <p className="text-[11px] text-[#6B7280]">Derived from the accepted 10-minute GPS samples: a place counts as stationary when at least 2 samples stay within {rules.radiusM} m (accuracy ≤ {rules.maxAccuracyM} m); it ends after {rules.exitConfirmation} samples outside; a single sample outside that comes back is treated as GPS jitter. A gap over {rules.maxGapMin} min is Unknown (never counted as travel or stationary). Travel distance is the straight line between samples. Estimates only, never used for payment.</p>
+      <p className="text-[11px] text-[#6B7280]">Derived from the accepted 10-minute GPS samples: a place counts as stationary when at least 2 samples stay within {rules.radiusM} m (accuracy ≤ {rules.maxAccuracyM} m); it ends after {rules.exitConfirmation} samples outside; a single sample outside that comes back is treated as GPS jitter. A gap over {rules.maxGapMin} min is Unknown (never counted as travel or stationary). Travel distance is the straight line between samples. Estimates only, never used for payment.{onPick ? " Click a Travel or Stationary row to highlight it on the map." : ""}</p>
       <div className="max-h-80 overflow-auto rounded-xl border border-[#EEF0F3]">
         <table className="w-full min-w-[720px]">
           <thead><tr className="bg-[#F9FAFB] text-left">{[...(sessions.length > 1 ? ["Session"] : []), "Type", "From", "To", "Duration", "Details"].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr></thead>
           <tbody>{sessions.flatMap((s) => intervalsInScope(s.analysis.intervals, day).map((iv, i) => {
             const ep = iv.kind === "STATIONARY" ? s.analysis.episodes.find((e) => e.id === iv.episodeId) : null;
+            const k = intervalKey(s.id, iv);
+            const on = picked === k;
+            const pickable = !!onPick && iv.kind !== "UNKNOWN";
+            const pick = () => onPick?.(on ? null : { sessionId: s.id, key: k, iv });
             return (
-              <tr key={`${s.id}-${i}`} className="border-t border-[#F3F4F6]">
+              <tr key={`${s.id}-${i}`} className={`border-t border-[#F3F4F6] ${on ? "bg-[#FEF9C3]" : pickable ? "cursor-pointer hover:bg-[#F9FAFB]" : ""}`} onClick={pickable ? pick : undefined} onKeyDown={pickable ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } } : undefined} tabIndex={pickable ? 0 : undefined} aria-selected={pickable ? on : undefined} title={pickable ? "Show on the map" : undefined}>
                 {sessions.length > 1 ? <td className="px-2 py-1">{s.label}</td> : null}
                 <td className="px-2 py-1"><span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: KIND[iv.kind].color }} aria-hidden />{KIND[iv.kind].label}</span></td>
                 <td className="px-2 py-1">{fmtAt(iv.from)}</td><td className="px-2 py-1">{fmtAt(iv.to)}</td><td className="px-2 py-1">{dur(iv.durationMs)}</td>

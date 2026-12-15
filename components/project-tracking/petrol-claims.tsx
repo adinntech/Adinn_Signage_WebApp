@@ -49,7 +49,7 @@ const FLAG_LABEL: Record<string, string> = {
   GPS_WEAK: "GPS weak",
   GPS_MOCK: "Mock GPS",
 };
-const MODE_LABEL: Record<string, string> = { BIKE: "Bike", PUBLIC_TRANSPORT: "Public Transport", BOTH: "Bike + Public Transport", WITH_BIKE: "Started with Bike", WITHOUT_BIKE: "Started without Bike" };
+const MODE_LABEL: Record<string, string> = { WITH_BIKE: "With Bike", PUBLIC_TRANSPORT: "Public Transport", BOTH: "Both (Bike + Public Transport)", BIKE: "Bike (older app)", WITHOUT_BIKE: "Without Bike (older app)" };
 const ACTION_LABEL: Record<string, string> = { VERIFIED: "Verified", CORRECTION_REQUESTED: "Correction requested", REJECTED: "Rejected" };
 const REASON_MIN = 5;
 const REASON_MAX = 500;
@@ -454,11 +454,11 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
             Travel mode
             <Select value={mode ?? ""} onChange={(e) => setMode(e.target.value as PetrolFilter["mode"])} aria-label="Travel mode">
               <option value="">All modes</option>
-              <option value="BIKE">Bike</option>
-              <option value="WITH_BIKE">Started with Bike</option>
-              <option value="WITHOUT_BIKE">Started without Bike</option>
-              <option value="PUBLIC_TRANSPORT">Public Transport (older)</option>
-              <option value="BOTH">Bike + Public Transport (older)</option>
+              <option value="WITH_BIKE">With Bike</option>
+              <option value="PUBLIC_TRANSPORT">Public Transport</option>
+              <option value="BOTH">Both (Bike + Public Transport)</option>
+              <option value="BIKE">Bike (older app)</option>
+              <option value="WITHOUT_BIKE">Without Bike (older app)</option>
             </Select>
           </label>
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">

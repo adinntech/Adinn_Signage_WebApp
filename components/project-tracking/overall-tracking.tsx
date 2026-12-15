@@ -10,7 +10,7 @@ import { ShopCard } from "./session-tracking";
 import { TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapShop } from "./tracking-map";
 import { DaySelector, RoutePlayback, TotalTravel, useMapInstance } from "./route-playback";
 import { buildDays, dayColorOf, scopeDistance, scopeRuns, splitTracksByDay, type Track } from "@/lib/tracking-playback";
-import { stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession } from "./travel-timeline";
+import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
 import { fmtAt } from "./ui";
 
 /** Twelve distinguishable colours; with the dashed variant that makes 24 styles. Picked from the session id: never changes on refresh. */
@@ -53,8 +53,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
   const [replay, setReplay] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [stayId, setStayId] = useState<string | null>(null);
+  const [hl, setHl] = useState<PickedInterval | null>(null);
   // Days come from every LOADED session (hidden ones included) so a day's colour never changes when sessions are hidden.
-  const allTracks = useMemo<(Track & { personId: string })[]>(() => (sessions ?? []).map((s) => ({ id: s.id, personId: `${s.person.id}:${s.person.type}`, label: labelOf(s), color: styleOf(s.id).color, points: drawnOf(s, raw), distanceM: s.distanceM, thinned: s.points.length < s.acceptedPoints })), [sessions, raw]);
+  const allTracks = useMemo<(Track & { personId: string })[]>(() => (sessions ?? []).map((s) => ({ id: s.id, personId: `${s.person.id}:${s.person.type}`, label: labelOf(s), color: styleOf(s.id).color, points: drawnOf(s, raw), distanceM: !raw && s.analysis ? s.analysis.summary.travelDistanceM : s.distanceM, thinned: s.points.length < s.acceptedPoints })), [sessions, raw]);
   const days = useMemo(() => buildDays(allTracks), [allTracks]);
   const dayInfo = days.find((x) => x.key === day) ?? null; // a day no longer in the data falls back to All Days
   const dayKey = dayInfo?.key ?? null;
@@ -81,6 +82,23 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
   const stationary = useMemo(() => (replayOn ? [] : stayMarkers(groups)), [groups, replayOn]);
   const stay = groups.find((g) => g.id === stayId) ?? null;
   const pickStay = useCallback((id: string) => { setStayId(id); setShopId(null); setShopIds([]); }, []);
+  // A clicked timeline row: a travel interval is drawn on top in yellow, a stay opens its card; the map moves to it (explicit action).
+  const hlSession = hl ? analysed.find((s) => s.id === hl.sessionId) ?? null : null;
+  const hlRoute = useMemo<MapRoute | null>(() => {
+    if (!hl || !hlSession || hl.iv.kind !== "TRAVEL" || raw) return null;
+    const pts = intervalPoints(hlSession.analysis, hl.iv);
+    return pts.length > 1 ? { id: "__highlight", color: "#FACC15", label: "Selected travel interval", points: pts, start: null, end: null } : null;
+  }, [hl, hlSession, raw]);
+  const mapRoutes = useMemo(() => (hlRoute ? [...routes, hlRoute] : routes), [routes, hlRoute]);
+  const pickInterval = useCallback((p: PickedInterval | null) => {
+    setHl(p);
+    if (!p) return;
+    const s = analysed.find((x) => x.id === p.sessionId);
+    if (!s) return;
+    if (p.iv.kind === "STATIONARY") { const id = p.iv.episodeId; const g = groups.find((x) => x.visits.some((v) => v.episode.id === id)); if (g) pickStay(g.id); }
+    const pts = intervalPoints(s.analysis, p.iv);
+    if (pts.length) setCommand((c) => ({ kind: "area", points: pts.map((x) => ({ lat: x.lat, lng: x.lng })), token: c.token + 1 }));
+  }, [analysed, groups, pickStay]);
   const persons = useMemo<MapPerson[]>(() => (replayOn ? [] : sessions ?? []).filter((s) => !hidden.has(s.id) && s.lastLocation && s.status === "ACTIVE").map((s) => ({ id: s.id, name: s.person.name, color: styleOf(s.id).color, lat: s.lastLocation!.lat, lng: s.lastLocation!.lng, accuracy: s.lastLocation!.accuracy, stale: !s.lastLocation!.live, live: s.lastLocation!.live, interrupted: s.tracking.health === "INTERRUPTED" })), [sessions, hidden, replayOn]);
   const shopRows = live.data?.shops;
   const shops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: SHOP_COLOR[x.status] })), [shopRows]);
@@ -124,7 +142,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
             <span className="text-xs text-[#6B7280]">Zoom with the + / − buttons, the mouse wheel or a pinch; drag to move; full screen at the top right. The map stays where you leave it.</span>
           </div>
           <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-            <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={routes} selectedRouteId={selected} selectedPersonId={selected} selectedShopId={shopId} command={command} onPickPerson={pickRoute} onPickShop={pickShop} height={520} onMap={onMap} faded={replayOn} stationary={stationary} onPickStationary={pickStay} />
+            <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={selected} selectedPersonId={selected} selectedShopId={shopId} command={command} onPickPerson={pickRoute} onPickShop={pickShop} height={520} onMap={onMap} faded={replayOn} stationary={stationary} onPickStationary={pickStay} />
             {stay && !shop ? (
               <div className="pointer-events-none absolute left-3 top-3 w-[min(380px,calc(100%-24px))]"><div className="pointer-events-auto"><StayCard group={stay} onClose={() => setStayId(null)} /></div></div>
             ) : null}
@@ -198,7 +216,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
           </div>
         ) : sub === "route" ? (
           <div className="space-y-2 text-xs">
-            <TravelTimeline sessions={analysed} day={dayKey} />
+            <TravelTimeline sessions={analysed} day={dayKey} picked={hlSession ? hl!.key : null} onPick={pickInterval} />
             <p className="text-[#6B7280]">{d.note} Distances are calculated from every accepted point; the map may draw fewer points for long sessions.</p>
             <div className="max-h-80 overflow-auto rounded-xl border border-[#EEF0F3]">
               <table className="w-full min-w-[800px]">

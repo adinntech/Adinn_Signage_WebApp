@@ -10,7 +10,7 @@ import { HEALTH, hms, Pill } from "./recce-sessions";
 import { TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapRoutePoint, type MapShop } from "./tracking-map";
 import { DaySelector, RoutePlayback, TotalTravel, useMapInstance } from "./route-playback";
 import { buildDays, dayColorOf, roadScope, scopeDistance, scopeRuns, splitTracksByDay, withRoadPath, type Track } from "@/lib/tracking-playback";
-import { stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession } from "./travel-timeline";
+import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
 import { RecceReports } from "./shop-extras";
 import { fmtAt } from "./ui";
 
@@ -119,6 +119,7 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
   // Route view: estimated road (when the server offers it), cleaned GPS (stationary jitter drawn at one place) or raw accepted GPS.
   const [view, setView] = useState<"road" | "clean" | "raw">("road");
   const [stayId, setStayId] = useState<string | null>(null);
+  const [hl, setHl] = useState<PickedInterval | null>(null);
   const rd = route.data && route.data.sessionId === sessionId ? route.data : null;
   const road = useSessionRoadRoute(projectId, sessionId, rd ? `${rd.totalPoints}|${rd.points[rd.points.length - 1]?.at ?? ""}` : "", history && !!rd);
   const roadData = road.data && road.data.sessionId === sessionId && road.data.enabled ? road.data : null;
@@ -129,7 +130,7 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
   // Drawn / replayed points: the base points, plus the estimated road vertices between them when the road view is on.
   const shownPoints = useMemo(() => (roadOn ? withRoadPath(basePoints, roadData?.segments) : basePoints), [basePoints, roadOn, roadData]);
   // History of ONE session: its loaded (accepted) points. Days and playback are built from this snapshot only.
-  const tracks = useMemo<Track[]>(() => (history && route.data && route.data.sessionId === sessionId ? [{ id: sessionId, label: current?.person.name ?? "Person", color: routeColor, points: basePoints, distanceM: route.data.distanceM, thinned: route.data.points.length < route.data.totalPoints }] : []), [history, route.data, sessionId, current?.person.name, routeColor, basePoints]);
+  const tracks = useMemo<Track[]>(() => (history && route.data && route.data.sessionId === sessionId ? [{ id: sessionId, label: current?.person.name ?? "Person", color: routeColor, points: basePoints, distanceM: !rawOn && route.data.analysis ? route.data.analysis.summary.travelDistanceM : route.data.distanceM, thinned: route.data.points.length < route.data.totalPoints }] : []), [history, route.data, sessionId, current?.person.name, routeColor, basePoints, rawOn]);
   const days = useMemo(() => buildDays(tracks), [tracks]);
   const dayInfo = days.find((x) => x.key === day) ?? null;
   const dayKey = dayInfo?.key ?? null;
@@ -160,6 +161,23 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
   const stationary = useMemo(() => (replayOn ? [] : stayMarkers(groups)), [groups, replayOn]);
   const stay = groups.find((g) => g.id === stayId) ?? null;
   const pickStay = useCallback((id: string) => { setStayId(id); setCard(null); }, []);
+  // A clicked timeline row (History): travel interval drawn on top in yellow, a stay opens its card; the map moves to it.
+  const hlSession = hl && history ? analysed.find((s) => s.id === hl.sessionId) ?? null : null;
+  const hlRoute = useMemo<MapRoute | null>(() => {
+    if (!hl || !hlSession || hl.iv.kind !== "TRAVEL" || rawOn) return null;
+    const pts = intervalPoints(hlSession.analysis, hl.iv);
+    return pts.length > 1 ? { id: "__highlight", color: "#FACC15", label: "Selected travel interval", points: pts, start: null, end: null } : null;
+  }, [hl, hlSession, rawOn]);
+  const mapRoutes = useMemo(() => (hlRoute ? [...(dayRoutes ?? []), hlRoute] : dayRoutes), [dayRoutes, hlRoute]);
+  const pickInterval = useCallback((p: PickedInterval | null) => {
+    setHl(p);
+    if (!p) return;
+    const s = analysed.find((x) => x.id === p.sessionId);
+    if (!s) return;
+    if (p.iv.kind === "STATIONARY") { const id = p.iv.episodeId; const g = groups.find((x) => x.visits.some((v) => v.episode.id === id)); if (g) pickStay(g.id); }
+    const pts = intervalPoints(s.analysis, p.iv);
+    if (pts.length) setCommand((c) => ({ kind: "area", points: pts.map((x) => ({ lat: x.lat, lng: x.lng })), token: c.token + 1 }));
+  }, [analysed, groups, pickStay]);
 
   const pickPerson = useCallback((id: string) => { setSessionId(id); setSub("details"); setCard("person"); }, []);
   const pickShop = useCallback((ids: string[]) => { setShopIds(ids); setShopId(ids[0] ?? null); setCard("shop"); }, []);
@@ -187,7 +205,7 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
             <span className="text-xs text-[#6B7280]">Scroll, pinch or drag the map. It stays where you leave it.</span>
           </div>
           <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-            <MapBlock key={projectId} persons={mapPersons} shops={mapShops} route={routePts} routeColor={routeColor} selectedPersonId={sessionId} selectedShopId={shopId} command={command} onPickPerson={pickPerson} onPickShop={pickShop} routes={dayRoutes} onMap={onMap} faded={replayOn} stationary={stationary} onPickStationary={pickStay} />
+            <MapBlock key={projectId} persons={mapPersons} shops={mapShops} route={routePts} routeColor={routeColor} selectedPersonId={sessionId} selectedShopId={shopId} command={command} onPickPerson={pickPerson} onPickShop={pickShop} routes={mapRoutes} onMap={onMap} faded={replayOn} stationary={stationary} onPickStationary={pickStay} />
             <div className="pointer-events-none absolute left-3 top-3 w-[min(340px,calc(100%-24px))] space-y-2">
               {stay && !card ? <div className="pointer-events-auto"><StayCard group={stay} onClose={() => setStayId(null)} /></div> : null}
               {card === "person" && selected ? <div className="pointer-events-auto"><PersonCard p={selected} projectCode={projectCode} shop={shop} onClose={() => setCard(null)} /></div> : null}
@@ -260,7 +278,7 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
                 <div><p className="text-xs text-[#6B7280]">Session duration</p><p className="font-semibold tabular-nums">{hms(route.data.sessionDurationMs)}</p></div>
                 <div><p className="text-xs text-[#6B7280]">At same place (estimated)</p><p className="font-semibold">{route.data.stationary.current && route.data.stationary.current.durationMs > 0 ? `about ${mins(route.data.stationary.current.durationMs)}${route.data.stationary.status === "STALE" ? " (up to last point)" : ""}` : "Not established"}</p></div>
               </div>
-              <div className="text-xs"><TravelTimeline sessions={analysed} day={dayKey} /></div>
+              <div className="text-xs"><TravelTimeline sessions={analysed} day={dayKey} picked={hlSession ? hl!.key : null} onPick={history ? pickInterval : undefined} /></div>
               <p className="text-xs text-[#6B7280]">{route.data.distanceNote} {route.data.stationary.note}{route.data.skippedBy ? ` Ignored: ${route.data.skippedBy.poorAccuracy} low accuracy, ${route.data.skippedBy.jump} impossible jump, ${route.data.skippedBy.duplicate} repeated, ${route.data.skippedBy.invalid} invalid.` : ""}</p>
               {route.data.missingIntervals.length ? <p className="rounded-lg bg-[#FFFBEB] p-2 text-xs text-[#92400E]">Incomplete route: {route.data.missingIntervals.length} gap(s) with no GPS ({route.data.missingIntervals.slice(-3).map((g) => `${fmtAt(g.from)} → ${fmtAt(g.to)} (${mins(g.ms)})`).join("; ")}). The line is not a confirmed path across these gaps and the time is not counted as stationary.</p> : null}
               {route.data.stationary.episodes.length ? <p className="text-xs text-[#4B5563]">Stays (estimated): {route.data.stationary.episodes.slice(-5).map((e) => `${fmtAt(e.from)} · ${mins(e.durationMs)}`).join("; ")}</p> : null}
