@@ -29,7 +29,7 @@ export function StaffStats({ s, className }: { s: StaffLoad; className?: string 
 }
 
 /** Issued / Settled / Returned / Balance in four boxes, with the rule written under them. */
-export function SuspenseBox({ s, bare }: { s: Suspense; /** Hide the box title (the caller shows its own header). */ bare?: boolean }) {
+export function SuspenseBox({ s, bare, pendingBills }: { s: Suspense; /** Hide the box title (the caller shows its own header). */ bare?: boolean; /** Bills the person sent that Operations has not approved yet (adds a box when given). */ pendingBills?: number }) {
   const owes = s.balance > 0;
   const cells: [string, number, typeof Wallet, string, string][] = [
     ["Issued – Cash given", s.issued, Wallet, "border-[#cfe0ff] bg-[#f3f7ff]", "bg-[#dfe9ff] text-royal"],
@@ -37,16 +37,17 @@ export function SuspenseBox({ s, bare }: { s: Suspense; /** Hide the box title (
     ["Returned – Given back", s.returned, Undo2, "border-[#e3d3fb] bg-[#f8f3ff]", "bg-[#ecdffd] text-vendor"],
     ["Balance – Still with person", s.balance, Scale, owes ? "border-[#fcd5a8] bg-[#fff7ed]" : "border-[#bbf0d3] bg-[#f1fbf5]", owes ? "bg-[#ffe7cc] text-approval" : "bg-[#d5f5e3] text-finance"],
   ];
+  if (pendingBills != null) cells.splice(1, 0, ["Bills submitted – Waiting Ops approval", pendingBills, FileText, "border-[#fde68a] bg-[#fffbeb]", "bg-[#fef3c7] text-approval"]);
   return (
     <div className="space-y-2">
       {!bare && <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-navy"><Wallet className="size-3.5" aria-hidden /> Suspense (all projects)</p>}
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className={cn("grid grid-cols-2 gap-2", cells.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
         {cells.map(([label, v, Icon, box, chip], i) => (
           <div key={label} className={cn("flex items-center gap-2.5 rounded-xl border px-3 py-2.5", box)}>
             <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", chip)}><Icon className="size-4" aria-hidden /></span>
             <span className="min-w-0">
               <span className="block truncate text-xs text-foreground/80">{label}</span>
-              <span className={cn("block text-base font-bold tabular-nums", i === 3 ? (owes ? "text-approval" : "text-finance") : "text-navy")}>{inr(v)}</span>
+              <span className={cn("block text-base font-bold tabular-nums", i === cells.length - 1 ? (owes ? "text-approval" : "text-finance") : "text-navy")}>{inr(v)}</span>
             </span>
           </div>
         ))}
@@ -57,11 +58,11 @@ export function SuspenseBox({ s, bare }: { s: Suspense; /** Hide the box title (
 }
 
 /** A person's full picture: suspense boxes, then every project with shops, phone progress and suspense. */
-export function StaffDetails({ s, bare }: { s: StaffLoad; bare?: boolean }) {
+export function StaffDetails({ s, bare, clients, pendingBills }: { s: StaffLoad; bare?: boolean; pendingBills?: number; /** projectId → client name, shown before the project code when known. */ clients?: Record<string, string | null> }) {
   const note = "Completed = submitted from the recce mobile app. Approved = approved by Operations in Recce Review. Pending = given but not submitted yet.";
   return (
     <div className="space-y-2.5">
-      {s.suspense && <SuspenseBox s={s.suspense} bare={bare} />}
+      {s.suspense && <SuspenseBox s={s.suspense} bare={bare} pendingBills={pendingBills} />}
       {!s.list.length ? (
         <p className="flex items-start gap-2.5 rounded-xl bg-[#f3f7ff] px-3 py-2.5 text-xs text-muted-foreground"><FileText className="size-4 shrink-0 text-navy" aria-hidden /><span><strong className="block text-sm text-navy">No shops or suspense for this person yet.</strong>{note}</span></p>
       ) : (
@@ -73,7 +74,7 @@ export function StaffDetails({ s, bare }: { s: StaffLoad; bare?: boolean }) {
             <tbody className="divide-y divide-border">
               {s.list.map((p) => (
                 <tr key={p.projectId} className={p.thisProject ? "font-semibold text-royal" : undefined}>
-                  <td className="py-1">{p.code}{p.campaign ? ` · ${p.campaign}` : ""}{p.thisProject ? " (this project)" : ""}<span className="block text-[11px] font-normal text-muted-foreground">{p.status.replace(/_/g, " ").toLowerCase()}</span></td>
+                  <td className="py-1">{clients?.[p.projectId] ? <span className="block font-semibold text-navy">{clients[p.projectId]}</span> : null}{p.code}{p.campaign ? ` · ${p.campaign}` : ""}{p.thisProject ? " (this project)" : ""}<span className="block text-[11px] font-normal text-muted-foreground">{p.status.replace(/_/g, " ").toLowerCase()}</span></td>
                   <td className="py-1">{p.districts.join(", ") || "-"}</td>
                   <td className="py-1 text-right tabular-nums">{p.shops}</td>
                   <td className="py-1 text-right tabular-nums">{p.completed}</td>

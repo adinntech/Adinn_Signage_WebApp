@@ -141,7 +141,7 @@ const eyeBtn = (l: TrackLine, onShops: (l: TrackLine) => void) => <button type="
 
 /* ---------------------------------------- Overview ---------------------------------------- */
 
-export function Overview({ p, onShops }: { p: TrackProjectDetail; onShops: (l: TrackLine) => void }) {
+export function Overview({ p, onShops, full = true }: { p: TrackProjectDetail; onShops: (l: TrackLine) => void; full?: boolean }) {
   const all = addCounts(p.inHouseCounts, p.vendorCounts);
   const split = (c: "approved" | "waiting" | "rejected") => `In-house ${p.inHouseCounts[c]} · Vendor ${p.vendorCounts[c]}`;
   const n = p.lines.length;
@@ -166,13 +166,15 @@ export function Overview({ p, onShops }: { p: TrackProjectDetail; onShops: (l: T
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3", full && "xl:grid-cols-6")}>
         <Tile icon={IndianRupee} tone="royal" label="Plan total" value={inr(p.total)} sub={`Approved ${inr(p.approvedAmount)}`} />
         <Tile icon={Home} tone="finance" label="In-house" value={inr(p.inHouse)} sub={`${p.inHouseShops} shops · ${p.people} people`} />
         <Tile icon={Building2} tone="vendor" label="Vendor" value={inr(p.vendor)} sub={`${p.vendorShops} shops · ${p.vendors} vendor(s)`} />
+        {full && <>
         <Tile icon={CheckCircle2} tone="finance" label="Approved" value={all.approved} sub={split("approved")} />
         <Tile icon={Clock} tone="approval" label="Waiting" value={all.waiting} sub={`Signage Head ${all.head} · CMD ${all.cmd}`} />
         <Tile icon={XCircle} tone="loss" label="Rejected" value={all.rejected} sub={split("rejected")} />
+        </>}
       </div>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Tile icon={Store} tone="recce" label="Recce progress" value={`${p.progress.done} / ${p.progress.shops}`} sub={`${p.progress.approved} approved · ${p.progress.pending} pending${p.progress.rework ? ` · ${p.progress.rework} rework` : ""}`} />
@@ -181,7 +183,7 @@ export function Overview({ p, onShops }: { p: TrackProjectDetail; onShops: (l: T
         <Tile icon={FileText} tone="finance" label="Bills approved" value={inr(p.bills.approved)} sub={`Sent ${inr(p.bills.submitted)} · Pending ${inr(p.bills.pending)} · Rejected ${inr(p.bills.rejected)}`} />
       </div>
 
-      <section className="rounded-2xl border border-border bg-surface p-4 shadow-soft">
+      {full && <section className="rounded-2xl border border-border bg-surface p-4 shadow-soft">
         <h2 className="text-sm font-bold text-navy">Project pipeline</h2>
         <ol className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
           {steps.map((s, i) => (
@@ -194,7 +196,7 @@ export function Overview({ p, onShops }: { p: TrackProjectDetail; onShops: (l: T
             </li>
           ))}
         </ol>
-      </section>
+      </section>}
 
       <section>
         <h2 className="mb-2 text-sm font-bold text-navy">Areas</h2>

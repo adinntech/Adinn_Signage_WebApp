@@ -9,7 +9,8 @@ import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
-import { STATUS_LOOK } from "@/lib/api/planApproval";
+import { STATUS_LOOK, useInhouseWorkload } from "@/lib/api/planApproval";
+import { StaffDetails } from "@/components/ops/plan/staff-workload";
 import { useTrackingOverview, type TrackCounts, type TrackPerson, type TrackVendor } from "@/lib/api/approverTracking";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -84,6 +85,15 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
   const shopTotal = Math.max(1, k.inHouseShops + k.vendorShops);
   const pct = (n: number, d: number) => `${Math.round((n / d) * 100)}%`;
 
+  const money = (
+    <>
+        <Tile icon={Wallet} tone="royal" label="Suspense allocated (in-house)" value={inr(k.suspense.allocated)} sub={`Issued ${inr(k.suspense.issued)}`} />
+        <Tile icon={Wallet} tone={k.suspense.balance > 0 ? "approval" : "finance"} label="In-house hand balance" value={inr(k.suspense.balance)} sub={`Settled ${inr(k.suspense.settled)} · Returned ${inr(k.suspense.returned)}`} />
+        <Tile icon={FileText} tone="navy" label="Bills submitted" value={inr(k.bills.submitted)} sub={`${k.bills.count} bill(s)`} />
+        <Tile icon={FileText} tone="finance" label="Bills approved" value={inr(k.bills.approved)} sub={`Pending ${inr(k.bills.pending)} · Rejected ${inr(k.bills.rejected)}`} />
+    </>
+  );
+
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <div>
@@ -91,22 +101,20 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
         <p className="text-sm text-muted-foreground">Every project&apos;s latest plan: in-house and vendor allocations, amounts, suspense, bills and recce progress.</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className={cn("grid grid-cols-2 gap-3", stage === "HEAD" ? "xl:grid-cols-3" : "md:grid-cols-3 xl:grid-cols-6")}>
         <Tile icon={FolderKanban} tone="navy" label="Projects" value={k.projects} sub={`${k.shops} shops allocated`} />
         <Tile icon={IndianRupee} tone="royal" label="Plan amount" value={inr(k.total)} sub={`In-house ${inr(k.inHouse)} · Vendor ${inr(k.vendor)}`} />
+        {stage !== "HEAD" && <>
         <Tile icon={Store} tone="recce" label="In-house / vendor shops" value={`${k.inHouseShops} / ${k.vendorShops}`} sub={`${k.progress.done} of ${k.shops} recce done`} />
         <Tile icon={CheckCircle2} tone="finance" label="Approved" value={all.approved} sub={split("approved")} />
         <Tile icon={Clock} tone="approval" label="Waiting" value={all.waiting} sub={`Signage Head ${all.head} · CMD ${all.cmd}`} />
         <Tile icon={XCircle} tone="loss" label="Rejected" value={all.rejected} sub={split("rejected")} />
+        </>}
+        {stage === "HEAD" && money}
       </div>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Tile icon={Wallet} tone="royal" label="Suspense allocated (in-house)" value={inr(k.suspense.allocated)} sub={`Issued ${inr(k.suspense.issued)}`} />
-        <Tile icon={Wallet} tone={k.suspense.balance > 0 ? "approval" : "finance"} label="In-house hand balance" value={inr(k.suspense.balance)} sub={`Settled ${inr(k.suspense.settled)} · Returned ${inr(k.suspense.returned)}`} />
-        <Tile icon={FileText} tone="navy" label="Bills submitted" value={inr(k.bills.submitted)} sub={`${k.bills.count} bill(s)`} />
-        <Tile icon={FileText} tone="finance" label="Bills approved" value={inr(k.bills.approved)} sub={`Pending ${inr(k.bills.pending)} · Rejected ${inr(k.bills.rejected)}`} />
-      </div>
+      {stage !== "HEAD" && <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{money}</div>}
 
-      <div className="grid gap-3 lg:grid-cols-3">
+      {stage !== "HEAD" && <div className="grid gap-3 lg:grid-cols-3">
         <section className="rounded-xl border border-border bg-surface p-4 shadow-soft">
           <h2 className="text-sm font-bold text-navy">Line decisions (latest versions)</h2>
           <div className="mt-3 flex h-3.5 overflow-hidden rounded-full bg-muted" aria-hidden>
@@ -134,7 +142,7 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
           <p className="mt-2 text-xs text-muted-foreground"><span className="font-semibold text-finance">In-house {k.inHouseShops}</span> · <span className="font-semibold text-vendor">Vendor {k.vendorShops}</span></p>
           <p className="mt-2 text-xs text-muted-foreground">Recce: <span className="font-semibold text-recce">{k.progress.done} of {k.shops} done</span> · {k.progress.approved} approved · {k.progress.rework} rework</p>
         </section>
-      </div>
+      </div>}
 
       <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
         <div role="tablist" aria-label="Views" className="flex flex-wrap gap-1.5 border-b border-border px-4 pt-3">
@@ -199,7 +207,7 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
               <table className="w-full text-sm">
                 <thead className="bg-[#EEF3FB]"><tr>
                   <th className={th}>S.No</th><th className={th}>Order no</th><th className={th}>Project code</th><th className={th}>Client</th><th className={th}>Client Servicing</th><th className={th}>Operations</th>
-                  <th className={cn(th, "text-right")}>Shops</th><th className={cn(th, "text-right")}>In-house / vendor</th><th className={th}>Start / end</th><th className={th}>Approval (A/W/R)</th><th className={th}>Recce</th>
+                  <th className={cn(th, "text-right")}>Shops</th><th className={cn(th, "text-right")}>In-house / vendor</th><th className={th}>Start / end</th>{stage !== "HEAD" && <th className={th}>Approval (A/W/R)</th>}<th className={th}>Recce</th>
                   <th className={cn(th, "text-right")}>Issued suspense</th><th className={cn(th, "text-right")}>Outstanding</th><th className={th}>Project status</th><th className={th}>Mind map</th>
                 </tr></thead>
                 <tbody>
@@ -217,7 +225,7 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
                         {p.startDate ? formatDate(p.startDate) : "–"} – {p.targetDate ? formatDate(p.targetDate) : "–"}
                         {overdue(p.targetDate) > 0 && p.progress.done < p.shops && <p className="text-[11px]">Overdue {overdue(p.targetDate)} day(s)</p>}
                       </td>
-                      <td className={td}><CountPills c={addCounts(p.inHouseCounts, p.vendorCounts)} /></td>
+                      {stage !== "HEAD" && <td className={td}><CountPills c={addCounts(p.inHouseCounts, p.vendorCounts)} /></td>}
                       <td className={td}><ProgressCell p={p.progress} /></td>
                       <td className={cn(td, "text-right tabular-nums")}>{p.people ? inr(p.suspense.issued) : "–"}</td>
                       <td className={cn(td, "text-right font-semibold tabular-nums", p.suspense.balance > 0 && "text-approval")}>{p.people ? inr(p.suspense.balance) : "–"}</td>
@@ -281,30 +289,68 @@ export function TrackingOverview({ stage }: { stage: "HEAD" | "CMD" }) {
         {total > 0 && <div className="border-t border-border px-4 py-3"><Pagination meta={{ page: pg, limit: size, total, totalPages: pages }} onPage={setPage} onLimit={setSize} sizes={[10, 25, 50]} /></div>}
       </section>
 
-      <WhoModal title={vendor?.name} kind="VENDOR" rows={vendor?.list ?? []} base={base} onClose={() => setVendor(null)} open={!!vendor} />
-      <WhoModal title={person?.name} kind="IN_HOUSE" rows={person?.list ?? []} base={base} onClose={() => setPerson(null)} open={!!person} />
+      <WhoModal key={`v:${vendor?.id ?? ""}`} title={vendor?.name} kind="VENDOR" rows={vendor?.list ?? []} base={base} onClose={() => setVendor(null)} open={!!vendor} />
+      <WhoModal key={`p:${person?.id ?? ""}`} personId={person?.id} pendingBills={person?.bills.pending} title={person?.name} kind="IN_HOUSE" rows={person?.list ?? []} base={base} onClose={() => setPerson(null)} open={!!person} />
     </div>
   );
 }
 
 /** One vendor's / in-house person's projects and areas (latest versions). */
-function WhoModal({ open, title, kind, rows, base, onClose }: { open: boolean; title?: string; kind: "VENDOR" | "IN_HOUSE"; rows: (TrackVendor["list"][number] & Partial<Pick<TrackPerson["list"][number], "suspense" | "bills">>)[]; base: string; onClose: () => void }) {
+function WhoModal({ open, title, kind, rows, base, onClose, personId, pendingBills }: { open: boolean; title?: string; personId?: string; pendingBills?: number; kind: "VENDOR" | "IN_HOUSE"; rows: (TrackVendor["list"][number] & Partial<Pick<TrackPerson["list"][number], "suspense" | "bills">>)[]; base: string; onClose: () => void }) {
   const inhouse = kind === "IN_HOUSE";
+  const [view, setView] = useState<"approval" | "suspense">("approval");
+  const [q, setQ] = useState("");
+  const [st, setSt] = useState("");
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(10);
+  const needle = q.trim().toLowerCase();
+  const list = rows.map((r, i) => ({ r, n: i + 1 })).filter(({ r }) => (!st || r.status === st) && has(needle, r.client, r.code, r.legName));
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const pg = Math.min(page, pages);
+  const statuses = [...new Set(rows.map((r) => r.status))];
+  // Suspense of every project this person holds: the staff workload already gives it per person; any of their projects opens it.
+  const load = useInhouseWorkload(rows[0]?.projectId ?? "", open && inhouse && view === "suspense");
+  const staff = load.data?.find((x) => x.id === personId);
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} variant="drawer" className="max-w-6xl" title={title ?? ""} description={inhouse ? "In-house person · every project and area in the latest plans" : "Vendor · every project and area in the latest plans"}
       icon={<span className={cn("grid size-10 place-items-center rounded-xl", inhouse ? "bg-finance/10 text-finance" : "bg-vendor/10 text-vendor")}>{inhouse ? <Home className="size-5" aria-hidden /> : <Building2 className="size-5" aria-hidden />}</span>}>
-      <div className="overflow-x-auto rounded-xl border border-border">
-        <table className="w-full text-sm">
+      {inhouse && (
+        <div role="tablist" aria-label="Person views" className="mb-3 flex gap-1.5 border-b border-border">
+          {([["approval", "Project approval"], ["suspense", "Suspense (all projects)"]] as const).map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={cn("-mb-px border-b-2 px-3 py-2 text-sm font-semibold", view === k ? "border-royal text-royal" : "border-transparent text-muted-foreground hover:text-navy")}>{label}</button>
+          ))}
+        </div>
+      )}
+      {inhouse && view === "suspense" ? (
+        load.isPending ? <RowsSkeleton rows={4} />
+          : load.isError ? <ErrorState error={load.error} onRetry={() => load.refetch()} title="Could not load the suspense" />
+          : !staff ? <p className="py-6 text-center text-sm text-muted-foreground">No suspense found for this person.</p>
+          : <StaffDetails s={staff} clients={Object.fromEntries(rows.map((r) => [r.projectId, r.client]))} pendingBills={pendingBills ?? 0} />
+      ) : (<>
+      <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto]">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input aria-label="Search projects" className="rounded-xl pl-9" placeholder="Search client, project code, area…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        </div>
+        <Select aria-label="Status" value={st} onChange={(e) => { setSt(e.target.value); setPage(1); }} className="rounded-xl">
+          <option value="">Status: All</option>
+          {statuses.map((x) => <option key={x} value={x}>{STATUS_LOOK[x]?.label ?? x}</option>)}
+        </Select>
+        {(q || st) && <button type="button" onClick={() => { setQ(""); setSt(""); setPage(1); }} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm font-semibold text-navy hover:bg-[#F4F7FC]"><RotateCcw className="size-4" aria-hidden /> Reset ({[q, st].filter(Boolean).length})</button>}
+      </div>
+      <div className="max-w-full overflow-x-auto rounded-xl border border-border">
+        <table className="w-full min-w-[1100px] text-sm">
           <thead className="bg-[#EEF3FB]"><tr>
             <th className={th}>S.No</th><th className={th}>Project</th><th className={th}>Area</th><th className={cn(th, "text-right")}>Shops</th><th className={cn(th, "text-right")}>Amount</th><th className={th}>Status</th><th className={th}>Signage Head</th><th className={th}>CMD</th><th className={th}>Recce</th>
             {inhouse && <><th className={th}>Suspense</th><th className={th}>Bills</th></>}
           </tr></thead>
           <tbody>
-            {rows.map((r, i) => {
+            {!list.length && <tr><td colSpan={inhouse ? 11 : 9} className="py-8 text-center text-sm text-muted-foreground">Nothing matches</td></tr>}
+            {list.slice((pg - 1) * size, pg * size).map(({ r, n }) => {
               const look = STATUS_LOOK[r.status];
               return (
-                <tr key={`${r.projectId}:${r.legName}:${i}`} className="border-t border-border">
-                  <td className={td}>{i + 1}</td>
+                <tr key={`${r.projectId}:${r.legName}:${n}`} className="border-t border-border">
+                  <td className={td}>{n}</td>
                   <td className={td}><Link href={`${base}/${r.projectId}`} className="font-semibold text-royal hover:underline">{r.client ?? "-"} · {r.code}</Link></td>
                   <td className={td}>{r.legName}</td>
                   <td className={cn(td, "text-right tabular-nums")}>{r.shops}</td>
@@ -320,7 +366,9 @@ function WhoModal({ open, title, kind, rows, base, onClose }: { open: boolean; t
           </tbody>
         </table>
       </div>
+      {list.length > 0 && <div className="mt-3"><Pagination meta={{ page: pg, limit: size, total: list.length, totalPages: pages }} onPage={setPage} onLimit={(n) => { setSize(n); setPage(1); }} sizes={[10, 25, 50]} /></div>}
       {inhouse && <p className="mt-2 text-xs text-muted-foreground">Suspense and bills are per project, shown on the first area of each project.</p>}
+      </>)}
     </Modal>
   );
 }

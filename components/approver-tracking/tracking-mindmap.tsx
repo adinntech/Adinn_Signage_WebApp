@@ -250,7 +250,7 @@ export function TrackingMindMap({ stage }: { stage: "HEAD" | "CMD" }) {
       case "ops-plan":
         return <Kv rows={[["Received", when(f.project.assignedAt)], ["Assigned by", f.project.assignedBy], ["Responsible Operations", f.project.operations], ["Start point", f.project.origin], ["Recce window", `${day(f.project.plannedStart)} – ${day(f.project.plannedEnd)}`], ["Plan status", words(f.project.planStatus)], ["Shops in project", f.project.shops], ["Plan version", `V${p.versionNo} · ${when(p.submittedAt)}`], ["Areas", p.areas.join(", ")], ["Reason / note", p.reason ?? p.justification]]} />;
       case "ops-engine":
-        return <><Overview p={p} onShops={setLineShops} /><H>Route & map</H><RouteBlock projectId={projectId} shops={shops} /></>;
+        return <><Overview p={p} onShops={setLineShops} full={false} /><H>Route & map</H><RouteBlock projectId={projectId} shops={shops} /></>;
       case "ops-team":
         return <><H>In-house people</H><PeopleTab p={p} staffLoad={staffLoad} rec={rec} shops={shops} /><H>Vendors</H><Vendors p={p} onShops={setLineShops} /></>;
       case "ops-approval":
@@ -437,7 +437,7 @@ export function TrackingMindMap({ stage }: { stage: "HEAD" | "CMD" }) {
         </div>
       </div>
 
-      <Modal open={!!open} onOpenChange={(v) => !v && setOpen(null)} variant="drawer" className="max-w-4xl" title={open ? titleOf[open] : ""} description={p.code}>
+      <Modal open={!!open} onOpenChange={(v) => !v && setOpen(null)} variant="drawer" className="max-w-6xl" title={open ? titleOf[open] : ""} description={p.code}>
         {open && drawer(open)}
       </Modal>
       <Modal open={!!lineShops} onOpenChange={(v) => !v && setLineShops(null)} variant="drawer" title={lineShops ? `${lineShops.name} · ${lineShops.legName}` : ""} description={lineShops ? `${lineShops.shops} shop(s) · ${inr(lineShops.amount)}` : undefined}>
