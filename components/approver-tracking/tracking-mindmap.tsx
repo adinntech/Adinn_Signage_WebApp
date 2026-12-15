@@ -390,7 +390,7 @@ export function TrackingMindMap({ stage }: { stage: "HEAD" | "CMD" }) {
           <Chip tone={f.project.status === "COMPLETED" ? "done" : f.project.status === "CANCELLED" || f.project.status === "LOSS" ? "failed" : "progress"} label={words(f.project.status)} />
         </div>
         <p className="mt-1 text-sm text-muted-foreground">Project code {p.code} · Est. code {o?.codes.estimationCode ?? f.project.estimationCode ?? "–"} · Client ID {o?.codes.clientId ?? "–"} · {day(f.project.plannedStart)} – {day(f.project.plannedEnd)}</p>
-        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5 xl:grid-cols-10">
+        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
           {metrics.map(([k, v, cls]) => <div key={k} className="rounded-xl bg-surface px-3 py-2"><dt className="truncate text-[11px] text-muted-foreground">{k}</dt><dd className={cn("text-base font-bold tabular-nums text-navy", cls)}>{v}</dd></div>)}
         </dl>
       </header>
@@ -407,9 +407,10 @@ export function TrackingMindMap({ stage }: { stage: "HEAD" | "CMD" }) {
               <Branch title="Operations" sub="assigned & execution" tone={opsTone} side="left" open={branches.ops} onToggle={() => setBranches((b) => ({ ...b, ops: !b.ops }))}>
                 {nodes.ops.map((n) => <NodeCard key={n.k} {...n} side="left" compact={compact} onOpen={() => setOpen(n.k)} />)}
               </Branch>
-              <div className="relative flex items-center justify-center">
-                <span aria-hidden className="absolute left-0 right-0 top-1/2 hidden h-px bg-[#c7d5f2] xl:block" />
+              <div className="relative flex flex-col items-center justify-center">
                 <span aria-hidden className="absolute -bottom-10 left-1/2 top-1/2 hidden w-px bg-[#c7d5f2] xl:block" />
+                <div className="relative flex w-full items-center justify-center">
+                <span aria-hidden className="absolute left-0 right-0 top-1/2 hidden h-px bg-[#c7d5f2] xl:block" />
                 <button type="button" onClick={() => setOpen("center")} className="relative grid size-[260px] place-items-center rounded-full border-[6px] border-[#dbe6fb] bg-surface p-6 text-center shadow-soft hover:border-royal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-royal">
                   <span className="space-y-1">
                     <span className="mx-auto grid size-11 place-items-center rounded-xl bg-royal text-white"><Store className="size-6" aria-hidden /></span>
@@ -417,11 +418,14 @@ export function TrackingMindMap({ stage }: { stage: "HEAD" | "CMD" }) {
                     <span className="block text-xs text-muted-foreground">Client ID {o?.codes.clientId ?? "–"} · {o?.orderNo ?? "–"}</span>
                     <span className="block text-xs text-muted-foreground">Project {p.code}{o?.handoverType ? ` · ${TYPE_LABEL[o.handoverType]}` : ""}</span>
                     <span className="block"><Chip tone="progress" label={words(f.project.status)} /></span>
-                    <span className="block text-base font-bold text-navy">{p.shops} shops</span>
-                    <span className="flex items-center justify-center gap-1 text-xs text-muted-foreground"><CalendarDays className="size-3.5" aria-hidden />{day(f.project.plannedStart)} – {day(f.project.plannedEnd)}</span>
-                    <span className="flex items-center justify-center gap-1 text-xs text-muted-foreground"><UserRound className="size-3.5" aria-hidden />{f.project.operations ?? "–"}</span>
                   </span>
                 </button>
+                </div>
+              <div className="relative z-10 mx-auto mt-5 w-fit space-y-1 rounded-xl border border-border bg-surface px-4 py-2.5 text-center shadow-soft">
+                <p className="text-base font-bold text-navy">{p.shops} shops</p>
+                <p className="flex items-center justify-center gap-1 text-xs text-muted-foreground"><CalendarDays className="size-3.5" aria-hidden />{day(f.project.plannedStart)} – {day(f.project.plannedEnd)}</p>
+                <p className="flex items-center justify-center gap-1 text-xs text-muted-foreground"><UserRound className="size-3.5" aria-hidden />{f.project.operations ?? "–"}</p>
+              </div>
               </div>
               <Branch title="Client Servicing" sub="planning & setup" tone={csTone} side="right" open={branches.cs} onToggle={() => setBranches((b) => ({ ...b, cs: !b.cs }))}>
                 {nodes.cs.map((n) => <NodeCard key={n.k} {...n} side="right" compact={compact} onOpen={() => setOpen(n.k)} />)}
