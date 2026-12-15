@@ -124,7 +124,7 @@ function SumTile({ icon: Icon, label, children }: { icon?: typeof Layers; label:
   );
 }
 
-export function ApprovalVersions({ view, actions, title = "Approval & versions", staff, select, shops, part, version }: { view: ApprovalView; actions?: (item: PlanItem, v: PlanVersionView) => ReactNode; title?: string; staff?: StaffLoad[] | undefined; select?: LineSelect | undefined; shops?: Map<string, PlanShop> | undefined; /** Show only the table or only the in-house people cards (Operations tabs). Both by default. */ part?: "table" | "people"; /** Version picked outside (Head / CMD sticky bar): the version chips here are hidden. */ version?: number | null | undefined }) {
+export function ApprovalVersions({ view, actions, title = "Approval & versions", staff, select, shops, part, version, onVersion, toolbar }: { /** Head / CMD: the version chips sit next to the title and pick the version outside. */ onVersion?: (n: number) => void; /** Shown between the filters and the table (bulk approve bar). */ toolbar?: ReactNode; view: ApprovalView; actions?: (item: PlanItem, v: PlanVersionView) => ReactNode; title?: string; staff?: StaffLoad[] | undefined; select?: LineSelect | undefined; shops?: Map<string, PlanShop> | undefined; /** Show only the table or only the in-house people cards (Operations tabs). Both by default. */ part?: "table" | "people"; /** Version picked outside (Head / CMD sticky bar): the version chips here are hidden. */ version?: number | null | undefined }) {
   const [own, setSel] = useState<number | null>(null);
   const sel = version !== undefined ? version : own;
   const [onlyChanges, setOnlyChanges] = useState(false);
@@ -167,25 +167,29 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
   const tActive = [kind, st, onlyChanges, tq.trim(), tArea].filter(Boolean).length;
   const ticks = !!select && latest && v.status === "OPEN";
 
+  const chips = (
+    <div role="tablist" aria-label="Versions" className="flex flex-wrap gap-1.5">
+      {view.versions.map((x) => {
+        const on = x === v;
+        const dot = x.totals.pending ? "bg-approval" : x.totals.rejected ? "bg-loss" : "bg-finance";
+        return (
+          <button key={x.versionNo} type="button" role="tab" aria-selected={on} onClick={() => (onVersion ? onVersion(x.versionNo) : setSel(x.versionNo))} className={cn("inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-[13px] font-bold shadow-soft transition-colors", on ? "border-royal bg-royal text-white" : "border-border bg-white text-navy hover:bg-[#F4F7FC]")}>
+            {on ? <Check className="size-3.5" aria-hidden /> : <span className={cn("size-2 rounded-full", dot)} aria-hidden />}
+            V{x.versionNo}{x.status === "OPEN" ? " (current)" : ""}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <section className="space-y-3">
       <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
+        {onVersion && !people ? <div className="border-b border-border px-4 py-3">{chips}</div> : (
         <SectionHead icon={part === "people" ? Home : History} tone={part === "people" ? "finance" : "royal"} title={part === "people" ? `In-house people · V${v.versionNo}` : title} sub={part === "people" ? "Each person's trip, cost, work in hand and decisions" : view.policy.mode === "HEAD_CMD" ? "Every line: Operation Head, then CMD" : "Operation Head approves every line"} className="border-b border-border"
-          right={version !== undefined ? undefined :
-            <div role="tablist" aria-label="Versions" className="flex flex-wrap gap-1.5">
-              {view.versions.map((x) => {
-                const on = x === v;
-                const dot = x.totals.pending ? "bg-approval" : x.totals.rejected ? "bg-loss" : "bg-finance";
-                return (
-                  <button key={x.versionNo} role="tab" aria-selected={on} onClick={() => setSel(x.versionNo)} className={cn("inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-[13px] font-bold shadow-soft transition-colors", on ? "border-royal bg-royal text-white" : "border-border bg-white text-navy hover:bg-[#F4F7FC]")}>
-                    {on ? <Check className="size-3.5" aria-hidden /> : <span className={cn("size-2 rounded-full", dot)} aria-hidden />}
-                    V{x.versionNo}{x.status === "OPEN" ? " (current)" : ""}
-                  </button>
-                );
-              })}
-            </div>
-          }
+          right={version !== undefined ? undefined : chips}
         />
+        )}
         {people && (
           <div className="flex flex-wrap items-center gap-2.5 px-4 py-3">
             <div className="relative min-w-[220px] flex-[2]">
@@ -244,6 +248,7 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
           </button>
           {shops && <p className="w-full text-xs text-muted-foreground">Click a name to see its shops</p>}
         </div>
+        {ticks && toolbar && <div className="px-4 pb-3">{toolbar}</div>}
 
         <div className="overflow-x-auto px-4 pb-4">
           <table className="w-full min-w-[960px] overflow-hidden rounded-xl text-[13px]">

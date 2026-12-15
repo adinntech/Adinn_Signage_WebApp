@@ -48,7 +48,7 @@ export function BulkApproveBar({ projectId, stage, version, open, picked, setPic
 
   return (
     <>
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-royal/30 bg-[#eef4ff] px-4 py-2.5 shadow-soft">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-royal/30 bg-[#eef4ff] px-4 py-2.5 shadow-soft">
         <label className="inline-flex items-center gap-2 text-sm font-semibold text-navy">
           <input type="checkbox" className="size-4 accent-[#2563EB]" checked={all} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !all; }} onChange={() => setPicked(all ? new Set() : new Set(open.map((i) => i.key)))} />
           Select all ({open.length})

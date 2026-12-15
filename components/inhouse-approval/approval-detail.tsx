@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CalendarDays, Check, CheckCircle2, History, Pencil, Repeat, XCircle } from "lucide-react";
+import { ArrowLeft, CalendarDays, CheckCircle2, Pencil, Repeat, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useCost, usePlanShops, type PlanShop } from "@/lib/api/costing";
@@ -80,32 +79,7 @@ export function ApprovalDetail({ stage, backHref }: { stage: "HEAD" | "CMD"; bac
         <>
           <div className="flex flex-wrap items-center justify-end gap-2"><StaffWorkloadButton projectId={projectId} highlight={latest.items.flatMap((i) => (i.employee ? [i.employee] : []))} /><VendorWorkloadButton projectId={projectId} /></div>
           {/* Head and CMD see the same versions table: tick lines for "Approve selected", or decide one line at a time. */}
-          {/* Sticky together: bulk approve (when lines wait) and the version picker. */}
-          <div className="sticky top-0 z-30 space-y-2">
-            {openLines.length > 0 && bulkBar}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 px-4 py-3 shadow-soft backdrop-blur">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-royal/10 text-royal"><History className="size-5" aria-hidden /></span>
-                <div className="min-w-0">
-                  <p className="font-bold text-navy">Allocations · V{shown.versionNo}</p>
-                  <p className="text-xs text-muted-foreground">{view.policy.mode === "HEAD_CMD" ? "Every line: Operation Head, then CMD" : "Operation Head approves every line"}</p>
-                </div>
-              </div>
-              <div role="tablist" aria-label="Versions" className="flex flex-wrap gap-1.5">
-                {view.versions.map((x) => {
-                  const on = x === shown;
-                  const dot = x.totals.pending ? "bg-approval" : x.totals.rejected ? "bg-loss" : "bg-finance";
-                  return (
-                    <button key={x.versionNo} type="button" role="tab" aria-selected={on} onClick={() => setVerNo(x.versionNo)} className={cn("inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-[13px] font-bold shadow-soft transition-colors", on ? "border-royal bg-royal text-white" : "border-border bg-white text-navy hover:bg-[#F4F7FC]")}>
-                      {on ? <Check className="size-3.5" aria-hidden /> : <span className={cn("size-2 rounded-full", dot)} aria-hidden />}
-                      V{x.versionNo}{x.status === "OPEN" ? " (current)" : ""}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-          <ApprovalVersions view={view} staff={staff} shops={shops} select={{ can: (i) => openLines.some((x) => x.key === i.key), picked, toggle }} actions={actions} title={`Allocations · V${shown.versionNo}`} part="table" version={shown.versionNo} />
+          <ApprovalVersions view={view} staff={staff} shops={shops} select={{ can: (i) => openLines.some((x) => x.key === i.key), picked, toggle }} actions={actions} title={`Allocations · V${shown.versionNo}`} part="table" version={shown.versionNo} onVersion={setVerNo} toolbar={openLines.length > 0 ? bulkBar : null} />
           {/* In-house people: same search, status, area, sort, grid / list and pages as the Operations "In-house people" tab. */}
           {shown.items.some((i) => i.kind === "IN_HOUSE") && <ApprovalVersions view={view} staff={staff} shops={shops} part="people" version={shown.versionNo} />}
 
