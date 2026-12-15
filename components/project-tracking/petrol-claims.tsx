@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Bike, CheckCircle2, ChevronDown, Clock3, Fuel, History, Info, MapPin, Route, Ruler, Scale, XCircle, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, Fuel, History, MapPin, Route, Ruler, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateRangeFilter, EMPTY_RANGE, rangeParams, type DateRange } from "@/components/ui/date-range-filter";
@@ -38,7 +38,7 @@ const STATUS_VIEW: Record<PetrolStatus, { label: string; color: string; bg: stri
   VERIFIED: { label: "Verified", color: "#047857", bg: "#ECFDF5" },
   CORRECTION_REQUIRED: { label: "Correction Required", color: "#C2410C", bg: "#FFF7ED" },
   REJECTED: { label: "Rejected", color: "#B42318", bg: "#FEF3F2" },
-  NOT_APPLICABLE: { label: "Public Transport – no odometer", color: "#4B5563", bg: "#F3F4F6" },
+  NOT_APPLICABLE: { label: "No bike journey", color: "#4B5563", bg: "#F3F4F6" },
 };
 const FLAG_LABEL: Record<string, string> = {
   READING_BELOW_PREVIOUS: "Reading below previous",
@@ -49,7 +49,7 @@ const FLAG_LABEL: Record<string, string> = {
   GPS_WEAK: "GPS weak",
   GPS_MOCK: "Mock GPS",
 };
-const MODE_LABEL: Record<string, string> = { BIKE: "Bike", PUBLIC_TRANSPORT: "Public Transport" };
+const MODE_LABEL: Record<string, string> = { BIKE: "Bike", PUBLIC_TRANSPORT: "Public Transport", BOTH: "Bike + Public Transport", WITH_BIKE: "Started with Bike", WITHOUT_BIKE: "Started without Bike" };
 const ACTION_LABEL: Record<string, string> = { VERIFIED: "Verified", CORRECTION_REQUESTED: "Correction requested", REJECTED: "Rejected" };
 const REASON_MIN = 5;
 const REASON_MAX = 500;
@@ -97,14 +97,14 @@ function lockReason(c: PetrolClaim): string | null {
 }
 
 function OdometerPhoto({ claimId, ev, label }: { claimId: string; ev: PetrolEvidence; label: string }) {
-  const { url, failed, loading } = usePetrolFileUrl(claimId, ev.photo.id);
+  const { url, failed, loading, reason } = usePetrolFileUrl(claimId, ev.photo.id);
   const [zoom, setZoom] = useState(false);
   return (
     <>
       {loading ? (
         <Skeleton className="h-36 w-full rounded-lg" />
       ) : failed || !url ? (
-        <p className="grid h-36 place-items-center rounded-lg bg-[#FEF3F2] text-xs text-[#B42318]">Could not load photo.</p>
+        <p className="grid h-36 place-items-center rounded-lg bg-[#FEF3F2] text-xs text-[#B42318]">{reason ?? "Could not load photo."}</p>
       ) : (
         <button type="button" onClick={() => setZoom(true)} className="block w-full overflow-hidden rounded-lg border border-[#E5E7EB] bg-[#F9FAFB]" aria-label={`Zoom ${label} odometer photo`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- blob URL from the authorised route; next/image cannot optimise it. */}
@@ -272,8 +272,8 @@ function DetailModal({ row, onClose }: { row: PetrolClaim; onClose: () => void }
           <Fact label="Difference" value={signed(c.difference)} provisional={c.totals.provisional && c.difference != null} />
         </div>
 
-        {c.mode === "PUBLIC_TRANSPORT" || c.status === "NOT_APPLICABLE" ? (
-          <p className="rounded-lg bg-[#F3F4F6] px-3 py-2 text-sm text-[#4B5563]">Public Transport – no odometer evidence for this person.</p>
+        {c.status === "NOT_APPLICABLE" ? (
+          <p className="rounded-lg bg-[#F3F4F6] px-3 py-2 text-sm text-[#4B5563]">No bike journey recorded – no odometer evidence for this person.</p>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-[#F9FAFB] px-3 py-2 text-sm text-[#374151]">
@@ -377,19 +377,6 @@ function DetailModal({ row, onClose }: { row: PetrolClaim; onClose: () => void }
   );
 }
 
-function Card({ icon: Icon, color, label, value, sub }: { icon: LucideIcon; color: string; label: string; value: string; sub?: string }) {
-  return (
-    <div className="flex items-center gap-3 rounded-2xl border border-[#EEF0F3] bg-white p-3.5 shadow-sm">
-      <span className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: `${color}14`, color }}><Icon className="size-5" aria-hidden /></span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-xs font-medium text-[#4B5563]">{label}</p>
-        <p className="text-xl font-bold leading-tight tabular-nums text-[#111827]">{value}</p>
-        {sub && <p className="text-[11px] text-[#6B7280]">{sub}</p>}
-      </div>
-    </div>
-  );
-}
-
 function Fact({ label, value, provisional }: { label: string; value: string; provisional?: boolean }) {
   return (
     <div className="rounded-xl border border-[#EEF0F3] bg-white p-3">
@@ -426,24 +413,12 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
   }
   const opened = rows.find((r) => r.id === openId) ?? null;
 
-  if (q.isPending) return <div className="space-y-3"><div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div><Skeleton className="h-48 rounded-2xl" /></div>;
+  if (q.isPending) return <div className="space-y-3"><Skeleton className="h-8 w-96 rounded-full" /><Skeleton className="h-48 rounded-2xl" /></div>;
   if (q.isError || !d) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the petrol claims" />;
   const s = d.summary;
-  const anyProvisional = rows.some((r) => r.totals.provisional);
 
   return (
     <div className="space-y-4">
-      <p className="flex items-start gap-2 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-sm text-[#1D4ED8]">
-        <Info className="mt-0.5 size-4 shrink-0" aria-hidden />For cross-verification only. Existing Recce Engine and suspense calculations remain unchanged.
-      </p>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card icon={Fuel} color="#2563EB" label="Engine Petrol Estimate" value={s.engineAmount == null ? NA : inr(s.engineAmount)} sub={s.engineUnavailable > 0 ? `${s.engineUnavailable} employee(s) without an engine figure` : "Recce Engine"} />
-        <Card icon={Ruler} color="#0D9488" label="Odometer Distance" value={km(s.odometerDistanceKm)} sub={anyProvisional ? "includes provisional" : undefined} />
-        <Card icon={Bike} color="#9333EA" label="Odometer Calculated Amount" value={inr(s.odometerAmount)} sub={`${inr(d.ratePerKm)}/km${anyProvisional ? " · includes provisional" : ""}`} />
-        <Card icon={Scale} color="#F59E0B" label="Difference" value={signed(s.difference)} sub={s.difference == null ? undefined : `Informational · ${s.comparableEmployees} comparable employee(s)`} />
-      </div>
-
       <div className="flex flex-wrap gap-2">
         {CHIPS.map((c) => {
           const v = STATUS_VIEW[c.status];
@@ -470,8 +445,10 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
             <Select value={mode ?? ""} onChange={(e) => setMode(e.target.value as PetrolFilter["mode"])} aria-label="Travel mode">
               <option value="">All modes</option>
               <option value="BIKE">Bike</option>
-              <option value="PUBLIC_TRANSPORT">Public Transport</option>
-              <option value="BOTH">Both</option>
+              <option value="WITH_BIKE">Started with Bike</option>
+              <option value="WITHOUT_BIKE">Started without Bike</option>
+              <option value="PUBLIC_TRANSPORT">Public Transport (older)</option>
+              <option value="BOTH">Bike + Public Transport (older)</option>
             </Select>
           </label>
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
@@ -482,7 +459,6 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
             </Select>
           </label>
           <div className="space-y-1 text-xs font-medium text-[#4B5563]">
-            Date range
             <DateRangeFilter label="Date range" value={range} onChange={setRange} />
           </div>
         </div>

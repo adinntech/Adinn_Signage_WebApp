@@ -31,6 +31,10 @@ interface Props {
   /** The session whose GPS points and accuracy circles are drawn (all points of every route would crowd the map). */
   selectedRouteId?: string | null;
   gapMs?: number;
+  /** Receives the single map instance once it exists (the route playback layer draws its own overlays on it). */
+  onMap?: (map: google.maps.Map) => void;
+  /** Draws the static routes faint while a playback reveals the travelled path on top (no map recreation, no view change). */
+  faded?: boolean;
 }
 
 const GROUP_M = 20; // shops closer than this share one marker (a count); clicking it lets the user choose
@@ -56,7 +60,7 @@ export function segmentsOf(points: MapRoute["points"], gapMs: number) {
   return out;
 }
 
-function TrackingMapImpl({ persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000 }: Props) {
+function TrackingMapImpl({ persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +75,7 @@ function TrackingMapImpl({ persons, shops, route, routeColor, selectedPersonId, 
   const handled = useRef(-1);
   const fitted = useRef(false);
   useEffect(() => { latest.current = { persons, shops, route, routes }; pickers.current = { onPickPerson, onPickShop }; });
+  useEffect(() => { if (map && onMap) onMap(map); }, [map, onMap]);
 
   // The map is created ONCE.
   useEffect(() => {
@@ -141,18 +146,18 @@ function TrackingMapImpl({ persons, shops, route, routeColor, selectedPersonId, 
   // Route line: replaced only when its points really changed.
   useEffect(() => {
     if (!map) return;
-    const sig = `${routeColor}|${route.length}|${route.length ? `${key(route[0]!.lat)},${key(route[0]!.lng)}|${key(route[route.length - 1]!.lat)},${key(route[route.length - 1]!.lng)}` : ""}`;
+    const sig = `${routeColor}|${faded}|${route.length}|${route.length ? `${key(route[0]!.lat)},${key(route[0]!.lng)}|${key(route[route.length - 1]!.lat)},${key(route[route.length - 1]!.lng)}` : ""}`;
     if (sig === routeSig.current) return;
     routeSig.current = sig;
     routeLine.current?.setMap(null);
     routeEnds.current.forEach((m) => m.setMap(null));
     routeEnds.current = [];
     if (route.length < 1) return;
-    routeLine.current = new google.maps.Polyline({ map, path: route.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: routeColor, strokeOpacity: 0.9, strokeWeight: 4, clickable: false, zIndex: 5 });
+    routeLine.current = new google.maps.Polyline({ map, path: route.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: routeColor, strokeOpacity: faded ? 0.25 : 0.9, strokeWeight: 4, clickable: false, zIndex: 5 });
     const dot = (p: MapRoutePoint, color: string, text: string) => new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 40, title: text === "S" ? "Start" : "Last point", icon: { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } });
     routeEnds.current.push(dot(route[0]!, "#16A34A", "S"));
     if (route.length > 1) routeEnds.current.push(dot(route[route.length - 1]!, "#DC2626", "E"));
-  }, [map, route, routeColor]);
+  }, [map, route, routeColor, faded]);
 
   // Session routes (Track Overall): each id keeps its own objects; only a route whose data / colour / selection changed is redrawn.
   useEffect(() => {
@@ -162,15 +167,15 @@ function TrackingMapImpl({ persons, shops, route, routeColor, selectedPersonId, 
       seen.add(r.id);
       const sel = r.id === selectedRouteId;
       const last = r.points[r.points.length - 1];
-      const sig = `${r.color}|${r.dashed}|${sel}|${r.points.length}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}`;
+      const sig = `${r.color}|${r.dashed}|${sel}|${faded}|${r.points.length}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}`;
       const cur = multi.current.get(r.id);
       if (cur?.sig === sig) continue;
       cur?.objs.forEach((o) => o.setMap(null));
       const objs: { setMap: (m: google.maps.Map | null) => void }[] = [];
-      const dash = r.dashed ? { strokeOpacity: 0, icons: [{ icon: { path: "M 0,-1 0,1", strokeOpacity: 1, scale: 3 }, offset: "0", repeat: "12px" }] } : {};
+      const dash = r.dashed ? { strokeOpacity: 0, icons: [{ icon: { path: "M 0,-1 0,1", strokeOpacity: faded ? 0.25 : 1, scale: 3 }, offset: "0", repeat: "12px" }] } : {};
       for (const seg of segmentsOf(r.points, gapMs)) {
         if (seg.length < 2) continue;
-        objs.push(new google.maps.Polyline({ map, path: seg.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: r.color, strokeOpacity: 0.9, strokeWeight: sel ? 6 : 4, clickable: false, zIndex: sel ? 8 : 5, ...dash }));
+        objs.push(new google.maps.Polyline({ map, path: seg.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: r.color, strokeOpacity: faded ? 0.25 : 0.9, strokeWeight: sel ? 6 : 4, clickable: false, zIndex: sel ? 8 : 5, ...dash }));
       }
       const end = (p: { lat: number; lng: number }, text: string) => new google.maps.Marker({ map, position: p, zIndex: 45, title: `${r.label} · ${text === "S" ? "Start" : "End"}`, label: { text, color: "#fff", fontSize: "10px", fontWeight: "700" }, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 9, fillColor: r.color, fillOpacity: 1, strokeColor: text === "S" ? "#16A34A" : "#DC2626", strokeWeight: 3 } });
       if (r.start) objs.push(end(r.start, "S"));
@@ -184,7 +189,7 @@ function TrackingMapImpl({ persons, shops, route, routeColor, selectedPersonId, 
       multi.current.set(r.id, { sig, objs });
     }
     for (const [id, v] of multi.current) if (!seen.has(id)) { v.objs.forEach((o) => o.setMap(null)); multi.current.delete(id); }
-  }, [map, routes, selectedRouteId, gapMs]);
+  }, [map, routes, selectedRouteId, gapMs, faded]);
 
   // The view changes ONLY here: the first time there is something to show, and on an explicit command.
   useEffect(() => {

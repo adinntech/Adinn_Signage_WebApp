@@ -9,7 +9,7 @@ import { qs } from "./common";
  */
 const KEY = "petrol-claims";
 
-export type PetrolMode = "BIKE" | "PUBLIC_TRANSPORT";
+export type PetrolMode = "BIKE" | "PUBLIC_TRANSPORT" | "BOTH" | "WITH_BIKE" | "WITHOUT_BIKE";
 export type PetrolState = "TRAVEL_IN_PROGRESS" | "RETURN_TRAVEL_PENDING" | "TRAVEL_COMPLETED";
 export type PetrolStatus = "INCOMPLETE_TRAVEL" | "PENDING_VERIFICATION" | "VERIFIED" | "CORRECTION_REQUIRED" | "REJECTED" | "NOT_APPLICABLE";
 export type PetrolSide = "START" | "END" | "BOTH";
@@ -85,7 +85,7 @@ export interface PetrolClaimList {
 
 export interface PetrolFilter {
   userId?: string;
-  mode?: PetrolMode | "BOTH" | "";
+  mode?: PetrolMode | "";
   status?: PetrolStatus | "";
   from?: string;
   to?: string;
@@ -130,7 +130,7 @@ export const fetchPetrolFile = (id: string, fileId: string) => apiBlob(`/cost/pe
 
 /** Odometer photo through the authorised route; the object URL is revoked when the viewer closes / the photo changes. */
 export function usePetrolFileUrl(id: string, fileId: string, enabled = true) {
-  const [state, setState] = useState<{ key: string; url: string | null; failed: boolean }>({ key: "", url: null, failed: false });
+  const [state, setState] = useState<{ key: string; url: string | null; failed: boolean; reason?: string }>({ key: "", url: null, failed: false });
   const key = `${id}/${fileId}`;
   useEffect(() => {
     if (!enabled) return;
@@ -139,15 +139,28 @@ export function usePetrolFileUrl(id: string, fileId: string, enabled = true) {
     fetchPetrolFile(id, fileId)
       .then((r) => {
         if (!live) return;
+        if (!r.blob.size || (r.blob.type && !r.blob.type.startsWith("image/"))) {
+          setState({ key, url: null, failed: true, reason: "The stored file is empty or is not an image." });
+          return;
+        }
         url = URL.createObjectURL(r.blob);
         setState({ key, url, failed: false });
       })
-      .catch(() => live && setState({ key, url: null, failed: true }));
+      .catch((e: unknown) => {
+        if (!live) return;
+        const status = (e as { status?: number })?.status;
+        const reason =
+          status === 404 ? "The photo file is missing from storage."
+          : status === 401 || status === 403 ? "You are not allowed to view this photo."
+          : status === 0 ? "Could not reach the server."
+          : "The photo could not be loaded.";
+        setState({ key, url: null, failed: true, reason });
+      });
     return () => {
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
   }, [id, fileId, key, enabled]);
   const mine = state.key === key;
-  return { url: mine ? state.url : null, failed: mine && state.failed, loading: enabled && !(mine && (state.url || state.failed)) };
+  return { url: mine ? state.url : null, failed: mine && state.failed, reason: mine ? state.reason : undefined, loading: enabled && !(mine && (state.url || state.failed)) };
 }

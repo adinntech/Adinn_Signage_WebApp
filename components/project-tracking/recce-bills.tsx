@@ -351,7 +351,6 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
             </Select>
           </label>
           <div className="space-y-1 text-xs font-medium text-[#4B5563]">
-            Submitted date
             <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
           </div>
         </div>

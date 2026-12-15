@@ -1,0 +1,213 @@
+/**
+ * Pure helpers for the Recce Sessions map: day grouping (Asia/Kolkata), day colours, sampled GPS distance per scope, and the
+ * client-side playback timeline (interpolation + GPS gaps). No React, no Google Maps, no network: every function is deterministic.
+ *
+ * Rules (keep in sync with the UI tooltips):
+ * - Points are the ACCEPTED points the backend already sends (routeOf: invalid / poor-accuracy / repeated / jump readings are never sent),
+ *   in capturedAt order. One track = one session; tracks are never joined to each other.
+ * - GPS gap: two consecutive points more than GAP_MS (30 min, the same rule the map uses to split a route, `segmentsOf` in
+ *   tracking-map.tsx) apart. Nothing is drawn, interpolated or counted across a gap.
+ * - Day: the Asia/Kolkata calendar day of a point (UTC+05:30, no DST). A SEGMENT between two consecutive accepted points belongs to
+ *   the day of its END point. No synthetic midnight point is created and a segment is never counted in two days.
+ * - Distance: haversine (R = 6 371 000 m, the backend's formula) over consecutive points of the same run. For a whole session the
+ *   backend's own distanceM is preferred (it is computed from every accepted point, the drawn points may be thinned).
+ * - Playback movement between two consecutive points is a straight interpolation between REAL samples, never a road route.
+ *
+ * Cases (documented, no unit-test runner in this app):
+ *   dayKeyIST("2026-12-10T18:29:00Z") = "2026-12-10"; dayKeyIST("2026-12-10T18:30:00Z") = "2026-12-11".
+ *   points 23:50 IST (day 1) -> 00:10 IST (day 2), 20 min apart: the segment is in day 2; day 1 shows only the 23:50 point; day 2's
+ *   route starts at the 23:50 point; All Days counts the segment once.
+ *   points 10:00 -> 10:40 (40 min > 30 min): two runs, the 10:00 -> 10:40 leg adds 0 m and the marker jumps at 10:40.
+ *   a single point in scope: one run of one point, 0 m, the marker appears at that point.
+ */
+
+export const GAP_MS = 30 * 60_000;
+const IST_OFFSET_MS = 330 * 60_000;
+const DAY_MS = 24 * 3600_000;
+
+/** Day 01 orange, Day 02 blue, Day 03 green, Day 04 purple, Day 05 teal, then an accessible extension (cycled when exhausted). */
+export const DAY_COLORS = ["#F97316", "#2563EB", "#16A34A", "#9333EA", "#0D9488", "#DB2777", "#CA8A04", "#4F46E5", "#DC2626", "#0891B2", "#65A30D", "#7C2D12"];
+
+export interface TrackPoint { at: string; lat: number; lng: number }
+export interface Track {
+  id: string;
+  label: string;
+  color: string;
+  points: TrackPoint[];
+  /** Backend distance of the whole session (from every accepted point). Used for "All Days". */
+  distanceM?: number | null;
+  /** True when the drawn points are fewer than the accepted points (the backend thinned the line). */
+  thinned?: boolean;
+}
+export interface DayInfo { key: string; index: number; label: string; short: string; color: string }
+
+const ms = (iso: string) => new Date(iso).getTime();
+export const gapBetween = (a: TrackPoint, b: TrackPoint) => ms(b.at) - ms(a.at) > GAP_MS;
+
+/** Asia/Kolkata calendar day "YYYY-MM-DD" of an ISO time. */
+export function dayKeyIST(iso: string) {
+  return new Date(ms(iso) + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "2026-12-10" -> "10 Dec 2026". */
+export function dayLabel(key: string) {
+  const [y, m, d] = key.split("-");
+  return `${d} ${MONTHS[Number(m) - 1] ?? m} ${y}`;
+}
+export const dayColor = (index: number) => DAY_COLORS[index % DAY_COLORS.length]!;
+
+/**
+ * Days present in the LOADED points (all tracks, hidden ones included), oldest first. The colour is keyed by this ordinal, so hiding a
+ * session or choosing a day never recolours another day.
+ */
+export function buildDays(tracks: Pick<Track, "points">[]): DayInfo[] {
+  const keys = new Set<string>();
+  for (const t of tracks) for (const p of t.points) keys.add(dayKeyIST(p.at));
+  return [...keys].sort().map((key, index) => {
+    const n = String(index + 1).padStart(2, "0");
+    return { key, index, short: `Day ${n}`, label: `Day ${n} – ${dayLabel(key)}`, color: dayColor(index) };
+  });
+}
+
+/**
+ * The track's points inside the scope, as runs of consecutive points (a run never crosses a GPS gap).
+ * day = null: all points, split at gaps. day = "YYYY-MM-DD": every segment whose END point is on that day; the start point of the
+ * first such segment may be on the previous day (it is the real sample the segment starts from). A lone point on the day whose
+ * neighbours are gaps / other days is a run of one point.
+ */
+export function scopeRuns<P extends TrackPoint>(points: P[], day: string | null): P[][] {
+  const runs: P[][] = [];
+  let cur: P[] | null = null;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
+    const prev = i > 0 ? points[i - 1]! : null;
+    const inDay = day === null || dayKeyIST(p.at) === day;
+    if (prev && inDay && !gapBetween(prev, p)) {
+      if (cur && cur[cur.length - 1] === prev) cur.push(p);
+      else { cur = [prev, p]; runs.push(cur); }
+    } else if (inDay) {
+      cur = [p];
+      runs.push(cur);
+    } else {
+      cur = null;
+    }
+  }
+  return runs;
+}
+
+const R = 6371000;
+export function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+export function runsDistanceM(runs: TrackPoint[][]) {
+  let m = 0;
+  for (const r of runs) for (let i = 1; i < r.length; i++) m += haversineM(r[i - 1]!, r[i]!);
+  return m;
+}
+
+/**
+ * Sampled GPS distance of the tracks in the scope (metres). All Days: the backend's per-session distanceM when present. A day: haversine
+ * over the day's runs (gaps add nothing). `approximate` = a day subset of a thinned session (drawn points are fewer than accepted ones).
+ * Never used for money.
+ */
+export function scopeDistance(tracks: Track[], day: string | null) {
+  let metres = 0;
+  let approximate = false;
+  for (const t of tracks) {
+    if (day === null && t.distanceM != null) { metres += t.distanceM; continue; }
+    metres += runsDistanceM(scopeRuns(t.points, day));
+    if (t.thinned) approximate = true;
+  }
+  return { metres, approximate };
+}
+
+/* ------------------------------------------------ playback timeline ------------------------------------------------ */
+
+export interface PlaybackTrack { id: string; label: string; color: string; runs: { t: number; lat: number; lng: number }[][]; runTimes: number[][] }
+export interface Timeline {
+  tracks: PlaybackTrack[];
+  /** Sorted unique real times (ms) and their virtual times: an interval longer than GAP_MS is compressed to GAP_MS. */
+  knotsReal: number[];
+  knotsVirtual: number[];
+  virtualMs: number;
+  firstReal: number | null;
+  lastReal: number | null;
+}
+
+export function buildTimeline(tracks: Track[], day: string | null): Timeline {
+  const out: PlaybackTrack[] = [];
+  const times = new Set<number>();
+  for (const t of tracks) {
+    const runs = scopeRuns(t.points, day).map((r) => r.map((p) => ({ t: ms(p.at), lat: p.lat, lng: p.lng })));
+    if (!runs.length) continue;
+    runs.forEach((r) => r.forEach((p) => times.add(p.t)));
+    out.push({ id: t.id, label: t.label, color: t.color, runs, runTimes: runs.map((r) => r.map((p) => p.t)) });
+  }
+  const knotsReal = [...times].sort((a, b) => a - b);
+  const knotsVirtual: number[] = [];
+  for (let i = 0; i < knotsReal.length; i++) knotsVirtual.push(i === 0 ? 0 : knotsVirtual[i - 1]! + Math.min(knotsReal[i]! - knotsReal[i - 1]!, GAP_MS));
+  return { tracks: out, knotsReal, knotsVirtual, virtualMs: knotsVirtual[knotsVirtual.length - 1] ?? 0, firstReal: knotsReal[0] ?? null, lastReal: knotsReal[knotsReal.length - 1] ?? null };
+}
+
+/** Upper-bound binary search: index of the last element <= x (or -1). */
+function lastLE(arr: number[], x: number) {
+  let lo = 0, hi = arr.length - 1, ans = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (arr[mid]! <= x) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
+  return ans;
+}
+
+/** Virtual playback time -> real time (ms). Inside a compressed gap the real time moves proportionally (only the clock label uses it). */
+export function realAt(tl: Timeline, v: number) {
+  if (!tl.knotsReal.length) return null;
+  const i = lastLE(tl.knotsVirtual, v);
+  if (i < 0) return tl.knotsReal[0]!;
+  if (i >= tl.knotsReal.length - 1) return tl.knotsReal[tl.knotsReal.length - 1]!;
+  const v0 = tl.knotsVirtual[i]!, v1 = tl.knotsVirtual[i + 1]!, r0 = tl.knotsReal[i]!, r1 = tl.knotsReal[i + 1]!;
+  return v1 === v0 ? r0 : r0 + ((v - v0) / (v1 - v0)) * (r1 - r0);
+}
+
+/** Playback length at 1x: a whole day of virtual time in about 60 s, never shorter than 20 s or longer than 5 min. */
+export function playbackLengthMs(virtualMs: number) {
+  return Math.min(300_000, Math.max(20_000, (virtualMs / DAY_MS) * 60_000));
+}
+
+export interface TrackFrame {
+  id: string;
+  /** null = the track has not started yet at this time. */
+  pos: { lat: number; lng: number } | null;
+  /** Per run: number of real points already passed, plus the interpolated head when moving inside that run. */
+  revealed: { count: number; head: { lat: number; lng: number } | null }[];
+  inGap: boolean;
+  done: boolean;
+}
+
+/** Where each track is at real time `t`: straight interpolation inside a run, held at the last point across a gap (no movement). */
+export function frameAt(tl: Timeline, t: number): TrackFrame[] {
+  return tl.tracks.map((tr) => {
+    const revealed = tr.runs.map(() => ({ count: 0, head: null as { lat: number; lng: number } | null }));
+    let pos: { lat: number; lng: number } | null = null;
+    let inGap = false;
+    let done = false;
+    for (let ri = 0; ri < tr.runs.length; ri++) {
+      const run = tr.runs[ri]!;
+      const first = run[0]!, last = run[run.length - 1]!;
+      if (t < first.t) { if (pos) inGap = true; break; }
+      if (t >= last.t) {
+        revealed[ri] = { count: run.length, head: null };
+        pos = { lat: last.lat, lng: last.lng };
+        if (ri === tr.runs.length - 1) done = true;
+        continue;
+      }
+      const k = lastLE(tr.runTimes[ri]!, t); // run[k].t <= t < run[k+1].t
+      const a = run[k]!, b = run[k + 1]!;
+      const f = (t - a.t) / (b.t - a.t);
+      const head = { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+      revealed[ri] = { count: k + 1, head };
+      pos = head;
+      break;
+    }
+    return { id: tr.id, pos, revealed, inGap, done };
+  });
+}
