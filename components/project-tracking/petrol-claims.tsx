@@ -56,7 +56,16 @@ const REASON_MAX = 500;
 
 const flagText = (f: string) => FLAG_LABEL[f] ?? f.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 const km = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? "-" : `${n.toLocaleString("en-IN", { maximumFractionDigits: 1 })} km`);
-const signed = (n: number | null | undefined) => (n == null ? NA : `${n < 0 ? "-" : n > 0 ? "+" : ""}${inr(Math.abs(n))}`);
+/**
+ * Display of the signed difference (odometer amount - engine estimate; the API value stays signed): the amount without a sign and
+ * the direction in words. Under half a paisa reads Matched, so a rounding remainder never shows as a negative zero.
+ */
+const differenceView = (n: number | null | undefined): { amount: string; direction: string | null } => {
+  if (n == null || !Number.isFinite(n)) return { amount: NA, direction: null };
+  const paise = Math.round(n * 100);
+  if (paise === 0) return { amount: inr(0), direction: "Matched" };
+  return { amount: inr(Math.abs(paise) / 100), direction: paise < 0 ? "Below Engine Estimate" : "Above Engine Estimate" };
+};
 
 function StatusBadge({ c }: { c: PetrolClaim }) {
   const pending = c.state === "RETURN_TRAVEL_PENDING" && c.status === "INCOMPLETE_TRAVEL";
@@ -269,7 +278,7 @@ function DetailModal({ row, onClose }: { row: PetrolClaim; onClose: () => void }
           <Fact label="Odometer distance" value={km(c.totals.distanceKm)} provisional={c.totals.provisional} />
           <Fact label={`Odometer amount (${inr(c.rate.perKm)}/km)`} value={inr(c.totals.amount)} provisional={c.totals.provisional} />
           <Fact label="Engine Petrol Estimate" value={engineText} />
-          <Fact label="Difference" value={signed(c.difference)} provisional={c.totals.provisional && c.difference != null} />
+          <Fact label="Difference" value={differenceView(c.difference).amount} note={differenceView(c.difference).direction} provisional={c.totals.provisional && c.difference != null} />
         </div>
 
         {c.status === "NOT_APPLICABLE" ? (
@@ -377,11 +386,12 @@ function DetailModal({ row, onClose }: { row: PetrolClaim; onClose: () => void }
   );
 }
 
-function Fact({ label, value, provisional }: { label: string; value: string; provisional?: boolean }) {
+function Fact({ label, value, provisional, note }: { label: string; value: string; provisional?: boolean; note?: string | null }) {
   return (
     <div className="rounded-xl border border-[#EEF0F3] bg-white p-3">
       <p className="text-xs text-[#6B7280]">{label}</p>
       <p className="text-lg font-bold tabular-nums text-[#111827]">{value}{provisional && <Provisional />}</p>
+      {note && <p className="text-xs font-semibold text-[#4B5563]">{note}</p>}
     </div>
   );
 }
@@ -485,7 +495,7 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
                       <td className="px-3 py-2 tabular-nums">{na ? "-" : km(r.totals.distanceKm)}{!na && r.totals.provisional && <Provisional />}</td>
                       <td className="px-3 py-2 tabular-nums">{r.engine?.amount != null ? inr(r.engine.amount) : NA}</td>
                       <td className="px-3 py-2 tabular-nums">{na ? "-" : inr(r.totals.amount)}{!na && r.totals.provisional && <Provisional />}</td>
-                      <td className="px-3 py-2 tabular-nums">{na ? NA : signed(r.difference)}</td>
+                      <td className="px-3 py-2 tabular-nums">{na ? NA : (() => { const d = differenceView(r.difference); return <>{d.amount}{d.direction && <span className="block text-[11px] font-medium text-[#6B7280]">{d.direction}</span>}</>; })()}</td>
                       <td className="px-3 py-2"><StatusBadge c={r} /></td>
                       <td className="px-3 py-2"><Button size="sm" variant="outline" onClick={() => setOpenId(r.id)}>View Details</Button></td>
                     </tr>

@@ -123,6 +123,48 @@ export function scopeDistance(tracks: Track[], day: string | null) {
   return { metres, approximate };
 }
 
+/* ------------------------------------------------ estimated road route (presentation only) ------------------------------------------------ */
+
+export interface RoadSeg { fromAt: string; toAt: string; kind: "ROAD" | "UNRESOLVED" | "STATIONARY"; roadM: number | null; path: [number, number][] | null }
+
+/**
+ * The drawn line with the estimated road path between two RECORDED consecutive points. Inserted vertices carry `estimated: true` and
+ * a time interpolated along the path (so playback moves on the road, never across buildings); the recorded points themselves are
+ * returned unchanged and in order. A pair without a ROAD segment (unresolved, jitter, thinned line) stays a straight line; a GPS
+ * gap is never touched (no segment exists for it).
+ */
+export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSeg[] | null | undefined): (P & { estimated?: true })[] {
+  if (!segments?.length || points.length < 2) return points;
+  const byPair = new Map(segments.filter((s) => s.kind === "ROAD" && s.path && s.path.length > 2).map((s) => [`${ms(s.fromAt)}|${ms(s.toAt)}`, s]));
+  const out: (P & { estimated?: true })[] = [points[0]!];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!;
+    const seg = byPair.get(`${ms(a.at)}|${ms(b.at)}`);
+    if (seg?.path) {
+      const inner = seg.path.slice(1, -1).map(([lat, lng]) => ({ lat, lng }));
+      const chain = [a, ...inner, b];
+      const lens = chain.slice(1).map((p, k) => haversineM(chain[k]!, p));
+      const total = lens.reduce((n, x) => n + x, 0) || 1;
+      const t0 = ms(a.at), dt = ms(b.at) - t0;
+      let run = 0;
+      inner.forEach((p, k) => {
+        run += lens[k]!;
+        out.push({ ...a, lat: p.lat, lng: p.lng, at: new Date(t0 + (dt * run) / total).toISOString(), estimated: true });
+      });
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+/** Estimated road distance of ROAD segments in the scope (a segment belongs to the day of its END point), with its coverage. */
+export function roadScope(segments: RoadSeg[] | null | undefined, day: string | null) {
+  const inScope = (segments ?? []).filter((s) => day === null || dayKeyIST(s.toAt) === day);
+  const moving = inScope.filter((s) => s.kind !== "STATIONARY");
+  const road = moving.filter((s) => s.kind === "ROAD");
+  return { metres: road.reduce((n, s) => n + (s.roadM ?? 0), 0), roadPairs: road.length, movingPairs: moving.length, complete: moving.length > 0 && road.length === moving.length };
+}
+
 /* ------------------------------------------------ playback timeline ------------------------------------------------ */
 
 export interface PlaybackTrack { id: string; label: string; color: string; runs: { t: number; lat: number; lng: number }[][]; runTimes: number[][] }

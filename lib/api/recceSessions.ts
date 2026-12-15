@@ -68,6 +68,26 @@ export interface SessionRoute {
 export const useSessionRoute = (projectId: string, sessionId: string | null, live: boolean) =>
   useQuery({ queryKey: [KEY, "route", sessionId], queryFn: () => api<SessionRoute>(`${B(projectId)}/sessions/${sessionId}/route`), enabled: !!sessionId, refetchInterval: live ? 30_000 : false, placeholderData: keepPreviousData });
 
+/** One recorded pair of a session with its estimated road path (ROAD), no path (UNRESOLVED: drawn straight) or GPS jitter (STATIONARY). */
+export interface RoadSegment {
+  fromAt: string; toAt: string;
+  from: { lat: number; lng: number }; to: { lat: number; lng: number };
+  kind: "ROAD" | "UNRESOLVED" | "STATIONARY";
+  straightM: number; roadM: number | null; path: [number, number][] | null; reason: string | null;
+}
+/** Estimated road route (presentation only, server-side road service; disabled = `enabled:false`). Never used for money. */
+export interface SessionRoadRoute {
+  sessionId: string; enabled: boolean; provider: string | null; travelMode: string; modeAssumed: boolean; note: string;
+  segments: RoadSegment[]; gaps: { fromAt: string; toAt: string }[]; roadDistanceM: number | null;
+  coverage: { pairs: number; road: number; unresolved: number; stationary: number; requests: number; notRequested: number } | null;
+  issue: string | null;
+}
+/**
+ * Requested once per History session (and again only when the route's point count changes); never on a timer, a frame, zoom or pan.
+ */
+export const useSessionRoadRoute = (projectId: string, sessionId: string | null, pointsKey: string, enabled: boolean) =>
+  useQuery({ queryKey: [KEY, "road-route", sessionId, pointsKey], queryFn: () => api<SessionRoadRoute>(`${B(projectId)}/sessions/${sessionId}/road-route`), enabled: enabled && !!sessionId, staleTime: Infinity, gcTime: 30 * 60_000, retry: false, refetchOnWindowFocus: false });
+
 /** Interaction time in the app (shop screen open), not a confirmed physical visit. exit UNKNOWN = the app never reported leaving. */
 export interface ShopVisit {
   siteId: string; siteCode: string; shopName: string; lat: number | null; lng: number | null;

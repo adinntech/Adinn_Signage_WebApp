@@ -25,7 +25,7 @@ function markerIcon(color: string, gap: boolean): google.maps.Symbol {
   return { path: google.maps.SymbolPath.CIRCLE, scale: 11, fillColor: color, fillOpacity: 1, strokeColor: gap ? "#F97316" : "#102449", strokeWeight: 3 };
 }
 
-export function RoutePlayback({ map, tracks, day, scopeKey, onActiveChange }: {
+export function RoutePlayback({ map, tracks, day, scopeKey, onActiveChange, road = false }: {
   map: google.maps.Map | null;
   tracks: Track[];
   day: string | null;
@@ -33,6 +33,8 @@ export function RoutePlayback({ map, tracks, day, scopeKey, onActiveChange }: {
   scopeKey: string;
   /** The scope the playback is running for (null = idle). The caller compares it with its current scope to fade routes. */
   onActiveChange?: (scope: string | null) => void;
+  /** The tracks carry the estimated road path between recorded points (label changes; recorded points are unchanged). */
+  road?: boolean;
 }) {
   const [status, setStatus] = useState<Status>("idle");
   const [runScope, setRunScope] = useState<string | null>(null);
@@ -175,7 +177,7 @@ export function RoutePlayback({ map, tracks, day, scopeKey, onActiveChange }: {
         <span className="ml-auto text-xs tabular-nums text-[#4B5563]">{st === "idle" ? (preview.firstReal != null ? `${fmtIST(preview.firstReal)} → ${fmtIST(preview.lastReal)}` : "No recorded points in this scope") : <>Replay (not live) · <strong className="text-[#111827]">{fmtIST(ui.real)}</strong></>}</span>
       </div>
       <input type="range" min={0} max={Math.max(1, st === "idle" ? preview.virtualMs : ui.max)} step={1000} value={st === "idle" ? 0 : ui.v} disabled={st === "idle"} onChange={(e) => seek(Number(e.target.value))} className="mt-2 w-full accent-[#2563EB]" aria-label="Playback timeline" />
-      <p className="text-[11px] text-[#6B7280]" title={DAY_RULE}>Sampled GPS path (straight line between recorded points). Replays only the points already loaded; not a road route.</p>
+      <p className="text-[11px] text-[#6B7280]" title={DAY_RULE}>{road ? "Estimated Road Route between recorded GPS points (reconstructed by a road service; the person may have taken another road). Unmatched segments stay straight lines. Replays only the points already loaded." : "Sampled GPS path (straight line between recorded points). Replays only the points already loaded; not a road route."}</p>
       {st !== "idle" && ui.gaps.length ? <p className="mt-1 rounded-lg bg-[#FFFBEB] px-2 py-1 text-[11px] text-[#92400E]">GPS gap — no recorded points{ui.gaps.length > 1 || tracks.length > 1 ? ` for ${ui.gaps.join(", ")}` : ""}. The marker waits at the last point and jumps to the next recorded point (no movement is drawn across the gap).</p> : null}
     </div>
   );
@@ -195,12 +197,12 @@ export function DaySelector({ days, value, onChange }: { days: DayInfo[]; value:
 
 /**
  * "Total Travel" = sampled GPS distance of the current scope (straight lines between accepted points). Never road distance and never used
- * for any money. `estimatedRoad` is a reserved hook: Estimated Road Route — disabled until paid routing is approved (always null now).
+ * for any money. `estimatedRoad` = Estimated Total Travel over the matched road segments of the same scope (shown separately, never
+ * merged with the sampled figure); null when the estimated road route is off.
  */
-export function TotalTravel({ metres, combined, approximate, estimatedRoad = null }: { metres: number; combined: boolean; approximate?: boolean; estimatedRoad?: null }) {
-  void estimatedRoad;
+export function TotalTravel({ metres, combined, approximate, estimatedRoad = null }: { metres: number; combined: boolean; approximate?: boolean; estimatedRoad?: { metres: number; complete: boolean; roadPairs: number; movingPairs: number } | null }) {
   const tip = `Sampled GPS distance${combined ? ", combined across selected people" : ""}: straight lines between accepted GPS points. A whole session uses the server's session distance; a single day adds only that day's segments (each segment belongs to the day of its end point) and skips gaps over 30 minutes. Not a road distance; not used for any payment.${approximate ? " Approximate for a single day of a long session (the map line is thinned)." : ""}`;
-  return <span className="inline-flex items-center gap-1 rounded-full bg-[#F3F4F6] px-2 py-0.5 text-xs font-semibold text-[#111827]" title={tip}>Total Travel: {(metres / 1000).toFixed(2)} km{approximate ? " (approx.)" : ""}{combined ? <span className="font-normal text-[#6B7280]">· combined across selected people</span> : null}</span>;
+  return <span className="inline-flex items-center gap-1 rounded-full bg-[#F3F4F6] px-2 py-0.5 text-xs font-semibold text-[#111827]" title={tip}>Total Travel: {(metres / 1000).toFixed(2)} km{approximate ? " (approx.)" : ""}{combined ? <span className="font-normal text-[#6B7280]">· combined across selected people</span> : null}{estimatedRoad ? <span className="font-normal text-[#1D4ED8]" title="Road distance of the segments a road service matched between recorded points. Reconstructed; not used for any payment.">· Estimated Total Travel (road): {(estimatedRoad.metres / 1000).toFixed(2)} km{estimatedRoad.complete ? "" : ` (partial: ${estimatedRoad.roadPairs} of ${estimatedRoad.movingPairs} segments)`}</span> : null}</span>;
 }
 
 export const useMapInstance = () => {

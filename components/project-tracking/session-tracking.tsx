@@ -5,11 +5,11 @@ import { ArrowLeft, Crosshair, LocateFixed, Maximize, OctagonX } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/states";
-import { useForceEnd, useLiveView, useRecceSessions, useSessionRoute, useSessionVisits, useTrackingAlerts, type LivePerson, type LiveShop, type ShopStatus } from "@/lib/api/recceSessions";
+import { useForceEnd, useLiveView, useRecceSessions, useSessionRoadRoute, useSessionRoute, useSessionVisits, useTrackingAlerts, type LivePerson, type LiveShop, type ShopStatus } from "@/lib/api/recceSessions";
 import { HEALTH, hms, Pill } from "./recce-sessions";
 import { TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapRoutePoint, type MapShop } from "./tracking-map";
 import { DaySelector, RoutePlayback, TotalTravel, useMapInstance } from "./route-playback";
-import { buildDays, scopeDistance, scopeRuns, type Track } from "@/lib/tracking-playback";
+import { buildDays, roadScope, scopeDistance, scopeRuns, withRoadPath, type Track } from "@/lib/tracking-playback";
 import { RecceReports } from "./shop-extras";
 import { fmtAt } from "./ui";
 
@@ -114,28 +114,37 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
   const [gmap, onMap] = useMapInstance();
   const [replay, setReplay] = useState<string | null>(null);
   const history = mode === "history";
+  // Estimated road route (History only): asked once per session / point count, never on a timer. OFF on the server = raw GPS only.
+  const [roadView, setRoadView] = useState(true);
+  const rd = route.data && route.data.sessionId === sessionId ? route.data : null;
+  const road = useSessionRoadRoute(projectId, sessionId, rd ? `${rd.totalPoints}|${rd.points[rd.points.length - 1]?.at ?? ""}` : "", history && !!rd);
+  const roadData = road.data && road.data.sessionId === sessionId && road.data.enabled ? road.data : null;
+  const roadOn = history && roadView && !!roadData && roadData.segments.some((s) => s.kind === "ROAD");
+  // Drawn / replayed points: the recorded points, plus the estimated road vertices between them when the road view is on.
+  const shownPoints = useMemo(() => (rd ? (roadOn ? withRoadPath(rd.points, roadData?.segments) : rd.points) : []), [rd, roadOn, roadData]);
   // History of ONE session: its loaded (accepted) points. Days and playback are built from this snapshot only.
   const tracks = useMemo<Track[]>(() => (history && route.data && route.data.sessionId === sessionId ? [{ id: sessionId, label: current?.person.name ?? "Person", color: routeColor, points: route.data.points, distanceM: route.data.distanceM, thinned: route.data.points.length < route.data.totalPoints }] : []), [history, route.data, sessionId, current?.person.name, routeColor]);
   const days = useMemo(() => buildDays(tracks), [tracks]);
   const dayInfo = days.find((x) => x.key === day) ?? null;
   const dayKey = dayInfo?.key ?? null;
-  const playTracks = useMemo<Track[]>(() => { const di = days.find((x) => x.key === day); return di ? tracks.map((t) => ({ ...t, color: di.color })) : tracks; }, [tracks, days, day]);
-  const scopeKey = JSON.stringify([projectId, mode, sessionId, dayKey, filter]);
+  const playTracks = useMemo<Track[]>(() => { const di = days.find((x) => x.key === day); return tracks.map((t) => ({ ...t, points: shownPoints, ...(di ? { color: di.color } : {}) })); }, [tracks, days, day, shownPoints]);
+  const scopeKey = JSON.stringify([projectId, mode, sessionId, dayKey, filter, roadOn]);
   const replayOn = history && replay === scopeKey;
   // Live View: the travelled distance the server reports per visible person; History: the chosen session (and day).
   const travel = useMemo(() => (history ? scopeDistance(tracks, dayKey) : { metres: persons.reduce((n, p) => n + (p.distanceTravelledM || 0), 0), approximate: false }), [history, tracks, dayKey, persons]);
   const combined = !history && new Set(persons.map((p) => p.person.id)).size > 1;
+  const roadTravel = useMemo(() => (roadOn ? roadScope(roadData?.segments, dayKey) : null), [roadOn, roadData, dayKey]);
 
   // Stable arrays for the map: they change only when the DATA changes (not on a timer, not on selecting a card).
   const mapPersons = useMemo<MapPerson[]>(() => (replayOn ? [] : mode === "history" ? persons.filter((p) => p.sessionId === sessionId) : persons).flatMap((p) => (p.lastLocation ? [{ id: p.sessionId, name: p.person.name, color: colorOf(p.person.id), lat: p.lastLocation.lat, lng: p.lastLocation.lng, stale: !p.lastLocation.live, live: p.lastLocation.live }] : [])), [persons, mode, sessionId, colorOf, replayOn]);
   const mapShops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: SHOP_COLOR[x.status] })), [shopRows]);
   // All Days keeps the existing single route line; a chosen day draws only that day's segments in the day colour (split at GPS gaps).
-  const routePts = useMemo<MapRoutePoint[]>(() => (mode === "history" && route.data && !dayInfo ? route.data.points.map((p) => ({ lat: p.lat, lng: p.lng, source: p.source })) : []), [mode, route.data, dayInfo]);
+  const routePts = useMemo<MapRoutePoint[]>(() => (mode === "history" && rd && !dayInfo ? shownPoints.map((p) => ({ lat: p.lat, lng: p.lng, source: p.source })) : []), [mode, rd, dayInfo, shownPoints]);
   const dayRoutes = useMemo<MapRoute[] | undefined>(() => {
-    if (!history || !dayInfo || !route.data) return undefined;
-    const pts = scopeRuns(route.data.points, dayInfo.key).flat();
+    if (!history || !dayInfo || !rd) return undefined;
+    const pts = scopeRuns(shownPoints, dayInfo.key).flat();
     return pts.length ? [{ id: sessionId, color: dayInfo.color, label: `${current?.person.name ?? "Person"} · ${dayInfo.short}`, points: pts, start: null, end: null }] : undefined;
-  }, [history, dayInfo, route.data, sessionId, current?.person.name]);
+  }, [history, dayInfo, rd, shownPoints, sessionId, current?.person.name]);
 
   const pickPerson = useCallback((id: string) => { setSessionId(id); setSub("details"); setCard("person"); }, []);
   const pickShop = useCallback((ids: string[]) => { setShopIds(ids); setShopId(ids[0] ?? null); setCard("shop"); }, []);
@@ -169,10 +178,23 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
               {card === "shop" && shop ? <div className="pointer-events-auto"><ShopCard shops={grouped.length ? grouped : [shop]} selected={shop} onSelect={(id) => setShopId(id)} onClose={() => { setCard(null); setShopId(null); setShopIds([]); }} people={persons.filter((p) => p.distanceToShop)} /></div> : null}
             </div>
           </div>
-          <ul className="flex flex-wrap gap-3 text-xs text-[#6B7280]" aria-label="Map legend">{(Object.keys(SHOP_COLOR) as ShopStatus[]).map((k) => <li key={k} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: SHOP_COLOR[k] }} aria-hidden />{SHOP_LABEL[k]}</li>)}<li>Grey person circle = location is not recent (not live)</li><li><TotalTravel metres={travel.metres} combined={combined} approximate={travel.approximate} estimatedRoad={null} /></li></ul>
+          <ul className="flex flex-wrap gap-3 text-xs text-[#6B7280]" aria-label="Map legend">{(Object.keys(SHOP_COLOR) as ShopStatus[]).map((k) => <li key={k} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: SHOP_COLOR[k] }} aria-hidden />{SHOP_LABEL[k]}</li>)}<li>Grey person circle = location is not recent (not live)</li><li><TotalTravel metres={travel.metres} combined={combined} approximate={travel.approximate} estimatedRoad={roadTravel} /></li></ul>
           {history ? <>
-            <DaySelector days={days} value={dayKey} onChange={setDay} />
-            <RoutePlayback map={gmap} tracks={playTracks} day={dayKey} scopeKey={scopeKey} onActiveChange={setReplay} />
+            <div className="flex flex-wrap items-center gap-2">
+              <DaySelector days={days} value={dayKey} onChange={setDay} />
+              {roadData ? (
+                <div role="group" aria-label="Route view" className="ml-auto inline-flex overflow-hidden rounded-lg border border-[#E5E7EB]">
+                  {([true, false] as const).map((v) => <button key={String(v)} type="button" onClick={() => setRoadView(v)} aria-pressed={roadView === v} className={`px-2.5 py-1 text-xs font-medium ${roadView === v ? "bg-[#2563EB] text-white" : "bg-white text-[#374151]"}`}>{v ? "Estimated Road Route" : "Raw GPS"}</button>)}
+                </div>
+              ) : null}
+            </div>
+            {roadData && roadView ? (
+              <p className="text-[11px] text-[#6B7280]" title={roadData.note}>
+                Estimated Road Route{roadData.coverage ? ` · ${roadData.coverage.road} of ${roadData.coverage.road + roadData.coverage.unresolved} moving segments matched to roads` : ""}{roadData.modeAssumed ? ` · ${roadData.travelMode === "TWO_WHEELER" ? "two-wheeler" : "car"} road rules assumed` : ""}. Recorded GPS points are unchanged; gaps over 30 minutes are never joined.
+                {roadData.issue ? <span className="block text-[#B45309]">Road service: {roadData.issue}. Unmatched segments are shown as straight lines.</span> : null}
+              </p>
+            ) : null}
+            <RoutePlayback map={gmap} tracks={playTracks} day={dayKey} scopeKey={scopeKey} onActiveChange={setReplay} road={roadOn} />
           </> : null}
         </div>
         <aside className="max-h-[560px] overflow-auto rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm" aria-label="People on this project">

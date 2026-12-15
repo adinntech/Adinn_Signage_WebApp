@@ -91,12 +91,16 @@ export interface TrackShop {
   contact?: ShopContactBlock | null;
   /** Latest shop refusal (visit proof) of this shop, when one exists. */
   refusal?: RefusalRow | null;
+  /** Newer servers: the latest refusal is approved (shown instead of the recce status). */
+  refusalApproved?: boolean;
 }
+/** The shop's latest refusal is approved: the shop is resolved as refused, its recce status is not shown. */
+export const isRefusalApproved = (s: Pick<TrackShop, "refusal" | "refusalApproved">) => s.refusalApproved === true || s.refusal?.status === "APPROVED";
 export interface TrackShopFilters {
   channel?: "all" | Channel;
   vendor?: string;
   staff?: string;
-  status?: "all" | TrackStatus;
+  status?: "all" | TrackStatus | "REFUSAL_APPROVED";
   approval?: "all" | "PENDING" | "APPROVED" | "REJECTED";
   district?: string;
   q?: string;
