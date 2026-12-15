@@ -1,0 +1,153 @@
+import { useEffect, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, apiBlob } from "@/lib/api";
+import { qs } from "./common";
+
+/**
+ * Petrol Claim (odometer cross-verification) on /recce-tracking. NOT a payment: the web only shows the backend's figures and
+ * records an evidence decision. Existing Recce Engine and suspense numbers are never touched.
+ */
+const KEY = "petrol-claims";
+
+export type PetrolMode = "BIKE" | "PUBLIC_TRANSPORT";
+export type PetrolState = "TRAVEL_IN_PROGRESS" | "RETURN_TRAVEL_PENDING" | "TRAVEL_COMPLETED";
+export type PetrolStatus = "INCOMPLETE_TRAVEL" | "PENDING_VERIFICATION" | "VERIFIED" | "CORRECTION_REQUIRED" | "REJECTED" | "NOT_APPLICABLE";
+export type PetrolSide = "START" | "END" | "BOTH";
+
+export interface PetrolEvidence {
+  photo: { id: string; name: string; mimeType: string; size: number };
+  km: number;
+  capturedAt: string;
+  receivedAt: string;
+  gps: { lat: number; lng: number; accuracy: number | null; provider: string | null; fixAt: string | null; mock: boolean | null } | null;
+  flags: string[];
+}
+
+export interface PetrolJourney {
+  id: string;
+  seq: number;
+  kind: "PROJECT" | "RETURN";
+  status: "ACTIVE" | "CLOSED" | "INCOMPLETE";
+  sessionId: string | null;
+  start: PetrolEvidence | null;
+  end: PetrolEvidence | null;
+  distanceKm: number | null;
+  ratePerKm: number | null;
+  amount: number | null;
+  flags: string[];
+  closedBy: string | null;
+  history: { side: string; replacedAt: string; evidence: PetrolEvidence }[];
+}
+
+export interface PetrolClaim {
+  id: string;
+  projectId: string;
+  employee: { id: string; name: string | null };
+  mode: PetrolMode | string;
+  sessions: { sessionId: string; mode: string; startedAt: string }[];
+  state: PetrolState;
+  returnTravel: { declared: boolean; closed: boolean; noFurther: boolean; declaredAt: string | null; closedAt: string | null };
+  status: PetrolStatus;
+  evidenceVersion: number;
+  rev: number;
+  totals: { distanceKm: number; amount: number; closedJourneys: number; openJourneys: number; incompleteJourneys: number; provisional: boolean };
+  rate: { perKm: number };
+  engine: { amount: number | null; routeKm: number | null; source: string | null; versionNo: number | null } | null;
+  difference: number | null;
+  review: {
+    status: string | null;
+    by: string | null;
+    role: string | null;
+    at: string | null;
+    remarks: string | null;
+    verifiedAmount: number | null;
+    verifiedEvidenceVersion: number | null;
+    correction: { journeyId: string; side: PetrolSide; reason: string } | null;
+  } | null;
+  journeys: PetrolJourney[];
+  history?: { at: string; action: string; by: string | null; role: string | null; journeyId: string | null; reason: string | null; evidenceVersion: number | null; amount: number | null }[];
+}
+
+export interface PetrolClaimList {
+  projectId: string;
+  ratePerKm: number;
+  summary: {
+    engineAmount: number | null;
+    engineUnavailable: number;
+    odometerDistanceKm: number;
+    odometerAmount: number;
+    difference: number | null;
+    comparableEmployees: number;
+    counts: { pendingVerification: number; verified: number; correctionRequired: number; rejected: number; incompleteTravel: number };
+  };
+  rows: PetrolClaim[];
+}
+
+export interface PetrolFilter {
+  userId?: string;
+  mode?: PetrolMode | "BOTH" | "";
+  status?: PetrolStatus | "";
+  from?: string;
+  to?: string;
+}
+
+export function usePetrolClaims(projectId: string | null, f: PetrolFilter, enabled = true) {
+  return useQuery({
+    queryKey: [KEY, projectId, f],
+    queryFn: () => api<PetrolClaimList>(`/cost/petrol-claims${qs({ projectId, ...f })}`),
+    enabled: !!projectId && enabled,
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  });
+}
+
+export function usePetrolClaim(id: string | null) {
+  return useQuery({
+    queryKey: [KEY, "detail", id],
+    queryFn: () => api<PetrolClaim>(`/cost/petrol-claims/${id}`),
+    enabled: !!id,
+    refetchInterval: 60_000,
+  });
+}
+
+function usePetrolAction<T extends { id: string }>(path: string, body: (b: T) => Record<string, unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: T) => api<PetrolClaim>(`/cost/petrol-claims/${b.id}/${path}`, { method: "POST", body: JSON.stringify(body(b)) }),
+    // Always refetch (also after a 409 STALE_TRAVEL_RECORD); never patched locally.
+    onSettled: () => qc.invalidateQueries({ queryKey: [KEY] }),
+  });
+}
+
+export const useVerifyPetrol = () =>
+  usePetrolAction("verify", (b: { id: string; expectedRev: number; remarks?: string }) => ({ expectedRev: b.expectedRev, ...(b.remarks ? { remarks: b.remarks } : {}) }));
+export const useRequestPetrolCorrection = () =>
+  usePetrolAction("request-correction", (b: { id: string; expectedRev: number; reason: string; journeyId: string; side: PetrolSide }) => ({ expectedRev: b.expectedRev, reason: b.reason, journeyId: b.journeyId, side: b.side }));
+export const useRejectPetrol = () =>
+  usePetrolAction("reject", (b: { id: string; expectedRev: number; reason: string }) => ({ expectedRev: b.expectedRev, reason: b.reason }));
+
+export const fetchPetrolFile = (id: string, fileId: string) => apiBlob(`/cost/petrol-claims/${id}/files/${fileId}`);
+
+/** Odometer photo through the authorised route; the object URL is revoked when the viewer closes / the photo changes. */
+export function usePetrolFileUrl(id: string, fileId: string, enabled = true) {
+  const [state, setState] = useState<{ key: string; url: string | null; failed: boolean }>({ key: "", url: null, failed: false });
+  const key = `${id}/${fileId}`;
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    let url: string | null = null;
+    fetchPetrolFile(id, fileId)
+      .then((r) => {
+        if (!live) return;
+        url = URL.createObjectURL(r.blob);
+        setState({ key, url, failed: false });
+      })
+      .catch(() => live && setState({ key, url: null, failed: true }));
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id, fileId, key, enabled]);
+  const mine = state.key === key;
+  return { url: mine ? state.url : null, failed: mine && state.failed, loading: enabled && !(mine && (state.url || state.failed)) };
+}
