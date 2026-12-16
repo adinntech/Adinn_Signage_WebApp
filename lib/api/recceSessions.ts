@@ -163,12 +163,22 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
   const answers = useQueries({ queries: visible.map((id) => ({ ...ROAD_READ_OPTIONS, queryKey: roadKey(projectId, id, day), queryFn: () => fetcher(id, day) })) });
   const stamp = answers.map((a) => `${a.dataUpdatedAt}:${a.fetchStatus}:${a.status}`).join(",");
   const ids = visible.join(",");
+  // Whole-session (All days) answers, READ ONLY (never fetched here): a day view can be drawn from an All-days load that is already in this page.
+  const wholeAnswers = useQueries({ queries: visible.map((id) => ({ ...ROAD_READ_OPTIONS, queryKey: roadKey(projectId, id, null), queryFn: () => fetcher(id, null) })) });
+  const wholeStamp = wholeAnswers.map((a) => String(a.dataUpdatedAt)).join(",");
   const data = useMemo(() => {
     const m = new Map<string, SessionRoadRoute>();
     visible.forEach((id, i) => { const r = answers[i]?.data; if (r && r.enabled && answersScope(r, id, day)) m.set(id, r); });
     return m;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids, stamp, day]);
+  const whole = useMemo(() => {
+    const m = new Map<string, SessionRoadRoute>();
+    if (day === null) return m;
+    visible.forEach((id, i) => { const r = wholeAnswers[i]?.data; if (r && r.enabled && answersScope(r, id, null)) m.set(id, r); });
+    return m;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids, wholeStamp, day]);
   // `cap` only changes what is COUNTED for the note (Session View reads every selected session); `load` still sends at most ROAD_MAX_SESSIONS.
   const asked = targets.slice(0, cap);
   const missing = asked.filter((t) => !data.has(t.id));
@@ -185,7 +195,7 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
   };
   const targetIds = new Set(asked.map((t) => t.id));
   return {
-    data, load, stamp,
+    data, whole, load, stamp,
     loading: answers.some((a, i) => a.isFetching && targetIds.has(visible[i]!)),
     failed: answers.some((a, i) => a.isError && targetIds.has(visible[i]!)),
     /** The server has road estimation switched off. */

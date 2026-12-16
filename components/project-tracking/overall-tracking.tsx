@@ -90,7 +90,15 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const markShown = useCallback((ids: string[], day: string | null) => setShown((cur) => { const n = new Set(cur); for (const id of ids) n.add(shownKey(id, day)); return n; }), []);
   const cached = road.data;
-  const roadData = useMemo(() => { const m = new Map<string, SessionRoadRoute>(); for (const [id, r] of cached) if (shown.has(shownKey(id, dayKey))) m.set(id, r); return m; }, [cached, shown, dayKey]);
+  // A day view prefers its own answer; otherwise it is drawn from the All-days answer already loaded in this page (no request). A day that
+  // answer does not cover keeps its Cleaned GPS (mode is decided per day by roadScope below) and Load asks the server for that day.
+  const whole = road.whole;
+  const roadData = useMemo(() => {
+    const m = new Map<string, SessionRoadRoute>();
+    for (const [id, r] of cached) if (shown.has(shownKey(id, dayKey))) m.set(id, r);
+    if (dayKey) for (const [id, r] of whole) if (!m.has(id) && shown.has(shownKey(id, null))) m.set(id, r);
+    return m;
+  }, [cached, whole, shown, dayKey]);
   const outdated = useMemo(() => roadView && inScope.some((s) => { const r = roadData.get(s.id); const pts = drawnOf(s); return !!r && roadOutdated(scopeRuns(pts, dayKey).flat(), pts[0]?.at, r); }), [roadView, inScope, roadData, dayKey]);
   const cov = useMemo(() => scopeCoverage(inScope.flatMap((s) => { const r = roadData.get(s.id); return r ? [{ segments: r.segments, gaps: r.gaps }] : []; }), dayKey), [inScope, roadData, dayKey]);
 
