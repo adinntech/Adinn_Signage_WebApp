@@ -17,7 +17,7 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage, fieldErrorsOf } from "@/lib/api";
 import { label, previewRates, useRateHistory, useRates, useSaveRates, type RateImpact, type RatePolicy, type Rates } from "@/lib/api/recce-cost";
 import { cn } from "@/lib/utils";
-import { simulateTrip, type SimMode } from "@/lib/recce-sim";
+import { SIM_MODES, SIM_TRAVEL_NAME, simulateTrip, type SimMode } from "@/lib/recce-sim";
 import { BusFareTab } from "./bus-fare-tab";
 
 /**
@@ -49,7 +49,7 @@ const INT = (v: string) => v.replace(/\D/g, "").slice(0, 4);
 const MEALS = ["breakfast", "lunch", "dinner"] as const;
 const MODES: [string, string][] = [["OWN_VEHICLE", "Own vehicle"], ["BUS", "Bus"], ["TRAIN", "Train"], ["AUTO", "Auto"], ["CAB", "Cab"], ["RAPIDO", "Rapido"], ["METRO", "Metro"], ["BIKE", "Bike"], ["OTHER", "Other"]];
 const FIELD_LABEL: Record<string, string> = {
-  workStart: "Recce day starts", workEnd: "Recce day ends", minutesPerShop: "Minutes per shop", avgSpeedKmph: "Average speed (km/h)", localBusPerDay: "Local travel by bus (per day)", busHomeLocalPerTrip: "Bus stand / start location to office (per trip)", busLocalPerKm: "Bus + local running (per km)",
+  workStart: "Recce day starts", workEnd: "Recce day ends", minutesPerShop: "Minutes per shop", avgSpeedKmph: "Average speed (km/h)", localBusPerDay: "Local travel in the shop city (per field day)", busHomeLocalPerTrip: "Bus stand ↔ office travel (per trip)", busLocalPerKm: "Public transport charges (per km)",
   bikeMaxKm: "Bike allowed up to (km)", bikeKmBasis: "Bike limit counted", bikeCheckShops: "Bike limit checked on the nearest shop(s)", foodMode: "Food is worked out", foodFlatPerDay: "Flat food per day", receiptRequiredModes: "Always needs a bill",
   kmRate: "Own vehicle rate per km", maxTripKm: "Flag trips above (km)", longDistanceWarnKm: "Long-distance warning (km)", transportModes: "Transport modes",
   "localAllowance.amount": "Local travel allowance", "localAllowance.unit": "Local allowance unit", dailyFoodMax: "Daily food maximum", mealMinOverlapMinutes: "Minimum overlap (min)",
@@ -174,8 +174,8 @@ export function RateSettings() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [impact, setImpact] = useState<RateImpact | null>(null);
   const [busy, setBusy] = useState(false);
-  const [simMode, setSimMode] = useState<SimMode>("AUTO");
-  const [sim, setSim] = useState({ km: "120", meals: "3", nights: "1", busFare: "250", localKm: "40" });
+  const [simMode, setSimMode] = useState<SimMode>("BUS_LOCAL");
+  const [sim, setSim] = useState({ km: "120", meals: "3", nights: "1", localKm: "40" });
   const stickyNav = useStickyTop();
   const stickyAside = useStickyTop();
 
@@ -253,11 +253,11 @@ export function RateSettings() {
   const simNights = Number(sim.nights) || 0;
   const sim2 = simulateTrip(
     { kmRate: nn("kmRate"), breakfast: nn("breakfast.amount"), lunch: nn("lunch.amount"), dinner: nn("dinner.amount"), dailyFoodMax: nn("dailyFoodMax"), stayPerNight: nn("stayPerNight"), stayMaxAmount: nn("stayMaxAmount"), foodMode: String(d.foodMode), foodFlatPerDay: nn("foodFlatPerDay"), localBusPerDay: nn("localBusPerDay"), busHomeLocalPerTrip: nn("busHomeLocalPerTrip"), busLocalPerKm: nn("busLocalPerKm"), bikeMaxKm: nn("bikeMaxKm"), bikeKmBasis: String(d.bikeKmBasis) },
-    { km: simKm, meals: Number(sim.meals) || 0, nights: simNights, mode: simMode, busFare: Number(sim.busFare) || 0, localKm: Number(sim.localKm) || 0 },
+    { km: simKm, meals: Number(sim.meals) || 0, nights: simNights, mode: simMode, localKm: Number(sim.localKm) || 0 },
   );
   const { travel, food, stay, total: simTotal } = sim2;
   const simMeals = sim2.meals;
-  const simInput = (k: "km" | "meals" | "nights" | "busFare" | "localKm", l: string, max: number) => (
+  const simInput = (k: "km" | "meals" | "nights" | "localKm", l: string, max: number) => (
     <label className="block rounded-lg bg-white/10 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">
       {l}
       <input aria-label={l} inputMode="numeric" value={sim[k]} onChange={(e) => setSim({ ...sim, [k]: e.target.value.replace(/\D/g, "").slice(0, max) })} className="mt-0.5 block w-full bg-transparent text-lg font-bold normal-case text-white outline-none focus-visible:underline" />
@@ -297,7 +297,7 @@ export function RateSettings() {
         {tab === "transport" && (
           <div className="space-y-3">
             <div className="grid gap-3 @xl:grid-cols-2">
-              <Panel title="Own vehicle rate" icon={Gauge} hint="Private-vehicle claims: odometer distance × rate." badge={<Badge tone="info">Odometer × rate</Badge>} cols={1}>
+              <Panel title="Own vehicle fuel rate" icon={Gauge} hint="Own bike / car: distance × this rate, plus food and stay. Bus and local-travel charges are not added." badge={<Badge tone="info">Odometer × rate</Badge>} cols={1}>
                 {num("kmRate", "Rate per km", `100 km = ${inr(nn("kmRate") * 100)}`, false, "₹", "/ km")}
               </Panel>
               <Panel title="Recce day & shop timing" icon={Clock} hint="Shops are fitted into this working day." badge={<Badge tone="success">{shopsPerDay} shops / full day</Badge>} cols={1}>
@@ -308,12 +308,14 @@ export function RateSettings() {
                 </div>
               </Panel>
             </div>
-            <div className="grid gap-3 @5xl:grid-cols-3">
-              <Panel title="By bus: local travel" icon={Bus} hint="Added when the first shop is beyond the bike limit. The ₹/km rate for the bike is not used by bus." cols={2}>
-                {num("localBusPerDay", "At shop area", "per field day", false, "₹", "/ day")}
-                {num("busHomeLocalPerTrip", "Bus stand ↔ office", "both ends, once per trip", false, "₹", "/ trip")}
-                <div className="col-span-2">{num("busLocalPerKm", "Bus + local running", "every km of the route, added on top", false, "₹", "/ km")}</div>
+            <div className="grid gap-3 @3xl:grid-cols-2">
+              <Panel title="Bus trip: public transport & local travel" icon={Bus} hint="Charged only when a route goes by bus (the first shop is beyond the bike limit, or bus is chosen in the plan). Bike trips use the fuel rate instead." cols={2}>
+                {num("busLocalPerKm", "Public transport charges", "per km of the route (buses, shared rides on the way)", false, "₹", "/ km")}
+                {num("busHomeLocalPerTrip", "Bus stand ↔ office travel", "going and returning, once per trip", false, "₹", "/ trip")}
+                <div className="col-span-2">{num("localBusPerDay", "Local travel in the shop city", "auto / bike taxi / city bus, for every field day", false, "₹", "/ day")}</div>
+                <p className="col-span-2 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground"><b className="font-semibold text-navy">How a bus trip is priced:</b> public transport charges (route km × ₹/km) + bus stand ↔ office (once) + local travel in the shop city (field days × ₹/day) + food + stay. There is no separate bus ticket fare.</p>
               </Panel>
+              <div className="flex min-w-0 flex-col gap-3">
               <Panel title="Bike distance limit" icon={CarFront} hint="A bike claim above this cannot be submitted. Cars are not limited." cols={2}>
                 {num("bikeMaxKm", "Allowed up to", d.bikeKmBasis === "ONE_WAY" ? `One way, so ${Number(d.bikeMaxKm || 0) * 2} km round trip` : "Whole distance of the claim", false, undefined, "km")}
                 <Field label="Counted as" htmlFor="rt-bkb">
@@ -329,17 +331,12 @@ export function RateSettings() {
                   </div>
                 )}
               </Panel>
-              <Panel title="Local allowance" icon={Wallet} hint="Flat allowance for travel inside a city." cols={2}>
-                {num("localAllowance.amount", "Amount", undefined, false, "₹")}
-                <Field label="Charged" htmlFor="rt-lau">
-                  <Select id="rt-lau" value={String(d["localAllowance.unit"])} onChange={(e) => set("localAllowance.unit", e.target.value)}><option value="PER_DAY">Per day</option><option value="PER_TRIP">Per trip</option><option value="PER_PERSON">Per person</option></Select>
-                </Field>
-              </Panel>
-            </div>
-            <Panel title="Enabled transport modes" hint="Click a chip to allow or hide that mode in employee trip forms." badge={<Badge tone="info">{modesOn} / {MODES.length} active</Badge>} cols={1}>
+              <Panel title="Enabled transport modes" className="flex flex-1 flex-col [&>div:last-child]:my-auto" hint="Click a chip to allow or hide that mode in employee trip forms. Drag the row or use the arrows to see them all." badge={<Badge tone="info">{modesOn} / {MODES.length} active</Badge>} cols={1}>
               {chips("transportModes", MODES, "Enabled transport modes")}
               {errors.transportModes && <p className="text-xs text-danger">{errors.transportModes}</p>}
             </Panel>
+              </div>
+            </div>
           </div>
         )}
 
@@ -450,14 +447,14 @@ export function RateSettings() {
           <p className="mb-2.5 flex items-center justify-between text-sm font-bold text-sky-300">TRIP COST SIMULATOR <span className="text-[11px] font-normal text-white/60">{changed.length ? "With your changes" : "Live preview"}</span></p>
           <div className="grid grid-cols-3 gap-2">{simInput("km", "Dist (km)", 4)}{simInput("meals", "Meals", 1)}{simInput("nights", "Nights", 2)}</div>
           <div className="mt-2 flex gap-1" role="group" aria-label="Travel mode">
-            {([["AUTO", "Auto"], ["OWN", "Own bike"], ["BUS_LOCAL", "Bus + local"], ["HYBRID", "Bus + bike"]] as [SimMode, string][]).map(([k, l]) => (
+            {SIM_MODES.map(([k, l]) => (
               <button key={k} type="button" aria-pressed={simMode === k} onClick={() => setSimMode(k)} className={cn("flex-1 rounded-md px-1 py-1 text-[11px] font-semibold", simMode === k ? "bg-sky-300 text-navy" : "bg-white/10 text-white/70 hover:bg-white/20")}>{l}</button>
             ))}
           </div>
-          {sim2.bikeBlocked && <p role="alert" className="mt-2 rounded-md bg-amber-400/20 px-2 py-1 text-[11px] leading-snug text-amber-200">Own bike is not allowed above {sim2.bikeLimit} km. In the plan the bus is suggested; the bike needs a reason there. Switch to Bus + local to see the cost.</p>}
-          {sim2.mode !== "OWN" && <div className="mt-2 grid grid-cols-2 gap-2">{simInput("busFare", "Bus fare 1-way ₹", 5)}{sim2.mode === "HYBRID" ? simInput("localKm", "Local bike km", 4) : <p className="self-center text-[11px] leading-snug text-white/55">Sample fare. Real fares come from City Bus Fares.</p>}</div>}
+          {sim2.bikeBlocked && <p role="alert" className="mt-2 rounded-md bg-amber-400/20 px-2 py-1 text-[11px] leading-snug text-amber-200">Own bike is not allowed above {sim2.bikeLimit} km. In the plan the bus is suggested; the bike needs a reason there. Switch to By bus to see the cost.</p>}
+          {sim2.mode === "HYBRID" && <div className="mt-2 grid grid-cols-2 gap-2">{simInput("localKm", "Local bike km", 4)}</div>}
           <dl className="mt-3 space-y-1.5 border-t border-white/15 pt-3 text-sm">
-            <div className="flex justify-between"><dt className="text-white/80">Travel ({sim2.mode === "OWN" ? "own bike" : sim2.mode === "BUS_LOCAL" ? "bus + local" : "bus + bike"})</dt><dd className="tabular-nums">{inr(travel)}</dd></div>
+            <div className="flex justify-between"><dt className="text-white/80">Travel ({SIM_TRAVEL_NAME[sim2.mode]})</dt><dd className="tabular-nums">{inr(travel)}</dd></div>
             <p className="-mt-1 text-[11px] leading-snug text-white/55">{sim2.travelParts.map((p) => `${p.label} ${inr(p.amount)}`).join(" + ")}</p>
             <div className="flex justify-between"><dt className="text-white/80">{d.foodMode === "DAILY_FLAT" ? "Food (flat day)" : `Food (${simMeals} meal${simMeals === 1 ? "" : "s"})`}</dt><dd className="tabular-nums">{inr(food)}</dd></div>
             {sim2.mealParts.length > 0 && <p className="-mt-1 text-[11px] leading-snug text-white/55">{sim2.mealParts.map((p) => `${p.meal[0]!.toUpperCase()}${p.meal.slice(1, 3)} ${inr(p.amount)}`).join(" + ")}{sim2.foodCapped ? <> = {inr(sim2.foodRaw)}, <b className="font-semibold text-amber-300">daily maximum {inr(nn("dailyFoodMax"))} applies</b></> : null}</p>}

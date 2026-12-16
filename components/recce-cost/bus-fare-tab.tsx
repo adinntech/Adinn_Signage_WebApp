@@ -70,6 +70,7 @@ export function BusFareTab() {
   const rows = list.data ?? [];
   return (
     <div className="space-y-2.5">
+      <p role="note" className="rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground"><b className="font-semibold text-navy">Not used in trip cost now.</b> A bus trip is priced per km (Transport tab: Public transport charges) with no ticket fare, so these fares do not change any plan. They are kept for reference.</p>
       <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border bg-surface p-3 shadow-soft">
         <Field label="Search city" htmlFor="bf-q" className="w-52"><Input id="bf-q" maxLength={80} placeholder="From or to city" value={q} onChange={(e) => setQ(CITY(e.target.value))} /></Field>
         <Field label="Category" htmlFor="bf-c" className="w-40"><Select id="bf-c" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All</option>{BUS_CATEGORIES.map((c) => <option key={c} value={c}>{label(c)}</option>)}</Select></Field>

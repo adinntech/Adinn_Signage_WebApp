@@ -22,21 +22,23 @@ export interface SimRates {
   bikeKmBasis?: string;
 }
 
-export type SimMode = "AUTO" | "OWN" | "BUS_LOCAL" | "HYBRID";
-export interface SimInput { km: number; meals: number; nights: number; mode?: SimMode; busFare?: number; localKm?: number }
+export type SimMode = "OWN" | "BUS_LOCAL" | "HYBRID";
+/** Mode buttons of the simulator: the person picks how the sample trip travels. */
+export const SIM_MODES: [SimMode, string][] = [["BUS_LOCAL", "By bus"], ["OWN", "Own bike"], ["HYBRID", "Bus + bike"]];
+export const SIM_TRAVEL_NAME: Record<SimMode, string> = { OWN: "own bike", BUS_LOCAL: "by bus", HYBRID: "bus + own bike" };
+export interface SimInput { km: number; meals: number; nights: number; mode?: SimMode; localKm?: number }
 
 export function simulateTrip(r: SimRates, input: SimInput) {
   const meals = Math.min(3, Math.max(0, Math.floor(input.meals)));
   const days = Math.max(1, input.nights + 1);
   const bikeLimit = (r.bikeMaxKm ?? 0) > 0 ? (r.bikeKmBasis === "DAY_TOTAL" ? r.bikeMaxKm! : r.bikeMaxKm! * 2) : Infinity;
-  // A trip with a stay, or one beyond the bike limit, is not done on the own vehicle: it goes by bus with local travel.
-  const mode: Exclude<SimMode, "AUTO"> = !input.mode || input.mode === "AUTO" ? (input.nights > 0 || input.km > bikeLimit ? "BUS_LOCAL" : "OWN") : input.mode;
-  const busBoth = (input.busFare ?? 0) * 2;
+  const mode: SimMode = input.mode ?? "BUS_LOCAL";
+  const publicTransport = { label: `Public transport charges ${input.km} km × ₹${r.busLocalPerKm ?? 0}`, amount: input.km * (r.busLocalPerKm ?? 0) };
   const homeLocal = r.busHomeLocalPerTrip ?? 0;
   const travelParts: { label: string; amount: number }[] =
-    mode === "OWN" ? [{ label: `${input.km} km × ${r.kmRate}`, amount: input.km * r.kmRate }]
-    : mode === "BUS_LOCAL" ? [{ label: "Bus both ways", amount: busBoth }, { label: `Bus + local ${input.km} km × ${r.busLocalPerKm ?? 0}`, amount: input.km * (r.busLocalPerKm ?? 0) }, { label: "Bus stand ↔ office", amount: homeLocal }, { label: `Local ${days} day${days === 1 ? "" : "s"}`, amount: (r.localBusPerDay ?? 0) * days }]
-    : [{ label: "Bus both ways", amount: busBoth }, { label: "Bus stand ↔ office", amount: homeLocal }, { label: `Local bike ${input.localKm ?? 0} km`, amount: (input.localKm ?? 0) * r.kmRate }];
+    mode === "OWN" ? [{ label: `Bike fuel ${input.km} km × ₹${r.kmRate}`, amount: input.km * r.kmRate }]
+    : mode === "BUS_LOCAL" ? [publicTransport, { label: "Bus stand ↔ office", amount: homeLocal }, { label: `Local travel in the shop city ${days} day${days === 1 ? "" : "s"} × ₹${r.localBusPerDay ?? 0}`, amount: (r.localBusPerDay ?? 0) * days }]
+    : [publicTransport, { label: "Bus stand ↔ office", amount: homeLocal }, { label: `Local travel by own bike ${input.localKm ?? 0} km`, amount: (input.localKm ?? 0) * r.kmRate }];
   const travel = travelParts.reduce((a, p) => a + p.amount, 0);
   // The first N meals of the day are counted: 1 = breakfast, 2 = breakfast + lunch, 3 = all three.
   const mealParts = r.foodMode === "DAILY_FLAT" ? [] : SIM_MEALS.slice(0, meals).map((m) => ({ meal: m, amount: r[m] }));

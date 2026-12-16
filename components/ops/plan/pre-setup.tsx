@@ -118,16 +118,13 @@ function EditTrip({ projectId, leg, plan, edits, onClose }: { projectId: string;
   const [amount, setAmount] = useState(leg.stayAmountOverride != null ? String(leg.stayAmountOverride) : "");
   const [stayWhy, setStayWhy] = useState(leg.stayReason ?? "");
   const [travel, setTravel] = useState<"AUTO" | "BIKE" | "BUS">(leg.transport ?? "AUTO");
-  const [busClass, setBusClass] = useState<"NORMAL" | "DELUXE" | "SUPERFAST">(leg.busClass ?? "NORMAL");
-  const [fare, setFare] = useState(leg.busFareOverride != null ? String(leg.busFareOverride) : "");
   const [travelWhy, setTravelWhy] = useState(leg.transportReason ?? "");
   const [why, setWhy] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const nights = nightsOf(start, end);
   const c = leg.calc.inHouse;
   const needStayWhy = stay !== "RULE" || amount !== "";
-  const needTravelWhy = (travel !== "AUTO" && travel !== c.suggestedTransport) || fare !== "";
-  const fareHint = c.busFareSource === "MASTER" ? "From the Admin bus fare master for this route" : c.busFareSource === "EDITED" ? "Fixed by hand" : "Estimate from the distance table: this route is not in the Admin bus fare master";
+  const needTravelWhy = travel !== "AUTO" && travel !== c.suggestedTransport;
   const mine = edits.filter((e) => e.changes.some((x) => String(x.field).startsWith(`${leg.name}: `)));
   const submit = () => {
     const e: Record<string, string> = {};
@@ -139,7 +136,7 @@ function EditTrip({ projectId, leg, plan, edits, onClose }: { projectId: string;
     if (why.trim().length < 5) e.reason = "Say why you are changing it (at least 5 characters)";
     setErrors(e);
     if (Object.keys(e).length) return;
-    save.mutate({ key: leg.key, body: { tripStart: start, tripEnd: end, stayOverride: stay === "ALLOW" ? true : stay === "REFUSE" ? false : null, stayAmountOverride: amount === "" ? null : Number(amount), stayReason: needStayWhy ? stayWhy.trim() : null, transport: travel === "AUTO" ? null : travel, busClass, busFareOverride: fare === "" ? null : Number(fare), transportReason: needTravelWhy ? travelWhy.trim() : null, reason: why.trim() } }, {
+    save.mutate({ key: leg.key, body: { tripStart: start, tripEnd: end, stayOverride: stay === "ALLOW" ? true : stay === "REFUSE" ? false : null, stayAmountOverride: amount === "" ? null : Number(amount), stayReason: needStayWhy ? stayWhy.trim() : null, transport: travel === "AUTO" ? null : travel, transportReason: needTravelWhy ? travelWhy.trim() : null, reason: why.trim() } }, {
       onSuccess: () => { toast("Trip and stay updated. The cost is worked out again"); onClose(); },
       onError: (er) => { const m = errorMessage(er); setErrors({ reason: m }); toast(m, "error"); },
     });
@@ -157,10 +154,8 @@ function EditTrip({ projectId, leg, plan, edits, onClose }: { projectId: string;
           {needStayWhy && <Field label="Why is the stay changed? *" htmlFor="et-sw" error={errors.stayReason}><Input id="et-sw" maxLength={500} value={stayWhy} onChange={(e) => setStayWhy(e.target.value)} /></Field>}
         </div>
         <div className="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2">
-          <p className="text-xs text-muted-foreground sm:col-span-2">Travel: bike or bus follows the bike distance limit set by Admin (Recce Cost). Suggested here: <b className="text-navy">{c.suggestedTransport === "BUS" ? "Bus" : "Bike"}</b> ({Math.round(leg.distanceKm)} km). Now: {c.transport === "BUS" ? `bus ${inr(c.busFarePerSeat)} per seat each way (${inr(c.bus)} there and back)` : `bike, fuel ${inr(c.fuel)}`}. {c.transport === "BUS" ? fareHint : ""}</p>
+          <p className="text-xs text-muted-foreground sm:col-span-2">Travel: bike or bus follows the bike distance limit set by Admin (Recce Cost). Suggested here: <b className="text-navy">{c.suggestedTransport === "BUS" ? "Bus" : "Bike"}</b> ({Math.round(leg.distanceKm)} km). Now: {c.transport === "BUS" ? `bus: public transport charges and local travel ${inr(c.local)} (no ticket fare)` : `bike, fuel ${inr(c.fuel)}`}.</p>
           <Field label="Travel by" htmlFor="et-tr"><Select id="et-tr" value={travel} onChange={(e) => setTravel(e.target.value as typeof travel)}><option value="AUTO">Follow the suggestion</option><option value="BIKE">Bike</option><option value="BUS">Bus</option></Select></Field>
-          <Field label="Bus type" htmlFor="et-bc"><Select id="et-bc" value={busClass} onChange={(e) => setBusClass(e.target.value as typeof busClass)}><option value="NORMAL">Ordinary</option><option value="DELUXE">Deluxe</option><option value="SUPERFAST">Express / Superfast</option></Select></Field>
-          <Field label="Fix the bus fare (₹, one way, per seat)" htmlFor="et-bf" hint="Leave blank to use the Admin fare for this route"><Input id="et-bf" inputMode="decimal" value={fare} onChange={(e) => setFare(e.target.value.replace(/[^\d.]/g, "").slice(0, 6))} /></Field>
           {needTravelWhy && <Field label="Why is the travel changed? *" htmlFor="et-tw" error={errors.travelReason}><Input id="et-tw" maxLength={500} value={travelWhy} onChange={(e) => setTravelWhy(e.target.value)} /></Field>}
         </div>
         <Field label="Reason for this change *" htmlFor="et-why" error={errors.reason} hint="Saved in the history with your name and the time"><Input id="et-why" maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Field>
@@ -696,11 +691,11 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   };
 
   const rates = cost.data?.rates;
-  const inHouseLines = (days: number, nights: number, km: number, travel: number, food: number, stay: number, local = 0, bus = 0, byBus = false, fare = 0, stayAuto?: number) => [
-    ...(local > 0 ? [{ label: byBus ? `Local (${days} day${days > 1 ? "s" : ""} × ₹${rates?.localBusPerDay ?? 250} + bus stand / start location to office ₹${rates?.busHomeLocalPerTrip ?? 150})` : `Local (${days} day${days > 1 ? "s" : ""}${rates ? ` × ₹${rates.localPerDay}` : ""})`, amount: local }] : []),
+  const inHouseLines = (days: number, nights: number, km: number, travel: number, food: number, stay: number, local = 0, byBus = false, stayAuto?: number) => [
+    ...(local > 0 ? [{ label: byBus ? `Public transport & local travel (${days} day${days > 1 ? "s" : ""} × ₹${rates?.localBusPerDay ?? 250} local travel in the shop city + bus stand ↔ office ₹${rates?.busHomeLocalPerTrip ?? 150} + route km × ₹${rates?.busLocalPerKm ?? 1} public transport charges)` : `Local travel in the shop city (${days} day${days > 1 ? "s" : ""}${rates ? ` × ₹${rates.localPerDay}` : ""})`, amount: local }] : []),
     { label: `Food (${days} day${days > 1 ? "s" : ""}${rates ? ` × ₹${rates.foodPerDay}` : ""})`, amount: food },
     ...(nights > 0 ? [{ label: stayAuto != null && Math.abs(stayAuto - stay) > 0.005 ? `Stay (${nights} night${nights > 1 ? "s" : ""}) · edited, rule amount ${inr(stayAuto)}` : `Stay (${nights} night${nights > 1 ? "s" : ""}${rates ? ` × ₹${rates.stayPerNight}` : ""})`, amount: stay }] : []),
-    ...(byBus ? [{ label: `Bus fare (2 ways × ₹${fare})`, amount: bus }] : [{ label: `Travel (${Math.round(km * 100) / 100} km${rates ? ` × ₹${rates.fuelRatePerKm}` : ""})`, amount: travel }]),
+    ...(byBus ? [] : [{ label: `Travel (${Math.round(km * 100) / 100} km${rates ? ` × ₹${rates.fuelRatePerKm}` : ""})`, amount: travel }]),
   ];
   const cards: AreaCard[] = useMemo(() => {
     if (result) {
@@ -712,7 +707,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
         return {
           key: p.key, name: p.name, district: p.district, shops: p.siteIds, routeKm: p.routeKm, saved: false,
           channel: pick ? (pick === "IN_HOUSE" ? "IN_HOUSE" as const : "VENDOR" as const) : p.recommended.channel, vendorId: v?.vendorId ?? null, vendorName: v?.name ?? null,
-          inHouse: { total: p.inHouse.total, perShop: p.inHouse.perShop, note: `${p.inHouse.days} day${p.inHouse.days > 1 ? "s" : ""}, ${p.inHouse.nights} night${p.inHouse.nights === 1 ? "" : "s"}`, shopCount: p.siteIds.length, lines: p.inHouse.lines ?? inHouseLines(p.inHouse.days, p.inHouse.nights, p.routeKm, p.inHouse.travel, p.inHouse.food, p.inHouse.stay, p.inHouse.local, p.inHouse.bus ?? 0, p.inHouse.transport === "BUS", p.inHouse.busFarePerSeat ?? 0), plan: p.fieldPlan ?? null, stayForced: p.stayForced ?? false, nights: p.inHouse.nights, firstKm: p.firstKm ?? null, byBus: p.inHouse.transport === "BUS" },
+          inHouse: { total: p.inHouse.total, perShop: p.inHouse.perShop, note: `${p.inHouse.days} day${p.inHouse.days > 1 ? "s" : ""}, ${p.inHouse.nights} night${p.inHouse.nights === 1 ? "" : "s"}`, shopCount: p.siteIds.length, lines: p.inHouse.lines ?? inHouseLines(p.inHouse.days, p.inHouse.nights, p.routeKm, p.inHouse.travel, p.inHouse.food, p.inHouse.stay, p.inHouse.local, p.inHouse.transport === "BUS"), plan: p.fieldPlan ?? null, stayForced: p.stayForced ?? false, nights: p.inHouse.nights, firstKm: p.firstKm ?? null, byBus: p.inHouse.transport === "BUS" },
           vendor: v ? { total: v.total, perShop: v.perShop, note: vendorNote(p.shops, v.perShopRate, v.rateSource, [...(v.far ? [`travelling cost on: ${v.awayKm ?? ""} km from the shops`] : v.farAvailable ? [`${v.awayKm ?? ""} km from the shops, travelling cost off`] : []), ...(v.nearKm != null ? [`nearest, about ${v.nearKm} km away`] : []), ...(v.pendingRate != null ? [`₹${v.pendingRate} waiting for approval`] : []), ...(v.days ? [`about ${v.days} day${v.days > 1 ? "s" : ""}`] : []), ...(v.skills.length ? [v.skills.join(", ")] : [])]), lines: [] } : null,
           reasons: p.reasons, warnings: p.warnings,
           far: v ? { on: !!p.farOn, available: !!v.farAvailable, normal: v.normalRate ?? v.perShopRate, farRate: v.farRate ?? v.perShopRate, km: v.awayKm ?? null } : null,
@@ -723,7 +718,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
     return saved.map((l) => ({
       key: l.key, name: l.name, district: l.district ?? "", shops: (shops.data ?? []).filter((s) => s.planArea === l.key).map((s) => s.id), routeKm: l.routeKm ?? 0, saved: true,
       channel: l.channel ?? null, vendorId: l.vendor ?? null, vendorName: l.vendorName ?? null,
-      inHouse: { nights: l.calc.inHouse.nights, total: l.calc.inHouse.total, perShop: l.calc.inHouse.perShop, note: `${l.calc.inHouse.days} day${l.calc.inHouse.days > 1 ? "s" : ""}, ${l.calc.inHouse.nights} night${l.calc.inHouse.nights === 1 ? "" : "s"}`, shopCount: l.shops, lines: l.calc.inHouse.lines ?? inHouseLines(l.calc.inHouse.days, l.calc.inHouse.nights, l.calc.inHouse.routeKm, l.calc.inHouse.fuel, l.calc.inHouse.food, l.calc.inHouse.stay, l.calc.inHouse.local, l.calc.inHouse.bus, l.calc.inHouse.transport === "BUS", l.calc.inHouse.busFarePerSeat, l.calc.inHouse.stayAuto) },
+      inHouse: { nights: l.calc.inHouse.nights, total: l.calc.inHouse.total, perShop: l.calc.inHouse.perShop, note: `${l.calc.inHouse.days} day${l.calc.inHouse.days > 1 ? "s" : ""}, ${l.calc.inHouse.nights} night${l.calc.inHouse.nights === 1 ? "" : "s"}`, shopCount: l.shops, lines: l.calc.inHouse.lines ?? inHouseLines(l.calc.inHouse.days, l.calc.inHouse.nights, l.calc.inHouse.routeKm, l.calc.inHouse.fuel, l.calc.inHouse.food, l.calc.inHouse.stay, l.calc.inHouse.local, l.calc.inHouse.transport === "BUS", l.calc.inHouse.stayAuto) },
       vendor: l.vendorName ? { total: l.calc.vendor.total, perShop: l.calc.vendor.perShop, note: vendorNote(l.shops, l.calc.vendor.perShopRate, l.cardRate != null ? "VENDOR" : "COMPANY", l.calc.vendor.far ? ["travelling cost on (vendor is far from the shops)"] : l.calc.vendor.farAvailable ? ["vendor is far from the shops, travelling cost off"] : []), lines: [] } : null,
       reasons: l.calc.reasons, warnings: [], candidates: [],
       far: l.channel === "VENDOR" && l.vendorName ? { on: !!l.farPrice, available: !!l.calc.vendor.farAvailable, normal: l.calc.vendor.normalRate ?? l.calc.vendor.perShopRate, farRate: l.calc.vendor.farRate ?? l.calc.vendor.perShopRate, km: l.vendorKm ?? null } : null,
