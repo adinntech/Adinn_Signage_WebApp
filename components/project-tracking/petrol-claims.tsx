@@ -442,7 +442,7 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
       </div>
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
-        <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div className="mb-4 grid items-start gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,11rem)_minmax(0,13rem)_minmax(0,11rem)_minmax(0,1fr)]">
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Employee
             <Select value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="Employee">
@@ -468,7 +468,7 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
               {(Object.keys(STATUS_VIEW) as PetrolStatus[]).map((k) => <option key={k} value={k}>{STATUS_VIEW[k].label}</option>)}
             </Select>
           </label>
-          <div className="space-y-1 text-xs font-medium text-[#4B5563]">
+          <div className="min-w-0 [&_legend]:mb-1 [&_legend]:h-4">
             <DateRangeFilter label="Date range" value={range} onChange={setRange} />
           </div>
         </div>

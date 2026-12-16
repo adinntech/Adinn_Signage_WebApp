@@ -334,11 +334,11 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
       {excessOpen && <ExcessModal projectId={projectId} userId={userId} scope={money} onClose={() => setExcessOpen(false)} />}
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
-        <div className="mb-4 grid gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)]">
+        <div className="mb-4 grid items-start gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)]">
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Status
             <Select value={status} onChange={(e) => setStatus(e.target.value as RecceBillStatus)} aria-label="Bill status">
-                            <option value="PENDING">Pending review</option>
+              <option value="PENDING">Pending review</option>
               <option value="SETTLED">Approved · Settled</option>
               <option value="REJECTED">Rejected</option>
             </Select>
@@ -350,7 +350,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
               {d.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </label>
-          <div className="space-y-1 text-xs font-medium text-[#4B5563]">
+          <div className="min-w-0 [&_legend]:mb-1 [&_legend]:h-4">
             <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
           </div>
         </div>
