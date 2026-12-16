@@ -9,11 +9,9 @@ import { downloadSessionsExcel, useRecceSessions, type RecceSession, type Sessio
 import { OverallTracking } from "./overall-tracking";
 import { SessionTracking } from "./session-tracking";
 import { fmtAt } from "./ui";
+import { durationHms } from "@/lib/route-replay";
 
-export const hms = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-};
+export const hms = durationHms; // HH:MM:SS, hours never wrapped (lib/route-replay.ts)
 export const HEALTH: Record<TrackingHealth, { label: string; color: string; bg: string }> = {
   TRACKING: { label: "Tracking", color: "#047857", bg: "#ECFDF5" },
   DELAYED: { label: "Delayed", color: "#B45309", bg: "#FFFBEB" },

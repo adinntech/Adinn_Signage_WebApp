@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import { buildTimeline, frameAt, playbackLengthMs, realAt, type DayInfo, type Timeline, type Track } from "@/lib/tracking-playback";
 
 /**
+ * NOTE (2026-12-16): `RoutePlayback` (recorded-time replay) and `DaySelector` are no longer rendered by the tracking screens; the Loaded Routes
+ * Start / End controls (loaded-routes.tsx, lib/route-replay.ts) replaced them. `TotalTravel` (Live View) and `useMapInstance` are still used.
+ *
  * Historical route playback, day selector and Total Travel for the Recce Sessions maps. Purely client-side presentation:
  * it never calls the network or any mutation (no Start / End / Complete / Force End / session create). It replays only the
  * snapshot of points already loaded when Start was pressed (an active session's later points are never shown) and is never live.

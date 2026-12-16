@@ -135,7 +135,7 @@ export const ROAD_DISCLOSURE = "This route is reconstructed between recorded GPS
  * `visible` = sessions drawn on the map (their loaded answers are used for drawing); `targets` = sessions of the selection, with a stamp that
  * changes when new points arrive (it refreshes the dry run only).
  */
-export function useRoadScope(projectId: string, visible: string[], targets: { id: string; stamp: string }[], day: string | null, active: boolean) {
+export function useRoadScope(projectId: string, visible: string[], targets: { id: string; stamp: string }[], day: string | null, active: boolean, cap: number = ROAD_MAX_SESSIONS) {
   const qc = useQueryClient();
   const fetcher = useCallback((id: string, d: string | null) => api<SessionRoadRoute>(`${B(projectId)}/sessions/${id}/road-route${qs({ day: d })}`), [projectId]);
   const answers = useQueries({ queries: visible.map((id) => ({ ...ROAD_READ_OPTIONS, queryKey: roadKey(projectId, id, day), queryFn: () => fetcher(id, day) })) });
@@ -147,13 +147,19 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
     return m;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids, stamp, day]);
-  const asked = targets.slice(0, ROAD_MAX_SESSIONS);
+  // `cap` only changes what is COUNTED for the note (Session View reads every selected session); `load` still sends at most ROAD_MAX_SESSIONS.
+  const asked = targets.slice(0, cap);
   const missing = asked.filter((t) => !data.has(t.id));
   const plans = useQueries({ queries: asked.map((t) => ({ queryKey: [KEY, "road-plan", projectId, t.id, day ?? "ALL", t.stamp], queryFn: () => api<RoadPlan>(`${B(projectId)}/sessions/${t.id}/road-route/plan${qs({ day })}`), enabled: active, staleTime: Infinity, retry: false, refetchOnWindowFocus: false })) });
   const missingPlans = asked.flatMap((t, i) => (data.has(t.id) || !plans[i]?.data ? [] : [plans[i]!.data!]));
+  /** Returns the sessions that now really hold an answer for this scope (for fitting the map / the queue outcome). */
   const load = async (again = false) => {
-    await loadRoads(qc, projectId, (again ? asked : missing).map((t) => t.id), day, fetcher, again);
+    const ids = (again ? asked : missing).slice(0, ROAD_MAX_SESSIONS).map((t) => t.id);
+    const failed = await loadRoads(qc, projectId, ids, day, fetcher, again);
     void qc.invalidateQueries({ queryKey: [KEY, "road-plan"] }); // the daily remainder changed (dry run only, no road request)
+    const answers = new Map<string, SessionRoadRoute>();
+    for (const id of ids) { const r = qc.getQueryData<SessionRoadRoute>(roadKey(projectId, id, day)); if (r && r.enabled && answersScope(r, id, day)) answers.set(id, r); }
+    return { ids, failed, loaded: [...answers.keys()], answers };
   };
   const targetIds = new Set(asked.map((t) => t.id));
   return {

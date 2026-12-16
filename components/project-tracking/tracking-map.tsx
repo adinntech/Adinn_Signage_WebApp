@@ -3,6 +3,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/allocation/google-map-view";
 import { routeMarkerPoints, segmentsOf, splitRuns } from "@/lib/tracking-playback";
+import { lineIcons } from "@/lib/route-replay";
 
 /**
  * The Project Live Tracking map. One map instance for the whole screen: it is created once, markers and the route line are updated in
@@ -25,7 +26,18 @@ export interface MapRoute {
   hideSampled?: boolean;
   /** false = no per-sample markers for the selected route (road view keeps Start / End / idle / shop markers only). */
   pointMarkers?: boolean;
+  /** White forward arrows along the solid (matched) lines, in recorded travel order. */
+  arrows?: boolean;
+  /** Start / End marker texts. `endTone` "last" = the last LOADED point of a session that is still running (not a completed session). */
+  startTitle?: string; endTitle?: string; endTone?: "stop" | "last";
 }
+const svgIcon = (inner: string, fill: string): google.maps.Icon => ({
+  url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><circle cx="17" cy="17" r="14.5" fill="${fill}" stroke="#fff" stroke-width="3"/>${inner}</svg>`)}`,
+  scaledSize: new google.maps.Size(34, 34), anchor: new google.maps.Point(17, 17),
+});
+/** Green circle + white play triangle (start), red circle + white stop square (end), amber circle + white dot (last point of a running session). */
+const START_ICON = () => svgIcon('<path d="M13.5 10.5 L23 17 L13.5 23.5 Z" fill="#fff"/>', "#16A34A");
+const END_ICON = (tone: "stop" | "last") => (tone === "last" ? svgIcon('<circle cx="17" cy="17" r="4.5" fill="#fff"/>', "#F59E0B") : svgIcon('<rect x="11.5" y="11.5" width="11" height="11" rx="1.5" fill="#fff"/>', "#DC2626"));
 /** A stationary location (one or more episodes at the same place): one marker + a translucent circle of the detection radius. */
 export interface MapStationary { id: string; lat: number; lng: number; radiusM: number; color: string; title: string; label: string }
 
@@ -177,18 +189,18 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       seen.add(r.id);
       const sel = r.id === selectedRouteId;
       const last = r.points[r.points.length - 1];
-      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}`;
+      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}|${!!r.arrows}|${r.endTone ?? ""}|${r.startTitle ?? ""}|${r.endTitle ?? ""}`;
       const cur = multi.current.get(r.id);
       if (cur?.sig === sig) continue;
       cur?.objs.forEach((o) => o.setMap(null));
       const objs: { setMap: (m: google.maps.Map | null) => void }[] = [];
-      const dash = r.dashed ? { strokeOpacity: 0, icons: [{ icon: { path: "M 0,-1 0,1", strokeOpacity: faded ? 0.25 : 1, scale: 3 }, offset: "0", repeat: "12px" }] } : {};
       for (const seg of segmentsOf(r.points, gapMs)) {
         if (seg.length < 2) continue;
         // A run of segments with the same day colour and the same kind; a pair the road service could not resolve (`sampled`) is dashed.
-        const dashed = { strokeOpacity: 0, icons: [{ icon: { path: "M 0,-1 0,1", strokeOpacity: faded ? 0.25 : 1, scale: 3 }, offset: "0", repeat: "12px" }] };
         const line = (pts: typeof seg, color: string, sampled: boolean) => {
-          const pl = new google.maps.Polyline({ map, path: pts.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: color, strokeOpacity: faded ? 0.25 : 0.9, strokeWeight: sel ? 6 : 4, clickable: true, zIndex: sel ? 8 : 5, ...(r.dashed ? dash : {}), ...(sampled ? dashed : {}) });
+          const dashed = !!r.dashed || sampled; // the colour-exhausted variant, or an unmatched chord
+          const icons = lineIcons({ dashed, arrows: !!r.arrows && !sampled, faded, arrowPath: google.maps.SymbolPath.FORWARD_CLOSED_ARROW });
+          const pl = new google.maps.Polyline({ map, path: pts.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: color, strokeOpacity: dashed ? 0 : faded ? 0.25 : 0.9, strokeWeight: r.arrows && !sampled ? 5 : sel ? 6 : 4, clickable: true, zIndex: sel ? 8 : 5, ...(icons.length ? { icons: icons as unknown as google.maps.IconSequence[] } : {}) });
           // Click -> the nearer drawn piece (two consecutive vertices): its middle time lies inside exactly one recorded pair.
           pl.addListener("click", (e: google.maps.PolyMouseEvent) => {
             const cb = pickSegRef.current;
@@ -210,7 +222,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
         };
         for (const run of splitRuns(seg as (typeof seg[number] & { sampled?: boolean; break?: boolean })[], (at) => (r.colorOf ? r.colorOf(at) : r.color), !!r.hideSampled)) line(run.pts, run.color, run.sampled);
       }
-      const end = (p: { lat: number; lng: number }, text: string) => new google.maps.Marker({ map, position: p, zIndex: 45, title: `${r.label} · ${text === "S" ? "Start" : "End"}`, label: { text, color: "#fff", fontSize: "10px", fontWeight: "700" }, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 9, fillColor: r.color, fillOpacity: 1, strokeColor: text === "S" ? "#16A34A" : "#DC2626", strokeWeight: 3 } });
+      const end = (p: { lat: number; lng: number }, text: string) => new google.maps.Marker({ map, position: p, zIndex: 45, clickable: false, title: text === "S" ? (r.startTitle ?? `${r.label} · Start`) : (r.endTitle ?? `${r.label} · End`), icon: text === "S" ? START_ICON() : END_ICON(r.endTone ?? "stop") });
       if (r.start) objs.push(end(r.start, "S"));
       if (r.end) objs.push(end(r.end, "E"));
       if (sel) {

@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { ROAD_DISCLOSURE, roadLabel, type RoadScopeState } from "@/lib/api/recceSessions";
 import { ROAD_MAX_SESSIONS } from "@/lib/road-scope";
 import { REASON_LABEL } from "@/lib/tracking-segment";
@@ -9,67 +11,63 @@ import type { scopeCoverage } from "@/lib/tracking-playback";
 const n = (v: number, one: string) => `${v} ${one}${v === 1 ? "" : "s"}`;
 
 /**
- * Estimated Road Route of the VISIBLE scope (selected sessions and day): load button with the dry-run upper bound, then honest coverage.
- * "Not loaded for this selection" and "Loaded, no road match" are different states. The "Show unmatched GPS lines" switch only changes
- * drawing; it never changes coverage and never sends a request.
+ * Estimated Road Route status of the loaded scope: ONE compact line (what is loaded, road coverage, Partial / Complete) plus an on-demand
+ * "Coverage details" dialog that keeps every diagnostic (gaps, reasons, travel-mode assumptions, limits). Nothing here sends a request by
+ * itself; "Load again" (new GPS points arrived) is the only action and is an explicit click. Unmatched GPS lines are never drawn here.
  */
-export function RoadCoverageNote({ road, cov, scope, outdated, showUnmatched, onShowUnmatched, onView }: {
+export function CoverageStatus({ road, cov, scope, outdated, perPerson = false, note = null, sampledOnly = false }: {
   road: RoadScopeState; cov: ReturnType<typeof scopeCoverage>; scope: string; outdated: boolean;
-  showUnmatched: boolean; onShowUnmatched: (v: boolean) => void; onView: (v: "clean" | "raw") => void;
+  /** Several people: each is loaded and confirmed separately (toolbar), so "Load again" is not offered here. */
+  perPerson?: boolean;
+  /** Extra limitation shown in the details (for example the thinned-drawing note). */
+  note?: string | null;
+  /** The server has road estimation off: the map shows the cleaned GPS samples. */
+  sampledOnly?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   const answers = [...road.data.values()];
-  const basis = (k: "ASSUMED" | "PUBLIC_TRANSPORT_ESTIMATE") => answers.some((r) => (r.coverage?.roadByBasis?.[k] ?? 0) > 0);
   const issues = [...new Set(answers.flatMap((r) => (r.issue ? [r.issue] : [])))];
+  const budget = issues.includes("DAILY_BUDGET_REACHED");
   const missing = road.asked - road.loaded;
   const busy = road.loading;
-  const { plan } = road;
-  const views = (
-    <>
-      <button type="button" onClick={() => onView("clean")} className="rounded border border-[#E5E7EB] bg-white px-2 py-0.5 text-[#374151]">Cleaned GPS</button>
-      <button type="button" onClick={() => onView("raw")} className="rounded border border-[#E5E7EB] bg-white px-2 py-0.5 text-[#374151]">Raw GPS</button>
-    </>
-  );
+  const partial = cov.unresolved > 0 || missing > 0;
+  const basis = (k: "ASSUMED" | "PUBLIC_TRANSPORT_ESTIMATE") => answers.some((r) => (r.coverage?.roadByBasis?.[k] ?? 0) > 0);
   const skipped = [
     cov.notAttempted.cap ? `${cov.notAttempted.cap} over the limit of one load` : "", cov.notAttempted.budget ? `${cov.notAttempted.budget} daily budget used up` : "",
-    cov.notAttempted.stopped ? `${cov.notAttempted.stopped} stopped after a service failure` : "", cov.notAttempted.noBasis ? `${cov.notAttempted.noBasis} no travel basis` : "",
+    cov.notAttempted.stopped ? `${cov.notAttempted.stopped} stopped after a service failure` : "", cov.notAttempted.noBasis ? `${cov.notAttempted.noBasis} no bike travel basis` : "",
   ].filter(Boolean);
   const failed = Object.entries(cov.failed).sort((a, b) => b[1] - a[1]);
+
+  const line = sampledOnly ? "Sampled GPS route · road estimate is off"
+    : road.loaded === 0 ? "Estimated route not loaded for this selection"
+    : `Estimated route · ${cov.percent != null ? `${cov.percent}% road coverage` : "no moving segment"} · ${partial ? "Partial" : "Complete"}${missing > 0 ? ` · ${road.loaded} of ${road.asked} sessions loaded` : ""}${budget ? " · daily request budget used" : ""}`;
   return (
-    <div className="space-y-1 text-[11px] text-[#6B7280]">
-      {missing > 0 ? (
-        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg bg-[#EFF6FF] p-2 text-xs text-[#1E3A8A]">
-          <span><b>Not loaded for this selection</b> · {scope}{road.loaded ? ` (${missing} of ${road.asked} sessions)` : ""}. Unmatched GPS lines are hidden; switch them on below (dashed sampled GPS), or view the recorded samples:</span>{views}
-          {plan.failed ? <span className="text-[#B91C1C]">The request estimate is not available; please reopen this view.</span>
-            : !plan.ready ? <span>Estimating requests…</span>
-            : plan.windows === 0 ? <span>No road to estimate: no moving GPS segment here{plan.gaps ? ` (${n(plan.gaps, "GPS gap")}, never joined)` : ""}.</span>
-            : <>
-                <span>{n(plan.eligible, "moving segment")}, {n(plan.gaps, "GPS gap")}. One load sends at most <b>{n(plan.upperBound, "Google Routes request")}</b>{plan.upperBound < plan.windows ? ` of the ${plan.windows} needed` : ""} (limit {plan.buildCap} per session per load, {plan.remainingToday} left today).</span>
-                <Button size="sm" loading={busy} disabled={busy || plan.upperBound === 0} onClick={() => void road.load()}>Load estimated road route</Button>
-              </>}
-          {road.failed && !busy ? <span className="text-[#B91C1C]">The road route could not be loaded.</span> : null}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-[#6B7280]" role="status">
+      <span>{line}</span>
+      {outdated && !perPerson ? (
+        <Button size="sm" variant="outline" loading={busy} disabled={busy || road.againPlan.upperBound === 0} onClick={() => void road.load(true)} title="New GPS points were recorded after this was loaded">Load again (at most {n(road.againPlan.upperBound, "request")})</Button>
+      ) : null}
+      <button type="button" className="ml-auto font-semibold text-[#2563EB] hover:underline" onClick={() => setOpen(true)}>Coverage details</button>
+      <Modal open={open} onOpenChange={setOpen} title="Coverage details" description={scope}>
+        <div className="space-y-2 text-xs text-[#374151]">
+          {sampledOnly ? <p>The road estimate is switched off on the server, so the map draws the cleaned GPS samples as recorded. Gaps with no GPS are never joined.</p> : road.loaded === 0 ? <p>No estimated road route is loaded for this selection yet. Use <b>Load estimated road route</b> above the map.</p> : (
+            <>
+              <p><b>{roadLabel(answers)}</b> · {cov.road} of {cov.moving} moving segments matched to roads{cov.percent != null ? ` (${cov.percent}%)` : ""} · {n(cov.gaps, "GPS gap")} (never joined){missing ? ` · ${road.loaded} of ${road.asked} sessions loaded` : ""}</p>
+              {basis("ASSUMED") ? <p>Travel mode was not recorded for some segments: a two-wheeler road is assumed.</p> : null}
+              {basis("PUBLIC_TRANSPORT_ESTIMATE") ? <p>Ordinary roads are estimated for public transport (not proof of the vehicle).</p> : null}
+              {skipped.length ? <p>Not attempted: {skipped.join(" · ")}.</p> : null}
+              {failed.length ? <p>Attempted, not matched: {failed.map(([k, v]) => `${REASON_LABEL[k] ?? k} ${v}`).join(" · ")}.</p> : null}
+              {cov.unknown ? <p>Not matched, reason not recorded: {cov.unknown}.</p> : null}
+              {cov.unresolved ? <p>Segments without a matched road are not drawn on the map (no straight line is shown for them), and a GPS gap is never joined. Hiding them does not change this coverage.</p> : null}
+              {issues.map((x) => <p key={x} className="text-[#B45309]">Road service: {x === "DAILY_BUDGET_REACHED" ? "today's request budget is used up" : x}.</p>)}
+              {road.overLimit > 0 ? <p className="text-[#B45309]">Only the first {ROAD_MAX_SESSIONS} sessions of a selection can be estimated; {n(road.overLimit, "session")} stay unloaded.</p> : null}
+              {outdated ? <p>New GPS points were recorded after this was loaded.</p> : road.failed ? <p>The last reload failed; the earlier result is shown.</p> : null}
+              {note ? <p>{note}</p> : null}
+            </>
+          )}
+          <p className="text-[#6B7280]">{ROAD_DISCLOSURE} Replay animates the loaded road lines only; it is not the recorded timing or speed of the journey.</p>
         </div>
-      ) : null}
-      {/* Drawing only: never sends a request and never changes coverage. */}
-      <label className="inline-flex items-center gap-1 text-[#374151]"><input type="checkbox" checked={showUnmatched} onChange={(e) => onShowUnmatched(e.target.checked)} />Show unmatched GPS lines (dashed)</label>
-      {road.overLimit > 0 ? <p className="text-[#B45309]">Only the first {ROAD_MAX_SESSIONS} visible sessions can be estimated; {n(road.overLimit, "session")} stay sampled GPS and are not counted below. Choose one session to estimate it.</p> : null}
-      {road.loaded > 0 ? (
-        <>
-          {!busy && cov.road === 0 && cov.moving > 0 ? <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg bg-[#FFFBEB] p-2 text-xs text-[#92400E]">Loaded, no road match: no estimated road route available for this selection.{views}</div> : null}
-          {!busy && cov.moving === 0 ? <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg bg-[#F9FAFB] p-2 text-xs">Loaded: no moving GPS segment in this selection.{views}</div> : null}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span><b className="text-[#374151]">{roadLabel(answers)}</b> · {scope}{missing ? ` · ${road.loaded} of ${road.asked} sessions loaded` : ""}: {cov.road} of {cov.moving} moving segments matched to roads{cov.percent != null ? ` (${cov.percent}%)` : ""} · {n(cov.gaps, "GPS gap")} (not joined){basis("ASSUMED") ? " · travel mode not recorded: two-wheeler assumed" : ""}{basis("PUBLIC_TRANSPORT_ESTIMATE") ? " · ordinary roads estimated for public transport (not proof of the vehicle)" : ""}</span>
-          </div>
-          {skipped.length ? <p>Not attempted: {skipped.join(" · ")}.</p> : null}
-          {failed.length ? <p>Attempted, not matched: {failed.map(([k, v]) => `${REASON_LABEL[k]} ${v}`).join(" · ")}.</p> : null}
-          {cov.unknown ? <p>Not matched, reason not recorded: {cov.unknown}.</p> : null}
-          {cov.unresolved ? <p>Unmatched lines are hidden unless the switch is on; hiding them does not change coverage. A GPS gap is never joined.</p> : null}
-          {issues.map((x) => <p key={x} className="text-[#B45309]">Road service: {x === "DAILY_BUDGET_REACHED" ? "today's request budget is used up" : x}.</p>)}
-          {outdated || issues.length || (road.failed && missing === 0) ? (
-            <p className="flex flex-wrap items-center gap-2">{outdated ? "New GPS points were recorded after this was loaded. " : road.failed ? "The last reload failed; the earlier result is shown. " : ""}<Button size="sm" variant="outline" loading={busy} disabled={busy || road.againPlan.upperBound === 0} onClick={() => void road.load(true)}>Load again (at most {n(road.againPlan.upperBound, "request")})</Button></p>
-          ) : null}
-        </>
-      ) : null}
-      <p>{ROAD_DISCLOSURE}</p>
+      </Modal>
     </div>
   );
 }
