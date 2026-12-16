@@ -25,7 +25,7 @@ function markerIcon(color: string, gap: boolean): google.maps.Symbol {
   return { path: google.maps.SymbolPath.CIRCLE, scale: 11, fillColor: color, fillOpacity: 1, strokeColor: gap ? "#F97316" : "#102449", strokeWeight: 3 };
 }
 
-export function RoutePlayback({ map, tracks, day, scopeKey, onActiveChange, road = false }: {
+export function RoutePlayback({ map, tracks, day, scopeKey, onActiveChange, road = false, hiddenChords = false }: {
   map: google.maps.Map | null;
   tracks: Track[];
   day: string | null;
@@ -35,6 +35,8 @@ export function RoutePlayback({ map, tracks, day, scopeKey, onActiveChange, road
   onActiveChange?: (scope: string | null) => void;
   /** The tracks carry the estimated road path between recorded points (label changes; recorded points are unchanged). */
   road?: boolean;
+  /** Unmatched GPS lines are hidden in the road view: the marker jumps over them instead of moving along a straight chord. */
+  hiddenChords?: boolean;
 }) {
   const [status, setStatus] = useState<Status>("idle");
   const [runScope, setRunScope] = useState<string | null>(null);
@@ -178,7 +180,7 @@ export function RoutePlayback({ map, tracks, day, scopeKey, onActiveChange, road
       </div>
       <input type="range" min={0} max={Math.max(1, st === "idle" ? preview.virtualMs : ui.max)} step={1000} value={st === "idle" ? 0 : ui.v} disabled={st === "idle"} onChange={(e) => seek(Number(e.target.value))} className="mt-2 w-full accent-[#2563EB]" aria-label="Playback timeline" />
       <p className="text-[11px] text-[#6B7280]" title={DAY_RULE}>{road ? "Estimated Road Route between recorded GPS points (reconstructed by a road service; the person may have taken another road). Unmatched segments stay straight lines. Replays only the points already loaded." : "Sampled GPS path (straight line between recorded points). Replays only the points already loaded; not a road route."}</p>
-      {st !== "idle" && ui.gaps.length ? <p className="mt-1 rounded-lg bg-[#FFFBEB] px-2 py-1 text-[11px] text-[#92400E]">GPS gap — no recorded points{ui.gaps.length > 1 || tracks.length > 1 ? ` for ${ui.gaps.join(", ")}` : ""}. The marker waits at the last point and jumps to the next recorded point (no movement is drawn across the gap).</p> : null}
+      {st !== "idle" && ui.gaps.length ? <p className="mt-1 rounded-lg bg-[#FFFBEB] px-2 py-1 text-[11px] text-[#92400E]">{hiddenChords ? "No line here (GPS gap or a segment without a road match; unmatched lines are hidden)" : "GPS gap — no recorded points"}{ui.gaps.length > 1 || tracks.length > 1 ? ` for ${ui.gaps.join(", ")}` : ""}. The marker waits and jumps to the next drawn point (no movement is drawn across it).</p> : null}
     </div>
   );
 }

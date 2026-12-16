@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Activity, CheckCircle2, Clock3, Download, MapPin, Route, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { EmptyState } from "@/components/ui/states";
+import { EmptyState, ErrorState } from "@/components/ui/states";
 import { downloadSessionsExcel, useRecceSessions, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
 import { OverallTracking } from "./overall-tracking";
 import { SessionTracking } from "./session-tracking";
@@ -96,7 +96,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
           <Button loading={busy} onClick={async () => { setBusy(true); try { await downloadSessionsExcel(projectId, projectCode, f); } finally { setBusy(false); } }}><Download className="size-4" aria-hidden />Export Excel</Button>
         </div>
         {(f.from || f.to) && d ? <p className="mb-2 text-xs text-[#6B7280]">Dates are UTC days. A session counts when it overlaps the range; only the time inside the range is added to the total and the Duration column, and the full session length is shown below it when different. Excel uses the same filters.</p> : null}
-        {q.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : q.isError ? <p className="text-sm text-[#B91C1C]">Could not load the recce sessions.</p> : !d || d.items.length === 0 ? (
+        {q.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recce sessions" /> : !d || d.items.length === 0 ? (
           <EmptyState title="No recce sessions" description={filtered ? "No session matches these filters." : "A session appears here when a person presses Start on this project in the mobile app."} />
         ) : (
           <>

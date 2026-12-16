@@ -28,7 +28,8 @@ const DAY_MS = 24 * 3600_000;
 /** Day 01 orange, Day 02 blue, Day 03 green, Day 04 purple, Day 05 teal, then an accessible extension (cycled when exhausted). */
 export const DAY_COLORS = ["#F97316", "#2563EB", "#16A34A", "#9333EA", "#0D9488", "#DB2777", "#CA8A04", "#4F46E5", "#DC2626", "#0891B2", "#65A30D", "#7C2D12"];
 
-export interface TrackPoint { at: string; lat: number; lng: number }
+/** `endAt`: estimated road vertices only = the END point time of their recorded pair, so the whole pair stays in that point's day. */
+export interface TrackPoint { at: string; lat: number; lng: number; endAt?: string }
 export interface Track {
   id: string;
   label: string;
@@ -83,8 +84,8 @@ export function scopeRuns<P extends TrackPoint>(points: P[], day: string | null)
   for (let i = 0; i < points.length; i++) {
     const p = points[i]!;
     const prev = i > 0 ? points[i - 1]! : null;
-    const inDay = day === null || dayKeyIST(p.at) === day;
-    if (prev && inDay && !gapBetween(prev, p)) {
+    const inDay = day === null || dayKeyIST(p.endAt ?? p.at) === day;
+    if (prev && inDay && !gapBetween(prev, p) && !(p as { break?: boolean }).break) {
       if (cur && cur[cur.length - 1] === prev) cur.push(p);
       else { cur = [prev, p]; runs.push(cur); }
     } else if (inDay) {
@@ -178,72 +179,127 @@ export const intervalsInScope = <I extends { from: string; to: string }>(interva
 
 export interface RoadSeg { fromAt: string; toAt: string; kind: "ROAD" | "UNRESOLVED" | "STATIONARY"; roadM: number | null; path: [number, number][] | null }
 
+/** Two snapped road legs are drawn as ONE line only when they really meet (provider polylines are precise to about 1 m). */
+export const ROAD_JOIN_M = 2;
+/** A drawn vertex: `estimated` = provider road geometry, `sampled` = the straight chord ENDING here is sampled GPS, `break` = no line from the previous vertex. */
+export type DrawnFlags = { endAt?: string; estimated?: true; sampled?: true; break?: true };
+
 /**
- * The drawn line with the estimated road path between two RECORDED consecutive points. Inserted vertices carry `estimated: true` and
- * a time interpolated along the path (so playback moves on the road, never across buildings); the recorded points themselves are
- * returned unchanged and in order. A pair without a ROAD segment (unresolved, jitter, thinned line) stays a straight line; a GPS
- * gap is never touched (no segment exists for it).
+ * The line drawn in the Estimated Road Route view. Only ACCEPTED provider geometry is drawn solid, exactly as returned (first to last
+ * vertex): the raw GPS endpoints of a matched pair are never added to it (a raw point can sit up to the snap limit away from the road,
+ * which drew a spike out to the sample and back). Road vertices carry `estimated: true`, `endAt` (the pair's END time, for the day rule) and
+ * a time interpolated along the path. Two legs are joined only when they share an endpoint (within ROAD_JOIN_M); otherwise the next leg
+ * starts a new line (`break`). A pair without accepted geometry is a straight chord between its two RECORDED points (`sampled` on its
+ * end point; the map hides it unless asked) that never touches a road line. Idle (stationary) pairs are not drawn (idle markers show them);
+ * a GPS gap has no segment and is split by time. The recorded points stay the input: markers, popup and Cleaned / Raw GPS use them.
  */
-export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSeg[] | null | undefined): (P & { estimated?: true; sampled?: true })[] {
-  if (!segments?.length || points.length < 2) return points;
-  const byPair = new Map(segments.filter((s) => s.kind === "ROAD" && s.path && s.path.length > 2).map((s) => [`${ms(s.fromAt)}|${ms(s.toAt)}`, s]));
-  // Every drawn pair WITHOUT an accepted road (unresolved, not requested, or a thinned pair the server never saw) is a sampled chord:
-  // its END point carries `sampled`, so the map can dash or hide it. Stationary jitter pairs are not chords (drawn at one place).
-  const stationary = new Set(segments.filter((s) => s.kind === "STATIONARY").map((s) => `${ms(s.fromAt)}|${ms(s.toAt)}`));
-  const out: (P & { estimated?: true; sampled?: true })[] = [points[0]!];
+export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSeg[] | null | undefined): (P & DrawnFlags)[] {
+  if (!segments || points.length < 2) return points; // an empty answer is still an answer: its pairs are sampled chords
+  const pairKey = (x: string, y: string) => `${ms(x)}|${ms(y)}`;
+  const byPair = new Map(segments.filter((s) => s.kind === "ROAD" && s.path && s.path.length >= 2).map((s) => [pairKey(s.fromAt, s.toAt), s]));
+  const stationary = new Set(segments.filter((s) => s.kind === "STATIONARY").map((s) => pairKey(s.fromAt, s.toAt)));
+  const out: (P & DrawnFlags)[] = [];
+  const last = () => out[out.length - 1];
+  /** The recorded point `a` as the start of a chord (added once; never joined to a road line). */
+  const rawStart = (a: P) => { const l = last(); if (!l || l.estimated || l.at !== a.at || l.lat !== a.lat || l.lng !== a.lng) out.push(l ? { ...a, break: true } : a); };
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!;
-    const seg = byPair.get(`${ms(a.at)}|${ms(b.at)}`);
+    const key = pairKey(a.at, b.at);
+    const seg = byPair.get(key);
     if (seg?.path) {
-      const inner = seg.path.slice(1, -1).map(([lat, lng]) => ({ lat, lng }));
-      const chain = [a, ...inner, b];
-      const lens = chain.slice(1).map((p, k) => haversineM(chain[k]!, p));
-      const total = lens.reduce((n, x) => n + x, 0) || 1;
+      const path = seg.path.map(([lat, lng]) => ({ lat, lng }));
+      const lens = path.slice(1).map((p, k) => haversineM(path[k]!, p));
+      const total = lens.reduce((n, x) => n + x, 0);
       const t0 = ms(a.at), dt = ms(b.at) - t0;
       let run = 0;
-      inner.forEach((p, k) => {
-        run += lens[k]!;
-        out.push({ ...a, lat: p.lat, lng: p.lng, at: new Date(t0 + (dt * run) / total).toISOString(), estimated: true });
+      const verts = path.map((p, k) => {
+        if (k) run += lens[k - 1]!;
+        const t = k === path.length - 1 ? ms(b.at) : total ? t0 + (dt * run) / total : t0 + (dt * k) / (path.length - 1);
+        return { ...a, lat: p.lat, lng: p.lng, at: new Date(t).toISOString(), endAt: b.at, estimated: true } as P & DrawnFlags;
       });
+      const l = last();
+      if (l?.estimated && haversineM(l, verts[0]!) <= ROAD_JOIN_M) verts.shift(); // continuous with the previous leg: one line
+      else if (l) verts[0]!.break = true; // independently snapped (or after a chord): a new line, never a connector
+      out.push(...verts);
+    } else if (stationary.has(key)) {
+      rawStart(a);
+      out.push({ ...b, break: true });
+    } else {
+      rawStart(a);
+      out.push({ ...b, sampled: true });
     }
-    out.push(!seg?.path && !stationary.has(`${ms(a.at)}|${ms(b.at)}`) ? { ...b, sampled: true } : b);
   }
   return out;
 }
 
+/** Playback with unmatched lines hidden: a sampled chord is not replayed as movement (the marker jumps, like across a gap). */
+export const hideSampledChords = <P extends TrackPoint & { sampled?: true; break?: true }>(points: P[]): P[] => points.map((p) => (p.sampled ? { ...p, sampled: undefined, break: true as const } : p));
+
+/** Recorded samples that get a small marker on the selected route: never road geometry and never an idle member; none in road view. */
+export const routeMarkerPoints = <P extends { estimated?: boolean; episodeId?: string | null }>(points: P[], pointMarkers: boolean) => (pointMarkers ? points.filter((p) => !p.estimated && !p.episodeId) : []);
+
 /** Road view without any road answer for a track (not loaded / not asked): every pair is a sampled chord, never a matched road. */
 export const allSampled = <P extends TrackPoint>(points: P[]): (P & { sampled?: true })[] => points.map((p, i) => (i ? { ...p, sampled: true as const } : p));
 
-/** Coverage of the VISIBLE scope (selected sessions, selected IST day by END point): matched, unmatched by reason, idle pairs, gaps. */
-export function scopeCoverage(list: { segments: (RoadSeg & { reason?: string | null })[]; gaps: { fromAt: string; toAt: string }[] }[], day: string | null) {
+/** Reasons that mean "never sent to the road service", and the group each one is reported in. */
+const NOT_ATTEMPTED: Record<string, "cap" | "budget" | "stopped" | "noBasis"> = { NOT_REQUESTED: "cap", DAILY_BUDGET: "budget", NOT_BIKE_JOURNEY: "noBasis" };
+/** Failure reasons the server verified for a pair it really sent. Anything else is "unknown": never guessed. */
+const VERIFIED = new Set(["SERVICE_FAILED", "NO_ROAD_FOUND", "IMPLAUSIBLE", "INVALID_GEOMETRY", "SNAP_TOO_FAR"]);
+
+/**
+ * Coverage of the VISIBLE, LOADED scope (selected sessions, selected IST day by END point). moving = road + notAttempted + failed + unknown;
+ * GPS gaps and idle pairs are counted apart. Pairs outside the scope, and scopes not loaded yet, are never counted here.
+ */
+export function scopeCoverage(list: { segments: (RoadSeg & { reason?: string | null; attempted?: boolean })[]; gaps: { fromAt: string; toAt: string }[] }[], day: string | null) {
   const inDay = (iso: string) => day === null || dayKeyIST(iso) === day;
-  let road = 0, unresolved = 0, stationary = 0, gaps = 0;
-  const reasons: Record<string, number> = {};
+  let road = 0, unresolved = 0, stationary = 0, gaps = 0, unknown = 0;
+  const notAttempted = { cap: 0, budget: 0, stopped: 0, noBasis: 0 };
+  const failed: Record<string, number> = {};
   for (const r of list) {
     for (const s of r.segments) {
       if (!inDay(s.toAt)) continue;
-      if (s.kind === "ROAD") road++;
-      else if (s.kind === "STATIONARY") stationary++;
-      else { unresolved++; const k = s.reason ?? "UNKNOWN"; reasons[k] = (reasons[k] ?? 0) + 1; }
+      if (s.kind === "ROAD") { road++; continue; }
+      if (s.kind === "STATIONARY") { stationary++; continue; }
+      unresolved++;
+      const why = s.reason ?? "";
+      if (NOT_ATTEMPTED[why]) notAttempted[NOT_ATTEMPTED[why]!]++;
+      else if (s.attempted === false) notAttempted.stopped++; // the build stopped after a service failure before this pair was sent
+      else if (VERIFIED.has(why)) failed[why] = (failed[why] ?? 0) + 1;
+      else unknown++;
     }
     gaps += r.gaps.filter((g) => inDay(g.toAt)).length;
   }
-  return { road, unresolved, stationary, gaps, reasons, moving: road + unresolved, percent: road + unresolved ? Math.round((road / (road + unresolved)) * 100) : null };
+  const moving = road + unresolved;
+  return { road, unresolved, stationary, gaps, notAttempted, failed, unknown, moving, percent: moving ? Math.round((road / moving) * 100) : null };
+}
+
+/** Splits a route where no GPS came for longer than `gapMs`: the parts are drawn separately, the gap is never a straight "travel" line. */
+export function segmentsOf<P extends { at: string }>(points: P[], gapMs: number) {
+  const out: P[][] = [];
+  let cur: P[] = [];
+  for (const p of points) {
+    const prev = cur[cur.length - 1];
+    if (prev && ms(p.at) - ms(prev.at) > gapMs) { out.push(cur); cur = []; }
+    cur.push(p);
+  }
+  if (cur.length) out.push(cur);
+  return out;
 }
 
 /**
  * Splits ONE gap-free run of drawn points into polylines: a new polyline wherever the day colour or the matched / sampled kind changes.
  * With `hideSampled`, a sampled chord is left out and ENDS the polyline (the next starts at its far end): roads on either side are never joined.
+ * A vertex with `break` (independently snapped leg, idle pair, start of a chord) also starts a new polyline: nothing is drawn up to it.
  */
-export function splitRuns<P extends { at: string; sampled?: boolean }>(seg: P[], colorAt: (at: string) => string, hideSampled: boolean) {
+export function splitRuns<P extends { at: string; endAt?: string; sampled?: boolean; break?: boolean }>(seg: P[], colorAt: (at: string) => string, hideSampled: boolean) {
   const out: { pts: P[]; color: string; sampled: boolean }[] = [];
   if (seg.length < 2) return out;
-  const styleOf = (p: P) => ({ col: colorAt(p.at), sampled: !!p.sampled });
+  const styleOf = (p: P) => ({ col: colorAt(p.endAt ?? p.at), sampled: !!p.sampled });
   let cur = [seg[0]!];
   let st = styleOf(seg[1]!);
   for (let i = 1; i < seg.length; i++) {
     const c = styleOf(seg[i]!);
-    if (hideSampled && c.sampled) { if (cur.length > 1) out.push({ pts: cur, color: st.col, sampled: st.sampled }); cur = [seg[i]!]; st = i + 1 < seg.length ? styleOf(seg[i + 1]!) : c; continue; }
+    if (seg[i]!.break || (hideSampled && c.sampled)) { if (cur.length > 1) out.push({ pts: cur, color: st.col, sampled: st.sampled }); cur = [seg[i]!]; st = i + 1 < seg.length ? styleOf(seg[i + 1]!) : c; continue; }
     if (c.col !== st.col || c.sampled !== st.sampled) { out.push({ pts: cur, color: st.col, sampled: st.sampled }); cur = [seg[i - 1]!]; st = c; }
     cur.push(seg[i]!);
   }

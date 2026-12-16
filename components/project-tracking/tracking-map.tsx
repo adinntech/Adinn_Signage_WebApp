@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/allocation/google-map-view";
-import { splitRuns } from "@/lib/tracking-playback";
+import { routeMarkerPoints, segmentsOf, splitRuns } from "@/lib/tracking-playback";
 
 /**
  * The Project Live Tracking map. One map instance for the whole screen: it is created once, markers and the route line are updated in
@@ -17,7 +17,7 @@ export type MapCommand = { kind: "fit" | "person" | "shop" | "route" | "area"; i
 /** One session's own route (Track Overall). Never joined to another session; a gap longer than `gapMs` is not drawn as travel. */
 export interface MapRoute {
   id: string; color: string; label: string; dashed?: boolean;
-  points: { lat: number; lng: number; accuracy: number; at: string; episodeId?: string | null }[];
+  points: { lat: number; lng: number; accuracy: number; at: string; endAt?: string; episodeId?: string | null }[];
   start: { lat: number; lng: number } | null; end: { lat: number; lng: number } | null;
   /** All Days: colour of each segment by its END point (day colour). `colorKey` must change whenever the mapping changes. */
   colorOf?: (at: string) => string; colorKey?: string;
@@ -66,18 +66,6 @@ function near(a: MapShop, b: MapShop) {
 }
 
 const NO_ROUTES: MapRoute[] = [];
-/** Splits a route where no GPS came for longer than `gapMs`: the parts are drawn separately, the gap is never a straight "travel" line. */
-export function segmentsOf(points: MapRoute["points"], gapMs: number) {
-  const out: MapRoute["points"][] = [];
-  let cur: MapRoute["points"] = [];
-  for (const p of points) {
-    const prev = cur[cur.length - 1];
-    if (prev && +new Date(p.at) - +new Date(prev.at) > gapMs) { out.push(cur); cur = []; }
-    cur.push(p);
-  }
-  if (cur.length) out.push(cur);
-  return out;
-}
 
 function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, stationary = NO_STATIONARY, onPickStationary }: Props) {
   const box = useRef<HTMLDivElement>(null);
@@ -189,7 +177,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       seen.add(r.id);
       const sel = r.id === selectedRouteId;
       const last = r.points[r.points.length - 1];
-      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}`;
+      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}`;
       const cur = multi.current.get(r.id);
       if (cur?.sig === sig) continue;
       cur?.objs.forEach((o) => o.setMap(null));
@@ -220,16 +208,14 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
           });
           objs.push(pl);
         };
-        for (const run of splitRuns(seg as (typeof seg[number] & { sampled?: boolean })[], (at) => (r.colorOf ? r.colorOf(at) : r.color), !!r.hideSampled)) line(run.pts, run.color, run.sampled);
+        for (const run of splitRuns(seg as (typeof seg[number] & { sampled?: boolean; break?: boolean })[], (at) => (r.colorOf ? r.colorOf(at) : r.color), !!r.hideSampled)) line(run.pts, run.color, run.sampled);
       }
       const end = (p: { lat: number; lng: number }, text: string) => new google.maps.Marker({ map, position: p, zIndex: 45, title: `${r.label} · ${text === "S" ? "Start" : "End"}`, label: { text, color: "#fff", fontSize: "10px", fontWeight: "700" }, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 9, fillColor: r.color, fillOpacity: 1, strokeColor: text === "S" ? "#16A34A" : "#DC2626", strokeWeight: 3 } });
       if (r.start) objs.push(end(r.start, "S"));
       if (r.end) objs.push(end(r.end, "E"));
-      if (sel && r.pointMarkers !== false) {
-        for (const p of r.points) {
-          // Only RECORDED samples get a marker: estimated road vertices are geometry, never GPS evidence (they caused the dense dots).
-          if ((p as { estimated?: boolean }).estimated) continue;
-          if (p.episodeId) continue; // a stationary episode is shown by its own marker and circle, not by every jitter point
+      if (sel) {
+        // Only RECORDED samples get a marker (routeMarkerPoints): estimated road vertices are geometry, never GPS evidence; road view draws none.
+        for (const p of routeMarkerPoints(r.points as (typeof r.points[number] & { estimated?: boolean })[], r.pointMarkers !== false)) {
           objs.push(new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 20, title: `${new Date(p.at).toLocaleString()} · ±${Math.round(p.accuracy)} m`, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 3, fillColor: r.color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 1 } }));
           objs.push(new google.maps.Circle({ map, center: { lat: p.lat, lng: p.lng }, radius: p.accuracy, strokeColor: r.color, strokeOpacity: 0.3, strokeWeight: 1, fillColor: r.color, fillOpacity: 0.05, clickable: false }));
         }

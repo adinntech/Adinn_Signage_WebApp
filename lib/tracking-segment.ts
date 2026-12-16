@@ -6,7 +6,7 @@ import { dayKeyIST, haversineM, type DayInfo } from "@/lib/tracking-playback";
  */
 export interface SegPoint { at: string; lat: number; lng: number; accuracy?: number | null; estimated?: boolean; sampled?: boolean }
 export interface SegRoad {
-  fromAt: string; toAt: string; kind: "ROAD" | "UNRESOLVED" | "STATIONARY"; straightM: number; roadM: number | null; reason?: string | null;
+  fromAt: string; toAt: string; kind: "ROAD" | "UNRESOLVED" | "STATIONARY"; attempted?: boolean; straightM: number; roadM: number | null; reason?: string | null;
   mode?: "TWO_WHEELER" | "DRIVE" | null; basis?: "JOURNEY" | "DECLARED_MODE" | "ASSUMED" | "PUBLIC_TRANSPORT_ESTIMATE" | null;
   confidence?: "HIGH" | "ACCEPTABLE" | "LOW" | "REJECTED" | null; snapStartM?: number | null; snapEndM?: number | null; snapToleranceM?: number | null;
 }
@@ -26,7 +26,7 @@ export const BASIS_LABEL: Record<string, string> = {
 };
 export const REASON_LABEL: Record<string, string> = {
   UNKNOWN: "Reason not recorded",
-  NOT_REQUESTED: "Road not requested (limit reached)", SERVICE_FAILED: "Road service unavailable", NO_ROAD_FOUND: "No road found for this pair", IMPLAUSIBLE: "Road rejected: implausible detour or speed",
+  NOT_REQUESTED: "Not attempted: request limit of one load reached", DAILY_BUDGET: "Not attempted: today's request budget is used up", SERVICE_FAILED: "Road service unavailable", NO_ROAD_FOUND: "No road found for this pair", IMPLAUSIBLE: "Road rejected: implausible detour or speed",
   INVALID_GEOMETRY: "Road rejected: invalid geometry", SNAP_TOO_FAR: "Road rejected: too far from the recorded GPS point", NOT_BIKE_JOURNEY: "No travel basis for this interval",
 };
 const CONF: Record<string, string> = { HIGH: "High (still an estimate)", ACCEPTABLE: "Acceptable", LOW: "Low — road starts/ends far from the recorded point", REJECTED: "Rejected" };
@@ -56,7 +56,7 @@ export function segmentDetails(o: { at: string; points: SegPoint[]; segments: Se
     basis: seg?.kind === "ROAD" && seg.basis ? (BASIS_LABEL[seg.basis] ?? seg.basis) : "Not applicable",
     startAccuracyM: a.accuracy != null ? Math.round(a.accuracy) : null, endAccuracyM: b.accuracy != null ? Math.round(b.accuracy) : null,
     roadM: seg?.kind === "ROAD" ? seg.roadM : null, straightM,
-    availability: seg?.kind === "ROAD" ? "Road route available" : seg?.kind === "STATIONARY" ? "Not needed: GPS drift inside the idle radius" : seg ? (REASON_LABEL[seg.reason ?? ""] ?? "Road route unavailable") : "Shown as sampled GPS (road view not used)",
+    availability: seg?.kind === "ROAD" ? "Road route available" : seg?.kind === "STATIONARY" ? "Not needed: GPS drift inside the idle radius" : seg ? (seg.reason === "SERVICE_FAILED" && seg.attempted === false ? "Not attempted: stopped after a road service failure" : REASON_LABEL[seg.reason ?? ""] ?? REASON_LABEL.UNKNOWN!) : "Shown as sampled GPS (no road route loaded for this segment)",
     confidence: seg?.kind === "ROAD" && seg.confidence ? (CONF[seg.confidence] ?? seg.confidence) : null, snap,
   };
 }
