@@ -21,7 +21,9 @@ export interface RecceSession {
   status: "ACTIVE" | "ENDED";
   start: { at: string; gps: SessionGps | null };
   end: { at: string; gps: SessionGps | null; locationUnavailable: { reason: string; attemptedAt: string | null } | null } | null;
-  endKind: "END" | "COMPLETE_END" | "FORCE_END" | null;
+  endKind: "END" | "COMPLETE_END" | "FORCE_END" | "AUTO_END" | null;
+  /** Automatic daily End: `effectiveAt` = the cutoff the duration stops at, `processedAt` = when the server closed it. */
+  autoEnded?: { reason: string; businessDate: string | null; effectiveAt: string; processedAt: string | null; late: boolean } | null;
   forced: { reason: string } | null;
   durationMs: number;
   applicableMs: number;
@@ -37,6 +39,26 @@ export interface SessionsPage {
   items: RecceSession[];
   meta: { page: number; limit: number; total: number };
 }
+export type MonitorStatus = "NOT_STARTED" | "REMINDER_1_SENT" | "REMINDER_2_SENT" | "REMINDER_3_SENT" | "OPERATIONS_ALERT_SENT" | "IN_PROGRESS" | "MANUALLY_ENDED" | "AUTO_ENDED" | "FORCE_ENDED" | "COMPLETED";
+type Stage = { status: "SUBMITTED" | "FAILED" | "SKIPPED"; at: string; reason: string | null } | null;
+export interface StartMonitorRow {
+  person: { id: string; name: string; type: SessionType; vendorName: string | null };
+  startedAt: string | null; startedLate: boolean;
+  reminders: { REMINDER_1: Stage; REMINDER_2: Stage; REMINDER_3: Stage }; escalation: Stage;
+  sessionId: string | null; endedAt: string | null; endKind: string | null;
+  autoEnd: { effectiveAt: string; processedAt: string | null; reason: string; late: boolean } | null;
+  status: MonitorStatus;
+}
+export interface StartMonitor {
+  project: { id: string; code: string; name: string }; date: string; timezone: string;
+  schedule: { REMINDER_1: string; REMINDER_2: string; REMINDER_3: string; ESCALATION: string; autoEnd: string; remindersEnabled: boolean; autoEndEnabled: boolean };
+  summary: { assigned: number; started: number; notStarted: number; operationsAlerts: number; manuallyEnded: number; autoEnded: number; inProgress: number };
+  rows: StartMonitorRow[];
+}
+/** Start reminders / escalation / End source of one business day (IST). Read only; the server decides every status. */
+export const useStartMonitor = (projectId: string | null, date: string | null) =>
+  useQuery({ queryKey: [KEY, "start-monitor", projectId, date], queryFn: () => api<StartMonitor>(`${B(projectId!)}/start-monitor${qs({ date })}`), enabled: !!projectId, refetchInterval: 60_000 });
+
 export interface SessionFilters { personId?: string; type?: SessionType | ""; status?: "ACTIVE" | "ENDED" | ""; from?: string; to?: string; page?: number; limit?: number }
 
 export const useRecceSessions = (projectId: string | null, f: SessionFilters) =>

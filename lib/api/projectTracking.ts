@@ -128,7 +128,7 @@ export interface LifecycleSession {
   startGps: { lat: number; lng: number; accuracy: number; deviceTime: string | null; flags: string[] } | null;
   endedAt: string | null;
   endedBy: string | null;
-  endKind: "END" | "COMPLETE_END" | null;
+  endKind: "END" | "COMPLETE_END" | "FORCE_END" | "AUTO_END" | null;
 }
 export interface PersonLifecycle {
   assignee: { id: string; name: string; role: string };

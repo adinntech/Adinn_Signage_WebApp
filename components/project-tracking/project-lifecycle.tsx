@@ -76,7 +76,7 @@ export function ProjectLifecycles({ projectId }: { projectId: string }) {
                                 <li key={s.id} className="flex flex-wrap gap-x-4 gap-y-0.5">
                                   <span><b>Start</b> {fmtAt(s.startedAt)}{s.startedBy ? ` by ${s.startedBy}` : ""}</span>
                                   <span><Gps g={s.startGps} /></span>
-                                  <span><b>{s.endKind === "COMPLETE_END" ? "Complete & End" : "End"}</b> {s.endedAt ? `${fmtAt(s.endedAt)}${s.endedBy ? ` by ${s.endedBy}` : ""}` : "(active)"}</span>
+                                  <span><b>{s.endKind === "COMPLETE_END" ? "Complete & End" : s.endKind === "AUTO_END" ? "Auto End" : "End"}</b> {s.endedAt ? `${fmtAt(s.endedAt)}${s.endedBy ? ` by ${s.endedBy}` : ""}` : "(active)"}</span>
                                 </li>
                               ))}
                             </ul>

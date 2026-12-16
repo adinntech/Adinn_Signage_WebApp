@@ -7,6 +7,7 @@ import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { downloadSessionsExcel, useRecceSessions, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
 import { OverallTracking } from "./overall-tracking";
+import { StartMonitorPanel } from "./start-monitor";
 import { SessionTracking } from "./session-tracking";
 import { fmtAt } from "./ui";
 import { durationHms } from "@/lib/route-replay";
@@ -62,6 +63,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
 
   return (
     <div className="space-y-4">
+      <StartMonitorPanel projectId={projectId} />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card icon={Timer} label="Total Recce Duration" value={hms(total)} tone="#2563EB" />
         <Card icon={Activity} label="Active Sessions" value={String(d?.summary.active ?? 0)} tone="#B45309" />
@@ -108,7 +110,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
                       <td className="px-3 py-2.5 font-semibold text-[#111827]">{r.person.name}{r.person.vendorName ? <span className="block text-xs font-normal text-[#6B7280]">{r.person.vendorName}</span> : null}</td>
                       <td className="px-3 py-2.5">{r.person.type === "VENDOR" ? "Vendor" : "In-house"}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums" title="At start / at end / now">{r.assignedShops.current}<span className="block text-[11px] text-[#9CA3AF]">{r.assignedShops.atStart ?? "-"} → {r.assignedShops.atEnd ?? "-"}</span></td>
-                      <td className="px-3 py-2.5"><Pill s={r.status === "ACTIVE" ? { label: "Active", color: "#B45309", bg: "#FFFBEB" } : { label: r.endKind === "FORCE_END" ? "Force ended" : r.endKind === "COMPLETE_END" ? "Completed" : "Ended", color: "#475569", bg: "#F1F5F9" }} />
+                      <td className="px-3 py-2.5"><Pill s={r.status === "ACTIVE" ? { label: "Active", color: "#B45309", bg: "#FFFBEB" } : { label: r.endKind === "AUTO_END" ? "AUTO ENDED" : r.endKind === "FORCE_END" ? "Force ended" : r.endKind === "COMPLETE_END" ? "Completed" : "Ended", color: "#475569", bg: "#F1F5F9" }} />
                         {r.status === "ACTIVE" ? <span className="mt-1 block"><Pill s={HEALTH[r.tracking.health]} /></span> : null}
                         {r.longRunning ? <span className="mt-1 block text-[11px] font-semibold text-[#B45309]">Running for a long time</span> : null}</td>
                       <td className="px-3 py-2.5"><div>{fmtAt(r.start.at)}</div><Place g={r.start.gps} none="Location not available" /></td>
