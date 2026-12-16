@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, Search, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
@@ -251,8 +251,16 @@ function SelectList({ id, options, current, onChoose }: { id: string; options: O
             aria-label="Search the list"
             aria-controls={id}
             aria-activedescendant={rows[at] ? optionId(id, at) : undefined}
-            className="h-9 w-full rounded-md bg-muted/60 pl-8 pr-2 text-sm placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-ring"
+            className={cn("h-9 w-full rounded-md bg-muted/60 pl-8 text-sm placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-ring", query ? "pr-9" : "pr-2")}
           />
+          {query && (
+            // Mouse only (tabIndex -1): Enter on a focused button would reach the list's own Enter handler and pick an option.
+            <button type="button" tabIndex={-1} aria-label="Clear search" title="Clear"
+              onClick={(e) => { setQuery(""); setActive(0); e.currentTarget.parentElement?.querySelector("input")?.focus(); }}
+              className="absolute right-3 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+              <X className="size-4" aria-hidden />
+            </button>
+          )}
         </div>
       )}
       <div

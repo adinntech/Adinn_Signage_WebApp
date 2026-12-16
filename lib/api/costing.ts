@@ -25,7 +25,7 @@ export interface CostRates {
 
 export interface LegCalc {
   vendor: { perShopRate: number; normalRate?: number; farRate?: number; far: boolean; farAvailable?: boolean; negotiated: boolean; shopCost: number; other: number; total: number; perShop: number };
-  inHouse: { meals: number; days: number; nights: number; datesAssumed: boolean; routeKm: number; food: number; stay: number; stayAuto?: number; fuel: number; local: number; other: number; subtotal: number; total: number; perShop: number; transport: "BIKE" | "BUS"; suggestedTransport: "BIKE" | "BUS"; lines?: BreakdownLine[]; sharedBy?: number };
+  inHouse: { meals: number; days: number; nights: number; datesAssumed: boolean; routeKm: number; food: number; stay: number; stayAuto?: number; fuel: number; local: number; other: number; subtotal: number; total: number; perShop: number; /** Margin added on the travel cost for the cash advance (suspense); not in `total`. */ suspenseBuffer?: number; transport: "BIKE" | "BUS"; suggestedTransport: "BIKE" | "BUS"; lines?: BreakdownLine[]; sharedBy?: number };
   comparison: { difference: number; inHouseSavingPercent: number; inHouseOverVendorPercent: number; cheaper: Channel };
   flags: { inHouseOverThreshold: boolean; inHouseWorstCase: boolean; inHouseOverVendor: boolean; vendorOverThreshold: boolean };
   needsApproval: Record<Channel, boolean>;
@@ -33,8 +33,16 @@ export interface LegCalc {
   reasons: string[];
 }
 /** One area (normally a district) of the project and how it will be done. */
+/** Areas done in ONE run (start point, area, area, back): the run, its km and how it splits between the areas (by shops). */
+/** One run through several routes. `areas` are in the order the team visits them; each has what it would cost (in-house) on its own round trip. */
+export interface TripInfo { key: string; number: number; areas: { key: string; name: string; shops: number; soloKm: number; soloTotal: number }[]; shops: number; routeKm: number; share: number; days: number; nights: number; tripCost: number; separateCost: number; saving: number }
+/** One saved run: its areas, shops, km, days and the cost of the whole run. */
+/** A run in a saved plan; `areas` in visiting order, each with its share of the run's km and rupees and its km on its own round trip. */
+export interface PlanTrip { key: string; areas: { key: string; name: string; shops: number; km: number; total: number; soloKm: number | null }[]; shops: number; km: number; days: number; nights: number; total: number }
 export interface PlanLeg {
   key: string;
+  /** Set when this area is one stop of a run that covers several areas; its km, days and cost are its share of the run. */
+  trip?: { key: string; shops: number; km: number; solo?: { routeKm?: number | null; firstShopKm?: number | null } | null } | null;
   /** Chosen by the smart plan and not changed since. */
   autoSelected?: boolean;
   /** A group of nearby shops made by the smart plan (its shops can be added or removed). */
@@ -103,6 +111,8 @@ export interface CostView {
   rates: CostRates;
   policy: CostRates;
   totals: PlanTotals;
+  /** Areas done in one run, one row per run. */
+  trips?: PlanTrip[];
   districts: DistrictSummary[];
   project: { deadline?: string; origin: { name: string; lat: number; lng: number } | null; status: string };
   shopsRecorded: number;
@@ -290,17 +300,19 @@ export interface SuggestProposal {
   stayForced?: boolean;
   /** Operations switched the vendor travelling (far) price on for this area. */
   farOn?: boolean;
-  fieldPlan?: { days: number; nights: number; stay: boolean; stayNeeded?: boolean; perDay: number[]; shopsPerFullDay: number; driveMinutesOneWay: number; sameDayCapacity: number; minutesPerShop: number; workStart: string; workEnd: string } | null;
+  fieldPlan?: { days: number; nights: number; stay: boolean; stayNeeded?: boolean; /** A bus trip that goes and comes back the same day (leaves `startTime`, back by `endTime`). */ dayTrip?: boolean; startTime?: string; endTime?: string; perDay: number[]; shopsPerFullDay: number; driveMinutesOneWay: number; sameDayCapacity: number; minutesPerShop: number; workStart: string; workEnd: string } | null;
   inHouse: { total: number; perShop: number; needsApproval: boolean; days: number; nights: number; travel: number; local: number; food: number; stay: number; stayAuto?: number; transport?: "BIKE" | "BUS"; lines?: BreakdownLine[]; sharedBy?: number };
   vendors: SuggestVendor[];
   zohoNearby?: ZohoNearby[];
   recommended: { channel: Channel; vendorId: string | null; vendorName: string | null; total: number; perShop: number };
   reasons: string[]; warnings: string[];
+  /** Set when this area shares one run with other areas (its km, days and cost are its share). */
+  trip?: TripInfo | null;
 }
 export interface Verification { total: number; verified: number; unverified: number; noAddress: number; allVerified: boolean }
 export interface ZohoNearby { zohoContactId: string; vendorNo?: string | null; name: string; city: string; mobile?: string | null; ratePerShop: number | null; match: "AREA" | "DISTRICT" }
 export const useReadiness = (pid: string) => useQuery({ queryKey: [...key(pid), "readiness"], queryFn: () => api<Verification>(`/projects/${pid}/cost/readiness`), enabled: !!pid, refetchInterval: 30_000 });
-export interface SuggestResult { schedule?: { start: string; end: string } | null; unlocated?: number; base?: { name: string; lat: number; lng: number; isDefault: boolean }; applied: boolean; verification?: Verification; groupBy: "area" | "district"; proposals: SuggestProposal[]; totals: { shops: number; areas: number; suggested: number; allInHouse: number; allVendor: number; inHouseShops: number; vendorShops: number } }
+export interface SuggestResult { schedule?: { start: string; end: string } | null; unlocated?: number; base?: { name: string; lat: number; lng: number; isDefault: boolean }; applied: boolean; verification?: Verification; groupBy: "area" | "district"; proposals: SuggestProposal[]; totals: { shops: number; areas: number; suggested: number; allInHouse: number; allVendor: number; inHouseShops: number; vendorShops: number; trips?: number; tripSaving?: number } }
 export type PlannerMode = "BOTH" | "VENDOR" | "IN_HOUSE";
 export interface PlanShop { id: string; name: string; location: string; district: string; planArea: string | null; lat: number | null; lng: number | null; pincode?: string; address?: string }
 export interface PlanHistoryRow { _id: string; action: string; reason?: string; at: string; user?: { name?: string; role?: string } | null; changes: { field: string; oldValue: unknown; newValue: unknown }[] }
@@ -337,4 +349,4 @@ export const useChoosePlan =(pid: string) => usePlanMutation(pid, (b: { areaKey:
 export const useSplitToVendor = (pid: string) => usePlanMutation(pid, (b: { lineKey: string; vendorId: string }) => post(`/projects/${pid}/cost/split-to-vendor`, b));
 export const useEditPlanShops = (pid: string) => usePlanMutation(pid, (b: { areaKey: string; add: string[]; remove: string[]; reason: string }) => post(`/projects/${pid}/cost/edit-shops`, b));
 export const useSuggestPlan = (pid: string) =>
-  usePlanMutation(pid, (b: { skills: string[]; requireSkills: boolean; apply: boolean; groupBy: "area" | "district"; mode?: PlannerMode; overrides?: Record<string, string>; stayAreas?: Record<string, boolean>; farAreas?: Record<string, boolean>; schedule?: { start: string; end: string } }) => post<SuggestResult>(`/projects/${pid}/cost/suggest`, b));
+  usePlanMutation(pid, (b: { skills: string[]; requireSkills: boolean; apply: boolean; groupBy: "area" | "district"; mode?: PlannerMode; overrides?: Record<string, string>; stayAreas?: Record<string, boolean>; farAreas?: Record<string, boolean>; separateAreas?: Record<string, boolean>; schedule?: { start: string; end: string } }) => post<SuggestResult>(`/projects/${pid}/cost/suggest`, b));

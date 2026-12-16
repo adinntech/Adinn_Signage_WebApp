@@ -110,8 +110,8 @@ export function HowItWorks({ r, companyRate, bare }: { r: HowRates | null; compa
   const shopsADay = r ? Math.floor((Number(r.workEnd.slice(0, 2)) * 60 + Number(r.workEnd.slice(3)) - Number(r.workStart.slice(0, 2)) * 60 - Number(r.workStart.slice(3))) / Math.max(15, r.minutesPerShop)) : null;
   const items = [
     { icon: MapPin, title: "Road km", text: "Real two-wheeler road route from Google: start point, the shops nearest first, and back." },
-    { icon: Clock, title: "Shops a day", text: r ? `${r.workStart}–${r.workEnd}, ${r.minutesPerShop} min a shop: up to ${shopsADay} shops a day. A far area takes a night away.` : "Set in Admin → Recce Cost (day timing and minutes a shop)." },
-    { icon: Wallet, title: "In-house cost", text: r ? `Food ${r.foodMode === "DAILY_FLAT" ? `${inr(r.foodFlatPerDay)} a day` : `by meal times (up to ${inr(r.dailyFoodMax)} a day)`}, stay ${inr(r.stayPerNight)} a night, bike ${inr(r.kmRate)}/km. Bus trips add local travel ${inr(r.localBusPerDay)} a day + ${inr(r.busHomeLocalPerTrip)}. No salary.` : "Food, stay, bike or bus and local travel, from Admin → Recce Cost. No salary." },
+    { icon: Clock, title: "Shops a day", text: r ? `${r.workStart}–${r.workEnd}, ${r.minutesPerShop} min a shop: up to ${shopsADay} shops a day. A far area by bus can still be one day (leave early, back late) when it fits the duty hours; otherwise it takes a night away.` : "Set in Admin → Recce Cost (day timing and minutes a shop)." },
+    { icon: Wallet, title: "In-house cost", text: r ? `Food ${r.foodMode === "DAILY_FLAT" ? `${inr(r.foodFlatPerDay)} a day` : `by meal times (up to ${inr(r.dailyFoodMax)} a day)`}, stay ${inr(r.stayPerNight)} a night, bike ${inr(r.kmRate)}/km. A bus trip with a night away adds local travel ${inr(r.localBusPerDay)} a day + ${inr(r.busHomeLocalPerTrip)}; a bus day trip does not. No salary.` : "Food, stay, bike or bus and local travel, from Admin → Recce Cost. No salary." },
     { icon: Users, title: "Vendors", text: `Only vendors with a saved cost are offered. A price above the company rate (${inr(companyRate)}) counts once approved.` },
   ];
   return (

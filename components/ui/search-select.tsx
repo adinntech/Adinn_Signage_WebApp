@@ -58,7 +58,11 @@ export function SearchSelect({
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(0);
   const boxRef = React.useRef<HTMLDivElement>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
   const listId = `${id}-list`;
+  // The cross: while text is typed it clears that text; while a value is chosen (and nothing is typed) it clears the choice (optional fields only).
+  const clearTyped = query !== "" && !disabled && (open || !value);
+  const clearChoice = !clearTyped && !!onClear && !!value;
   const total = options.length + (action ? 1 : 0);
   // With the action on top it takes row 0 and the options move down one row.
   const top = !!action && actionPlacement === "top";
@@ -107,6 +111,7 @@ export function SearchSelect({
     <div ref={boxRef} className="relative">
       <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
       <input
+        ref={inputRef}
         id={id}
         role="combobox"
         aria-expanded={open}
@@ -144,18 +149,33 @@ export function SearchSelect({
         }}
         className={cn(
           "flex h-11 w-full rounded-lg border border-border bg-surface pl-9 pr-9 text-sm shadow-soft placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60 aria-[invalid=true]:border-danger",
-          onClear && value && "pr-16",
+          (clearTyped || clearChoice) && "pr-16",
           // No native clear (×) of a search input: the field has its own.
           inputType === "search" && "[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none",
           inputClassName,
         )}
       />
-      {onClear && value && (
+      {clearTyped && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          title="Clear"
+          onClick={() => {
+            onQueryChange("");
+            setActive(0);
+            inputRef.current?.focus();
+          }}
+          className="absolute right-8 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      )}
+      {clearChoice && (
         <button
           type="button"
           aria-label="Clear selection"
           onClick={() => {
-            onClear();
+            onClear?.();
             onQueryChange("");
           }}
           className="absolute right-8 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"

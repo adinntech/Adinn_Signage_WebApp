@@ -34,11 +34,13 @@ export function simulateTrip(r: SimRates, input: SimInput) {
   const bikeLimit = (r.bikeMaxKm ?? 0) > 0 ? (r.bikeKmBasis === "DAY_TOTAL" ? r.bikeMaxKm! : r.bikeMaxKm! * 2) : Infinity;
   const mode: SimMode = input.mode ?? "BUS_LOCAL";
   const publicTransport = { label: `Public transport charges ${input.km} km × ₹${r.busLocalPerKm ?? 0}`, amount: input.km * (r.busLocalPerKm ?? 0) };
-  const homeLocal = r.busHomeLocalPerTrip ?? 0;
+  // Same rule as the server: the bus stand ↔ office amount and the local travel per day are for a trip with a night away; a bus day trip pays only the public transport charges.
+  const awayTrip = input.nights > 0;
+  const homeLocal = awayTrip ? r.busHomeLocalPerTrip ?? 0 : 0;
   const travelParts: { label: string; amount: number }[] =
     mode === "OWN" ? [{ label: `Bike fuel ${input.km} km × ₹${r.kmRate}`, amount: input.km * r.kmRate }]
-    : mode === "BUS_LOCAL" ? [publicTransport, { label: "Bus stand ↔ office", amount: homeLocal }, { label: `Local travel in the shop city ${days} day${days === 1 ? "" : "s"} × ₹${r.localBusPerDay ?? 0}`, amount: (r.localBusPerDay ?? 0) * days }]
-    : [publicTransport, { label: "Bus stand ↔ office", amount: homeLocal }, { label: `Local travel by own bike ${input.localKm ?? 0} km`, amount: (input.localKm ?? 0) * r.kmRate }];
+    : mode === "BUS_LOCAL" ? [publicTransport, ...(awayTrip ? [{ label: "Bus stand ↔ office", amount: homeLocal }, { label: `Local travel in the shop city ${days} day${days === 1 ? "" : "s"} × ₹${r.localBusPerDay ?? 0}`, amount: (r.localBusPerDay ?? 0) * days }] : [])]
+    : [publicTransport, ...(awayTrip ? [{ label: "Bus stand ↔ office", amount: homeLocal }] : []), { label: `Local travel by own bike ${input.localKm ?? 0} km`, amount: (input.localKm ?? 0) * r.kmRate }];
   const travel = travelParts.reduce((a, p) => a + p.amount, 0);
   // The first N meals of the day are counted: 1 = breakfast, 2 = breakfast + lunch, 3 = all three.
   const mealParts = r.foodMode === "DAILY_FLAT" ? [] : SIM_MEALS.slice(0, meals).map((m) => ({ meal: m, amount: r[m] }));

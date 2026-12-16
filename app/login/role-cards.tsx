@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ChevronRight, Smartphone } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { UseFormRegisterReturn } from "react-hook-form";
 import { VISIBLE_LOGIN_ROLES as LOGIN_ROLES } from "@/lib/login-roles";
 import { cn } from "@/lib/utils";
@@ -14,14 +14,12 @@ import { cn } from "@/lib/utils";
  */
 export function RoleCards({ registration, invalid }: { registration: UseFormRegisterReturn; invalid?: boolean }) {
   return (
-    <fieldset aria-describedby="role-help" className="min-w-0">
-      <legend className="text-[clamp(1rem,1.25vw,1.35rem)] font-bold text-[#102449]">Choose Your Role</legend>
-      <p id="role-help" className="mt-1 text-sm text-muted-foreground 2xl:text-base">
-        Access the features and tools built for your team.
-      </p>
+    <fieldset className="min-w-0">
+      {/* Not shown on screen; keeps the radio group named for screen readers. */}
+      <legend className="sr-only">Choose your role</legend>
 
-      <div className="relative mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 min-[80rem]:flex min-[80rem]:flex-col min-[80rem]:gap-3">
-        {LOGIN_ROLES.map(({ key, label, hint, icon: Icon, mobileOnly, accent }, index) => (
+      <div className="relative grid grid-cols-2 gap-2.5 sm:grid-cols-3 min-[80rem]:flex min-[80rem]:flex-col min-[80rem]:gap-3">
+        {LOGIN_ROLES.map(({ key, label, hint, icon: Icon, accent }, index) => (
           <label key={key} style={{ "--role": accent } as React.CSSProperties} className="relative cursor-pointer min-[80rem]:pl-7">
             {/*
               Timeline (xl only). Each row draws only its own halves of the line, so it stays aligned whatever the row heights are:
@@ -41,7 +39,7 @@ export function RoleCards({ registration, invalid }: { registration: UseFormRegi
                 "bg-white/80 hover:border-[color-mix(in_srgb,var(--role)_55%,white)] hover:bg-white hover:shadow-card",
                 "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring",
                 "peer-checked:border-[var(--role)] peer-checked:bg-linear-to-r peer-checked:from-[var(--role)] peer-checked:to-[color-mix(in_srgb,var(--role),white_22%)] peer-checked:text-white peer-checked:shadow-card",
-                "peer-checked:[&_.hint]:text-white/80 peer-checked:[&_.icon]:bg-white/15 peer-checked:[&_.icon]:text-white peer-checked:[&_.chev]:opacity-100 peer-checked:[&_.mobile]:text-white",
+                "peer-checked:[&_.hint]:text-white/80 peer-checked:[&_.icon]:bg-white/15 peer-checked:[&_.icon]:text-white peer-checked:[&_.chev]:opacity-100",
                 invalid ? "border-danger" : "border-[#dfe7f7]",
               )}
             >
@@ -53,11 +51,6 @@ export function RoleCards({ registration, invalid }: { registration: UseFormRegi
                 <span className="hint block text-xs leading-tight text-muted-foreground 2xl:text-sm">{hint}</span>
               </span>
               <ChevronRight className="chev hidden size-5 shrink-0 opacity-0 transition min-[80rem]:block" aria-hidden />
-              {mobileOnly && (
-                <span className="mobile absolute right-2 top-2 text-[#0D9488] min-[80rem]:right-10 min-[80rem]:top-1/2 min-[80rem]:-translate-y-1/2" title="Mobile app only">
-                  <Smartphone className="size-3.5" aria-label="Mobile app only" />
-                </span>
-              )}
             </motion.span>
           </label>
         ))}
