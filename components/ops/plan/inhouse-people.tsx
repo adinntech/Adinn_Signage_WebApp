@@ -17,18 +17,20 @@ import { StaffWorkloadButton } from "./staff-workload";
 import { VendorWorkloadButton } from "./vendor-workload";
 
 /** Per in-house area: the people chosen, and (when several) which shops each one takes. */
-export type PeoplePick = Record<string, { userId: string; siteIds: string[] }[]>;
+/** `fromKey` (2026-12-15): a rejected share added to a person already in the area (that person appears twice). */
+export type PeoplePick = Record<string, { userId: string; siteIds: string[]; fromKey?: string }[]>;
 
 const norm = (s?: string | null) => (s ?? "").trim().toLowerCase();
 export const legShops = (leg: PlanLeg, shops: PlanShop[]) => shops.filter((s) => (leg.clustered ? s.planArea === leg.key : norm(s.district) === norm(leg.district ?? leg.name)));
 
 /** What the server needs (null = something is missing) and the first problem to show. */
 export function toInhouse(legs: PlanLeg[], pick: PeoplePick, shops: PlanShop[] | undefined) {
-  const out: { legKey: string; userId: string; siteIds?: string[] }[] = [];
+  const out: { legKey: string; userId: string; siteIds?: string[]; fromKey?: string }[] = [];
   for (const leg of legs.filter((l) => l.channel === "IN_HOUSE")) {
     const rows = pick[leg.key] ?? [];
     if (!rows.length || rows.some((r) => !r.userId)) return { body: null, problem: `Choose the in-house person for ${leg.name}` };
-    if (new Set(rows.map((r) => r.userId)).size !== rows.length) return { body: null, problem: `The same person is chosen twice for ${leg.name}` };
+    const own = rows.filter((r) => !r.fromKey);
+    if (new Set(own.map((r) => r.userId)).size !== own.length) return { body: null, problem: `The same person is chosen twice for ${leg.name}` };
     const all = shops ? legShops(leg, shops).map((s) => s.id) : [];
     // One person with only some of the shops: the rest are not given to anyone yet.
     if (rows.length === 1 && rows[0]!.siteIds.length && shops && rows[0]!.siteIds.length !== all.length) return { body: null, problem: `${all.length - rows[0]!.siteIds.length} shop(s) of ${leg.name} are not given to anyone` };
@@ -36,7 +38,7 @@ export function toInhouse(legs: PlanLeg[], pick: PeoplePick, shops: PlanShop[] |
     const given = rows.flatMap((r) => r.siteIds);
     if (rows.some((r) => !r.siteIds.length)) return { body: null, problem: `Give each person at least one shop in ${leg.name}` };
     if (given.length !== all.length) return { body: null, problem: `${all.length - given.length} shop(s) of ${leg.name} are not given to anyone` };
-    rows.forEach((r) => out.push({ legKey: leg.key, userId: r.userId, siteIds: r.siteIds }));
+    rows.forEach((r) => out.push({ legKey: leg.key, userId: r.userId, siteIds: r.siteIds, ...(r.fromKey ? { fromKey: r.fromKey } : {}) }));
   }
   return { body: out, problem: null };
 }

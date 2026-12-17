@@ -17,6 +17,9 @@ export interface PlanDecision {
   toVendorName?: string | null;
   suggestedVendor?: string | null;
   suggestedVendorName?: string | null;
+  /** 2026-12-16: in-house person suggested by the Head on a rejection. */
+  suggestedUser?: string | null;
+  suggestedUserName?: string | null;
 }
 export interface PlanItem {
   key: string;
@@ -48,6 +51,15 @@ export interface PlanItem {
   decisions: PlanDecision[];
   /** Latest version only: shops of this line already on the phone. */
   onPhone: number | null;
+  /** 2026-12-15: a merged line (own shops + a rejected share added), the add-on line of an approved person, a share the Head gave away. */
+  parts?: { kind: "ORIGINAL" | "EXTRA"; siteIds: string[]; shops: number; amount: number; releaseAmount?: number | null; fromKey?: string | null; fromName?: string | null }[] | null;
+  /** In-house first release (less than the amount); the balance goes after the first part's bills are approved. */
+  releaseAmount?: number | null;
+  addOnTo?: string | null;
+  addOnFrom?: string | null;
+  addOnFromName?: string | null;
+  givenTo?: string | null;
+  givenToName?: string | null;
 }
 export interface PlanVersionView {
   id: string;
@@ -84,7 +96,7 @@ export interface VendorLoad {
   approved: number;
   /** Given but not submitted yet. */
   pending: number;
-  list: { projectId: string; code: string; campaign: string | null; status: string; shops: number; submitted: number; approved: number; pending: number; districts: string[]; thisProject: boolean }[];
+  list: { projectId: string; code: string; /** Client (company) name. */ client?: string | null; campaign: string | null; status: string; shops: number; submitted: number; approved: number; pending: number; districts: string[]; thisProject: boolean }[];
 }
 
 /** An in-house recce person and their work. completed = submitted from the mobile app (SUBMITTED / UNDER_REVIEW / APPROVED). */
@@ -102,7 +114,7 @@ export interface StaffLoad {
   lastSubmitAt: string | null;
   workedHere: string[];
   suspense: Suspense;
-  list: { projectId: string; code: string; campaign: string | null; status: string; shops: number; completed: number; approved: number; rework: number; open: number; districts: string[]; thisProject: boolean; suspense: Suspense }[];
+  list: { projectId: string; code: string; /** Client (company) name. */ client?: string | null; campaign: string | null; status: string; shops: number; completed: number; approved: number; rework: number; open: number; districts: string[]; thisProject: boolean; suspense: Suspense }[];
 }
 /** Trip cash in rupees. Balance = issued - settled (bills accepted) - returned = what the person still holds. */
 export interface Suspense { issued: number; settled: number; returned: number; balance: number }
@@ -124,7 +136,7 @@ export const useVendorWorkload = (pid: string, enabled = true) =>
 export const useInhouseWorkload = (pid: string, enabled = true) =>
   useQuery({ queryKey: ["cost", pid, "inhouse-workload"], queryFn: () => api<StaffLoad[]>(`/projects/${pid}/cost/inhouse-workload`), enabled: enabled && !!pid, staleTime: 60_000 });
 
-export type HeadDecisionBody = { itemKey: string; versionNo: number; fingerprint: string; decision: "APPROVE" | "REJECT" | "CHANGE_VENDOR"; comment?: string; vendorId?: string; suggestedVendorId?: string };
+export type HeadDecisionBody = { itemKey: string; versionNo: number; fingerprint: string; decision: "APPROVE" | "REJECT" | "CHANGE_VENDOR"; comment?: string; vendorId?: string; suggestedVendorId?: string; giveToUserId?: string; suggestedUserId?: string; release?: number };
 export type CmdDecisionBody = { itemKey: string; versionNo: number; fingerprint: string; decision: "APPROVE" | "REJECT"; comment?: string };
 /** CMD approval of in-house people (2026-12-12): the allowance mail sent to Accounts by itself. */
 export interface AllowanceMail { sent: number; people: string[]; missingBank: string[]; error?: string }
@@ -146,7 +158,7 @@ export const useHeadDecision = (pid: string) => useDecision<HeadDecisionBody>(pi
 export const useCmdDecision = (pid: string) => useDecision<CmdDecisionBody>(pid, "cmd");
 
 /** Bulk approve (2026-12-10): several ticked lines at once. Lines decided meanwhile come back in `skipped`. */
-export type BulkBody = { versionNo: number; items: { itemKey: string; fingerprint: string }[]; comment?: string };
+export type BulkBody = { versionNo: number; items: { itemKey: string; fingerprint: string; release?: number }[]; comment?: string };
 export interface BulkResult { approved: number; skipped: { itemKey: string; reason: string }[]; view: ApprovalView; allowanceMail?: AllowanceMail | null }
 export function useBulkApprove(pid: string, stage: "head" | "cmd") {
   const qc = useQueryClient();

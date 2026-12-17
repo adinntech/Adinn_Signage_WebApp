@@ -6,6 +6,7 @@ import { AlertCircle, AlertTriangle, RefreshCw, ArrowRight, Building2, CheckCirc
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { TabPanel, Tabs, type TabDef } from "@/components/ui/tabs";
 import { Modal } from "@/components/ui/modal";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,6 +20,7 @@ import { VendorLogins } from "@/components/vendors/vendor-logins";
 import { inr } from "./leg-card";
 import { LoginAssign } from "./login-assign";
 import { useApproval, useInhouseWorkload } from "@/lib/api/planApproval";
+import { useApprovalPolicy } from "@/lib/api/inhouseApproval";
 import { usePlanShops } from "@/lib/api/costing";
 import { ApprovalVersions } from "./approval-versions";
 import { InhousePeople, toInhouse, type PeoplePick } from "./inhouse-people";
@@ -86,9 +88,12 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
   // Needed for the in-house split and for the shop list behind each name in "Approval & versions".
   const shops = usePlanShops(projectId, legs.length > 0);
   // Some lines of the latest version were rejected: Operations reassigns only those, even while other lines still wait.
-  const fixing = head && latest?.status === "OPEN" && latest.items.some((i) => i.status === "REJECTED");
-  const staff = useInhouseWorkload(projectId, head && (hasInhouse || fixing)).data;
+  const fixing = head && latest?.status === "OPEN" && latest.items.some((i) => i.status === "REJECTED" && !i.givenTo);
+  const staff = useInhouseWorkload(projectId, !!(hasInhouse || fixing)).data;
   const [people, setPeople] = useState<PeoplePick>({});
+  // 2026-12-15: first release per in-house row (rupees as typed; empty = the whole amount). Key: area:person:added-from.
+  const [release, setRelease] = useState<Record<string, string>>({});
+  const relKey = (r: { legKey: string; userId: string; fromKey?: string | undefined }) => `${r.legKey}:${r.userId}:${r.fromKey ?? ""}`;
   const [seeded, setSeeded] = useState(0);
   // After a rejection, start from the people of the last version (Operations changes only what was rejected).
   useEffect(() => {
@@ -96,11 +101,52 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
     setSeeded(latest.versionNo);
     const init: PeoplePick = {};
     // A rejected share given to a vendor as a new area (splitFrom) is no longer this person's.
-    for (const i of latest.items) if (i.kind === "IN_HOUSE" && i.employee && !legs.some((l) => l.splitFrom === i.key)) (init[i.legKey] ??= []).push({ userId: i.employee, siteIds: i.siteIds });
+    // 2026-12-15: a share the Head gave to another person is theirs now; a merged line goes back as its two parts and an
+    // add-on line as an added share, so sending again keeps them as they are.
+    for (const i of latest.items) {
+      if (i.kind !== "IN_HOUSE" || !i.employee || i.givenTo || legs.some((l) => l.splitFrom === i.key)) continue;
+      const rows = (init[i.legKey] ??= []);
+      const extra = i.parts?.find((p) => p.kind === "EXTRA");
+      const own = i.parts?.find((p) => p.kind === "ORIGINAL");
+      if (extra && own && extra.fromKey) rows.push({ userId: i.employee, siteIds: own.siteIds }, { userId: i.employee, siteIds: extra.siteIds, fromKey: extra.fromKey });
+      else if (i.addOnTo && i.addOnFrom) rows.push({ userId: i.employee, siteIds: i.siteIds, fromKey: i.addOnFrom });
+      else rows.push({ userId: i.employee, siteIds: i.siteIds });
+    }
     for (const k of Object.keys(init)) if (init[k]!.length === 1) init[k] = [{ userId: init[k]![0]!.userId, siteIds: [] }];
     setPeople(init);
+    // The first releases sent last time (kept when sent again).
+    const rel: Record<string, string> = {};
+    const put = (k: string, r?: number | null, amount?: number) => { if (r != null && amount != null && r < amount) rel[k] = String(r); };
+    for (const i of latest.items) {
+      if (i.kind !== "IN_HOUSE" || !i.employee || i.givenTo) continue;
+      const own = i.parts?.find((p) => p.kind === "ORIGINAL");
+      const extra = i.parts?.find((p) => p.kind === "EXTRA");
+      if (own && extra) { put(`${i.legKey}:${i.employee}:`, own.releaseAmount, own.amount); put(`${i.legKey}:${i.employee}:${extra.fromKey ?? ""}`, extra.releaseAmount, extra.amount); }
+      else put(`${i.legKey}:${i.employee}:${i.addOnTo ? i.addOnFrom ?? "" : ""}`, i.releaseAmount, i.amount);
+    }
+    setRelease(rel);
   }, [latest, seeded, legs]);
   const inhouse = toInhouse(legs, people, shops.data);
+  // The amount of each in-house row as last sent (when the same person / shops), to show next to its first release.
+  const knownAmount = (r: { legKey: string; userId: string; siteIds?: string[]; fromKey?: string }) => {
+    if (!latest) return null;
+    if (r.fromKey) {
+      const add = latest.items.find((i) => i.addOnFrom === r.fromKey && i.employee === r.userId);
+      const merged = latest.items.find((i) => i.employee === r.userId && i.parts?.some((p) => p.kind === "EXTRA" && p.fromKey === r.fromKey));
+      return add?.amount ?? merged?.parts?.find((p) => p.kind === "EXTRA")?.amount ?? latest.items.find((i) => i.key === r.fromKey)?.amount ?? null;
+    }
+    const line = latest.items.find((i) => i.kind === "IN_HOUSE" && i.legKey === r.legKey && i.employee === r.userId && !i.addOnTo);
+    if (!line) return null;
+    const own = line.parts?.find((p) => p.kind === "ORIGINAL");
+    if (own) return own.amount;
+    return !r.siteIds || r.siteIds.length === line.shops ? line.amount : null;
+  };
+  const relNum = (k: string) => { const n = Number(release[k]); return release[k]?.trim() && Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : undefined; };
+  const relRows = inhouse.body ?? [];
+  // 2026-12-16: the release is less than the total; Admin may give the release to the Operation Head (then not typed here).
+  const policy = useApprovalPolicy();
+  const headRelease = policy.data?.releaseBy === "HEAD";
+  const relBad = headRelease ? undefined : relRows.find((r) => { const k = relKey(r); const t = knownAmount(r); const n = relNum(k); return !!release[k]?.trim() && (n == null || (t != null && n >= t)); });
   // Split in-house areas of the latest sent version: their lines are costed person by person.
   const splitOf = (l: PlanLeg) => (head && latest && l.channel === "IN_HOUSE" ? latest.items.filter((i) => i.legKey === l.key && i.kind === "IN_HOUSE") : []);
   const shownTotal = Math.round(legs.reduce((a, l) => { const p = splitOf(l); return a + (p.length > 1 ? p.reduce((s, i) => s + i.amount, 0) : l.channel === "IN_HOUSE" ? l.calc.inHouse.total : l.channel === "VENDOR" ? l.calc.vendor.total : 0); }, 0) * 100) / 100;
@@ -117,7 +163,8 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
   const doSubmit = () => {
     setWhyErr(undefined);
     if (!inhouse.body) return toast(inhouse.problem ?? "Choose the in-house people", "error");
-    submit.mutate({ justification: why.trim() || undefined, inhouse: inhouse.body }, {
+    if (relBad) return toast("The first release must be more than 0 and less than the total, or leave it empty for the whole amount", "error");
+    submit.mutate({ justification: why.trim() || undefined, inhouse: inhouse.body.map((r) => ({ ...r, ...(relNum(relKey(r)) != null ? { release: relNum(relKey(r))! } : {}) })) }, {
       onSuccess: () => { toast("Sent to the Operation Head for approval"); setWhy(""); },
       onError: (e) => { const fe = fieldErrorsOf(e); if (fe.justification) setWhyErr(fe.justification); else toast(errorMessage(e), "error"); },
     });
@@ -241,7 +288,35 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
           <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
             <SectionHead icon={Send} tone="approval" title="Send for approval" sub={`Every in-house person and vendor area goes to the Operation Head${approval.data?.policy.mode === "HEAD_CMD" ? ", then to CMD" : ""}. Nothing reaches the phone before it is approved.`} className="border-b border-border" />
             <div className="space-y-3 px-4 pb-3 pt-4">
-              {!head && totals.needsApproval ? <p className="flex items-start gap-2 rounded-lg border border-[#fcd5a8] bg-[#fff7ed] px-3 py-2.5 text-xs text-approval"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{totals.reasons.join(" ")}</p> : null}
+              {relRows.length > 0 && !headRelease && (
+                <div className="overflow-hidden rounded-xl border border-border">
+                  <p className="border-b border-border bg-[#F8FAFC] px-3 py-2 text-xs text-muted-foreground"><strong className="text-navy">First release (in-house):</strong> the amount to give first. The balance is released after the bills of this first part are approved. Leave empty to give the whole amount at once.</p>
+                  <table className="w-full text-[13px]">
+                    <thead className="bg-[#EEF3FB] text-left text-xs text-navy"><tr><th className="px-3 py-2">Person</th><th className="px-3 py-2">Area</th><th className="px-3 py-2 text-right">Shops</th><th className="px-3 py-2 text-right">Total</th><th className="px-3 py-2">First release (₹)</th></tr></thead>
+                    <tbody className="divide-y divide-border">
+                      {relRows.map((r) => {
+                        const k = relKey(r);
+                        const total = knownAmount(r);
+                        const leg = legs.find((l) => l.key === r.legKey);
+                        const n = relNum(k);
+                        return (
+                          <tr key={k}>
+                            <td className="px-3 py-2 font-medium text-navy">{staffName(r.userId)}{r.fromKey && <Badge tone="info" className="ml-1.5">added share</Badge>}</td>
+                            <td className="px-3 py-2">{leg?.name ?? r.legKey}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{r.siteIds?.length ?? leg?.shops ?? "-"}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{total != null ? inr(total) : <span className="text-xs text-muted-foreground">worked out on send</span>}</td>
+                            <td className="px-3 py-2">
+                              <Input aria-label={`First release for ${staffName(r.userId)}`} inputMode="decimal" className="h-9 w-36" placeholder="Whole amount" value={release[k] ?? ""} onChange={(e) => setRelease((x) => ({ ...x, [k]: e.target.value.replace(/[^\d.]/g, "") }))} />
+                              {n != null && total != null && n < total && <span className="mt-0.5 block text-[11px] text-approval">Balance {inr(Math.round((total - n) * 100) / 100)} after bills</span>}
+                              {n != null && total != null && n >= total && <span className="mt-0.5 block text-[11px] text-loss">Must be less than the total {inr(total)}</span>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               <Field label="Note for the Operation Head (optional)" htmlFor="plan-why" error={whyErr}><Textarea id="plan-why" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. Only this vendor covers Coimbatore" /></Field>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-4">
@@ -293,8 +368,8 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
       )}
       </>)}
 
-      {active === "versions" && versions && <ApprovalVersions view={versions} staff={staff} shops={shopMap} part="table" />}
-      {active === "people" && versions && <ApprovalVersions view={versions} staff={staff} shops={shopMap} part="people" />}
+      {active === "versions" && versions && <ApprovalVersions view={versions} staff={staff} shops={shopMap} part="table" chipsOnly />}
+      {active === "people" && versions && <ApprovalVersions view={versions} staff={staff} shops={shopMap} part="people" chipsOnly />}
       {active === "logins" && showLogins && (<>
         <LoginAssign projectId={projectId} canEdit={can("sites:write") && !closed} />
         {plan.status === "ASSIGNED" && <Button asChild variant="outline"><Link href={`/operations/allocation/${projectId}`}>See the allocation <ArrowRight className="size-4" aria-hidden /></Link></Button>}

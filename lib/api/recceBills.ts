@@ -11,6 +11,10 @@ import { qs } from "./common";
 const KEY = "recce-bills";
 
 export type RecceBillStatus = "PENDING" | "REJECTED" | "SETTLING" | "SETTLED";
+export type BillStage = "OPS" | "HEAD" | "CMD";
+/** 2026-12-16: where a bill is: with Operations (to verify / verified), with the Head, with CMD, rejected above, or done. */
+export type BillStep = "TO_VERIFY" | "VERIFIED" | "WITH_HEAD" | "WITH_CMD" | "REJECTED_ABOVE" | RecceBillStatus;
+export type BillStatusFilter = RecceBillStatus | Exclude<BillStep, RecceBillStatus>;
 
 export interface BillFile {
   id: string;
@@ -52,7 +56,13 @@ export interface RecceBill {
   lastSubmittedAt: string;
   updatedAt: string;
   editable: boolean;
-  rejection: { by: string | null; at: string; reason: string; version: number | null } | null;
+  /** 2026-12-15: whose turn a PENDING bill is (Operations -> Operation Head -> CMD); null when not pending. Older servers: absent. */
+  stage?: BillStage | null;
+  verified?: boolean;
+  step?: BillStep;
+  opsApproval?: { by: string | null; at: string } | null;
+  headApproval?: { by: string | null; at: string } | null;
+  rejection: { by: string | null; at: string; reason: string; version: number | null; stage?: BillStage } | null;
   approval: { by: string | null; at: string; version: number | null } | null;
   settledAt: string | null;
   settlementRef: string | null;
@@ -85,6 +95,11 @@ export interface RecceBillList {
     settled: CountAmount;
     /** Approved by Recce Operations (approve = settle): SETTLING + SETTLED, current version of each bill once. Newer servers only. */
     approved?: CountAmount;
+    toVerify?: CountAmount;
+    verified?: CountAmount;
+    withHead?: CountAmount;
+    withCmd?: CountAmount;
+    rejectedAbove?: CountAmount;
     submittedBillsAmount: number;
     submittedBillsCount: number;
   };
@@ -94,7 +109,7 @@ export interface RecceBillList {
   bills: RecceBill[];
 }
 export interface BillFilter {
-  status?: RecceBillStatus | "";
+  status?: BillStatusFilter | "";
   userId?: string;
   from?: string;
   to?: string;
@@ -131,20 +146,39 @@ export function useRejectBill() {
   );
 }
 
+/** 2026-12-16: verify many, take a verification back, move the verified bills to the Operation Head. */
+export function useVerifyBills() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (items: { id: string; expectedVersion: number }[]) => api<{ verified: number; skipped: { id: string; reason: string }[] }>("/cost/recce-bills/verify-bulk", { method: "POST", body: JSON.stringify({ items }) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: [KEY] }),
+  });
+}
+export function useUnverifyBill() {
+  return useBillAction((b: { id: string }) => api<RecceBill>(`/cost/recce-bills/${b.id}/unverify`, { method: "POST" }));
+}
+export function useMoveToHead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { projectId: string; userId?: string }) => api<{ moved: number; amount: number }>("/cost/recce-bills/move-to-head", { method: "POST", body: JSON.stringify(b) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: [KEY] }),
+  });
+}
+
 export const fetchBillFile = (billId: string, fileId: string) => apiBlob(`/cost/recce-bills/${billId}/files/${fileId}`);
 
 /**
  * Bill picture / PDF / voice note, streamed through the authorised route (no public link). The object URL is revoked when
  * the viewer closes or the file changes.
  */
-export function useBillFileUrl(billId: string, fileId: string, enabled = true) {
+export function useBillFileUrl(billId: string, fileId: string, enabled = true, fetcher: typeof fetchBillFile = fetchBillFile) {
   const [state, setState] = useState<{ key: string; url: string | null; failed: boolean }>({ key: "", url: null, failed: false });
   const key = `${billId}/${fileId}`;
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     let url: string | null = null;
-    fetchBillFile(billId, fileId)
+    fetcher(billId, fileId)
       .then((r) => {
         if (!live) return;
         url = URL.createObjectURL(r.blob);
@@ -155,7 +189,46 @@ export function useBillFileUrl(billId: string, fileId: string, enabled = true) {
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [billId, fileId, key, enabled]);
+  }, [billId, fileId, key, enabled, fetcher]);
   const mine = state.key === key;
   return { url: mine ? state.url : null, failed: mine && state.failed, loading: enabled && !(mine && (state.url || state.failed)) };
 }
+
+/* ---------------------------------------------- Operation Head / CMD bill approval (2026-12-15) */
+
+export type ApproverStage = "HEAD" | "CMD";
+export type ApproverBill = RecceBill & { project: { code: string | null; name: string | null; client: string | null } };
+
+export type ApproverTab = "pending" | "approved" | "rejected";
+export function useApproverBills(stage: ApproverStage, tab: ApproverTab, projectId?: string) {
+  return useQuery({
+    queryKey: [KEY, "approver", stage, tab, projectId ?? ""],
+    queryFn: () => api<ApproverBill[]>(`/cost/recce-bills/approvals${qs({ stage, tab, projectId })}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  });
+}
+export type ApproverCounts = Record<ApproverTab, CountAmount>;
+export const useApproverCounts = (stage: ApproverStage, projectId?: string) =>
+  useQuery({ queryKey: [KEY, "approver-counts", stage, projectId ?? ""], queryFn: () => api<ApproverCounts>(`/cost/recce-bills/approvals/counts${qs({ stage, projectId })}`), refetchInterval: 60_000 });
+export interface ApproverPerson { id: string; name: string | null; employeeId: string | null; approved: number; issued: number; settled: number; returned: number; outstanding: number }
+export interface ApproverProject { id: string; code: string; name: string | null; client: string | null; people: ApproverPerson[] }
+export const useApproverProject = (projectId: string) =>
+  useQuery({ queryKey: [KEY, "approver-project", projectId], queryFn: () => api<ApproverProject>(`/cost/recce-bills/approvals/projects/${projectId}`), enabled: !!projectId });
+
+export function useApproverDecide(stage: ApproverStage) {
+  return useBillAction((b: { id: string; expectedVersion: number; decision: "APPROVE" | "REJECT"; reason?: string }) =>
+    api<RecceBill>(`/cost/recce-bills/${b.id}/${stage.toLowerCase()}`, { method: "POST", body: JSON.stringify({ expectedVersion: b.expectedVersion, decision: b.decision, reason: b.reason }) }),
+  );
+}
+
+export function useApproverBulk(stage: ApproverStage) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (items: { id: string; expectedVersion: number }[]) =>
+      api<{ approved: number; skipped: { id: string; reason: string }[] }>(`/cost/recce-bills/${stage.toLowerCase()}/bulk`, { method: "POST", body: JSON.stringify({ items }) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: [KEY] }),
+  });
+}
+
+export const fetchApproverBillFile = (billId: string, fileId: string) => apiBlob(`/cost/recce-bills/${billId}/approver-files/${fileId}`);

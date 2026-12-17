@@ -253,6 +253,8 @@ ROLE_NAV.OPERATION_HEAD = [
   { label: "Approvals", icon: ClipboardCheck, href: "/operation-head/approvals", permission: "inhouse:approve-head" },
   // Project Tracking (2026-12-11): every project's allocations, amounts, suspense, bills, read only.
   { label: "Project Tracking", icon: FolderKanban, href: "/operation-head/project-tracking", permission: "inhouse:approve-head" },
+  // Recce bills (2026-12-15): Operations -> Operation Head -> CMD; CMD approval settles.
+  { label: "Recce Bills", icon: ReceiptIndianRupee, href: "/operation-head/recce-bills", permission: "inhouse:approve-head" },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
   { label: "Settings", icon: Settings, href: "/settings" },
 ];
@@ -260,6 +262,7 @@ ROLE_NAV.CMD = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/cmd/dashboard", permission: "inhouse:approve-cmd" },
   { label: "Approvals", icon: ClipboardCheck, href: "/cmd/approvals", permission: "inhouse:approve-cmd" },
   { label: "Project Tracking", icon: FolderKanban, href: "/cmd/project-tracking", permission: "inhouse:approve-cmd" },
+  { label: "Recce Bills", icon: ReceiptIndianRupee, href: "/cmd/recce-bills", permission: "inhouse:approve-cmd" },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
   { label: "Settings", icon: Settings, href: "/settings" },
 ];

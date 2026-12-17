@@ -74,7 +74,7 @@ export function StaffDetails({ s, bare, clients, pendingBills }: { s: StaffLoad;
             <tbody className="divide-y divide-border">
               {s.list.map((p) => (
                 <tr key={p.projectId} className={p.thisProject ? "font-semibold text-royal" : undefined}>
-                  <td className="py-1">{clients?.[p.projectId] ? <span className="block font-semibold text-navy">{clients[p.projectId]}</span> : null}{p.code}{p.campaign ? ` · ${p.campaign}` : ""}{p.thisProject ? " (this project)" : ""}<span className="block text-[11px] font-normal text-muted-foreground">{p.status.replace(/_/g, " ").toLowerCase()}</span></td>
+                  <td className="py-1">{(clients?.[p.projectId] ?? p.client) ? <span className="block font-semibold text-navy">{clients?.[p.projectId] ?? p.client}</span> : null}{p.code}{p.campaign ? ` · ${p.campaign}` : ""}{p.thisProject ? " (this project)" : ""}<span className="block text-[11px] font-normal text-muted-foreground">{p.status.replace(/_/g, " ").toLowerCase()}</span></td>
                   <td className="py-1">{p.districts.join(", ") || "-"}</td>
                   <td className="py-1 text-right tabular-nums">{p.shops}</td>
                   <td className="py-1 text-right tabular-nums">{p.completed}</td>
@@ -96,11 +96,11 @@ export function StaffDetails({ s, bare, clients, pendingBills }: { s: StaffLoad;
   );
 }
 
-function StaffRow({ s, highlight }: { s: StaffLoad; highlight?: boolean }) {
-  const [open, setOpen] = useState(false);
+// 2026-12-17: one person open at a time (the list keeps which one).
+function StaffRow({ s, highlight, open, onToggle }: { s: StaffLoad; highlight?: boolean; open: boolean; onToggle: () => void }) {
   return (
     <li className={cn("rounded-xl border border-border", highlight && "border-royal bg-[#eef4ff]")}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start gap-3 px-3 py-2.5 text-left">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-3 px-3 py-2.5 text-left">
         <UserRound className="mt-0.5 size-4 shrink-0 text-finance" aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block font-semibold text-navy">{s.name}<span className="font-normal text-muted-foreground">{s.employeeId ? ` · ${s.employeeId}` : ""}{s.phone ? ` · ${s.phone}` : ""}</span></span>
@@ -120,6 +120,7 @@ function StaffRow({ s, highlight }: { s: StaffLoad; highlight?: boolean }) {
 export function StaffWorkloadButton({ projectId, highlight, label = "Staff workload" }: { projectId: string; highlight?: string[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
   const data = useInhouseWorkload(projectId, open);
   const list = (data.data ?? []).filter((s) => !q.trim() || `${s.name} ${s.employeeId ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
@@ -133,7 +134,7 @@ export function StaffWorkloadButton({ projectId, highlight, label = "Staff workl
         {data.isPending ? <RowsSkeleton rows={4} />
           : data.isError ? <ErrorState error={data.error} onRetry={() => data.refetch()} title="Could not load the staff" />
           : !list.length ? <p className="py-6 text-center text-sm text-muted-foreground">No in-house recce login found.</p>
-          : <ul className="max-h-[60dvh] space-y-2 overflow-y-auto">{list.map((s) => <StaffRow key={s.id} s={s} highlight={highlight?.includes(s.id)} />)}</ul>}
+          : <ul className="max-h-[60dvh] space-y-2 overflow-y-auto">{list.map((s) => <StaffRow key={s.id} s={s} highlight={highlight?.includes(s.id)} open={openId === s.id} onToggle={() => setOpenId(openId === s.id ? null : s.id)} />)}</ul>}
       </Modal>
     </>
   );

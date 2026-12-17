@@ -13,7 +13,6 @@ import { CHANGE_LABEL, STATUS_LOOK, type ApprovalView, type PlanDecision, type P
 import { cn } from "@/lib/utils";
 import { inr } from "./leg-card";
 import { SectionHead } from "./section-head";
-import { StaffStats } from "./staff-workload";
 
 const who = (i: PlanItem) => (i.kind === "IN_HOUSE" ? i.employeeName ?? "In-house" : i.vendorName ?? "Vendor");
 const head = (i: PlanItem) => [...i.decisions].reverse().find((d) => d.stage === "HEAD");
@@ -52,9 +51,8 @@ export function DecisionTimeline({ item }: { item: PlanItem }) {
 const tripDates = (i: PlanItem) => (i.tripStart ? `${formatDateTime(i.tripStart)}${i.tripEnd ? ` – ${formatDateTime(i.tripEnd)}` : ""}` : "-");
 
 /** One line's card. In-house: shops, dates, days / nights, km, the cost split and work in hand. Vendor: shops and amount. With status and decisions. */
-export function ExpenseCard({ item, actions, staff }: { item: PlanItem; actions?: ReactNode; staff?: StaffLoad[] | undefined }) {
+export function ExpenseCard({ item, actions }: { item: PlanItem; actions?: ReactNode; staff?: StaffLoad[] | undefined }) {
   const vendor = item.kind === "VENDOR";
-  const load = !vendor && item.employee ? staff?.find((s) => s.id === item.employee) : undefined;
   const look = STATUS_LOOK[item.status];
   const rejected = item.status === "REJECTED";
   const rows: [string, number, typeof Car][] = [["Travel", item.travel, Car], ["Food", item.food, Utensils], ["Stay", item.stay, BedDouble], ["Local / other", item.local + item.other, LayoutGrid]];
@@ -79,7 +77,8 @@ export function ExpenseCard({ item, actions, staff }: { item: PlanItem; actions?
           </p>
         </div>
       )}
-      <div className={cn("grid gap-4 border-t border-border pt-3", load && "sm:grid-cols-2")}>
+      {/* 2026-12-16: "Work in Hand" removed from the person card (Operations, Operation Head, CMD). */}
+      <div className="grid gap-4 border-t border-border pt-3">
         <div>
           <p className={label}>Cost Breakdown</p>
           <dl className="space-y-1 text-[13px]">
@@ -87,12 +86,6 @@ export function ExpenseCard({ item, actions, staff }: { item: PlanItem; actions?
             <div className="mt-1.5 flex justify-between rounded-lg bg-[#F4F7FC] px-3 py-2 text-sm font-bold text-navy"><dt>Total</dt><dd className="tabular-nums">{inr(item.amount)}</dd></div>
           </dl>
         </div>
-        {load && (
-          <div>
-            <p className={label}>Work in Hand</p>
-            <StaffStats s={load} className="flex-col items-start gap-1.5 text-[13px]" />
-          </div>
-        )}
       </div>
       <div className="border-t border-border pt-3">
         <p className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-[13px] font-bold text-navy">Decisions &amp; Status</span><span className={cn("text-[11px] font-semibold", item.needsCmd ? "text-approval" : "text-finance")}>{item.needsCmd ? "CMD approves after the Operation Head" : "Operation Head only"}</span></p>
@@ -124,7 +117,7 @@ function SumTile({ icon: Icon, label, children }: { icon?: typeof Layers; label:
   );
 }
 
-export function ApprovalVersions({ view, actions, title = "Approval & versions", staff, select, shops, part, version, onVersion, toolbar }: { /** Head / CMD: the version chips sit next to the title and pick the version outside. */ onVersion?: (n: number) => void; /** Shown between the filters and the table (bulk approve bar). */ toolbar?: ReactNode; view: ApprovalView; actions?: (item: PlanItem, v: PlanVersionView) => ReactNode; title?: string; staff?: StaffLoad[] | undefined; select?: LineSelect | undefined; shops?: Map<string, PlanShop> | undefined; /** Show only the table or only the in-house people cards (Operations tabs). Both by default. */ part?: "table" | "people"; /** Version picked outside (Head / CMD sticky bar): the version chips here are hidden. */ version?: number | null | undefined }) {
+export function ApprovalVersions({ view, actions, title = "Approval & versions", staff, select, shops, part, version, onVersion, toolbar, chipsOnly }: { /** Operations tab: only the version chips, no title row. */ chipsOnly?: boolean; /** Head / CMD: the version chips sit next to the title and pick the version outside. */ onVersion?: (n: number) => void; /** Shown between the filters and the table (bulk approve bar). */ toolbar?: ReactNode; view: ApprovalView; actions?: (item: PlanItem, v: PlanVersionView) => ReactNode; title?: string; staff?: StaffLoad[] | undefined; select?: LineSelect | undefined; shops?: Map<string, PlanShop> | undefined; /** Show only the table or only the in-house people cards (Operations tabs). Both by default. */ part?: "table" | "people"; /** Version picked outside (Head / CMD sticky bar): the version chips here are hidden. */ version?: number | null | undefined }) {
   const [own, setSel] = useState<number | null>(null);
   const sel = version !== undefined ? version : own;
   const [onlyChanges, setOnlyChanges] = useState(false);
@@ -149,6 +142,19 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
   if (!view.versions.length) return null;
   const v = view.versions.find((x) => x.versionNo === sel) ?? view.versions[0]!;
   const latest = v === view.versions[0];
+  // 2026-12-16: who assigned a line and when: the Operations send of the version where it first appeared unchanged
+  // (older versions with the same line), or the Operation Head when the Head gave the shops.
+  const assignedBy = (i: PlanItem): { by: string | null; at: string; head: boolean } => {
+    if (!i.addOnTo && i.addOnFromName && i.decisions[0]) return { by: i.decisions[0].byName ?? null, at: i.decisions[0].at, head: true };
+    const idx = view.versions.indexOf(v);
+    let from = v;
+    for (let k = idx + 1; k < view.versions.length; k++) {
+      const old = view.versions[k]!.items.find((x) => x.key === i.key);
+      if (!old || old.fingerprint !== i.fingerprint) break;
+      from = view.versions[k]!;
+    }
+    return { by: from.submittedBy, at: from.submittedAt, head: false };
+  };
   const tNeedle = tq.trim().toLowerCase();
   const tHit = (i: PlanItem) => !tNeedle || [i.legName ?? i.legKey, who(i), String(i.amount), inr(i.amount), STATUS_LOOK[i.status]?.label ?? i.status, String(i.shops)].join(" ").toLowerCase().includes(tNeedle);
   const items = (onlyChanges ? v.items.filter((i) => i.change !== "SAME") : v.items).filter((i) => (!kind || i.kind === kind) && statusOk(i, st) && (!tArea || i.legKey === tArea) && tHit(i));
@@ -185,7 +191,7 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
   return (
     <section className="space-y-3">
       <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
-        {onVersion && !people ? <div className="border-b border-border px-4 py-3">{chips}</div> : (
+        {(onVersion && !people) || chipsOnly ? <div className="border-b border-border px-4 py-3">{chips}</div> : (
         <SectionHead icon={part === "people" ? Home : History} tone={part === "people" ? "finance" : "royal"} title={part === "people" ? `In-house people · V${v.versionNo}` : title} sub={part === "people" ? "Each person's trip, cost, work in hand and decisions" : view.policy.mode === "HEAD_CMD" ? "Every line: Operation Head, then CMD" : "Operation Head approves every line"} className="border-b border-border"
           right={version !== undefined ? undefined : chips}
         />
@@ -226,7 +232,8 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
         </div>
         {v.justification && <p className="mx-4 mb-3 flex items-center gap-2 rounded-xl border border-[#cfe0ff] bg-[#f3f7ff] px-3 py-2 text-[13px] text-navy"><Info className="size-4 shrink-0 text-royal" aria-hidden />Note from Operations: {v.justification}</p>}
 
-        {v.versionNo > 1 && (
+        {/* 2026-12-16: not on the Operation Head / CMD screens (they pass `actions`). */}
+        {v.versionNo > 1 && !actions && !chipsOnly && (
           <div className="flex flex-wrap items-center gap-2 border-y border-border px-4 py-2.5 text-[13px]">
             <GitCompare className="size-4 text-royal" aria-hidden />
             <span className="font-semibold text-navy">Compared with V{v.versionNo - 1}:</span>
@@ -256,8 +263,10 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
               <tr>{ticks && <th className="w-10 px-3 py-2.5"><span className="sr-only">Select</span></th>}<th className="px-4 py-2.5">Area</th><th className="px-4 py-2.5">Done by</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5 text-right">Amount</th><th className="px-4 py-2.5">Operation Head</th><th className="px-4 py-2.5">CMD</th><th className="px-4 py-2.5">Change</th>{actions && <th className="px-4 py-2.5">Action</th>}</tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {items.map((i) => {
+              {items.filter((i) => !(i.status === "REJECTED" && v.items.some((x) => !x.addOnTo && x.addOnFrom === i.key))).map((i) => {
                 const h = head(i);
+                // Head gave this whole line to a new person: show the old name struck through, no separate rejected row.
+                const was = !i.addOnTo && i.addOnFromName ? i.addOnFromName : null;
                 const rejected = i.decisions.filter((d) => d.decision === "REJECTED").at(-1);
                 return (
                   <tr key={i.key} className={cn("align-top transition-colors hover:bg-[#F8FAFC]", i.status === "REJECTED" && "bg-[#fdf0f0]", ticks && select!.picked.has(i.key) && "bg-[#eef4ff]")}>
@@ -265,15 +274,25 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
                     <td className="px-4 py-2.5 font-semibold text-navy">{i.legName ?? i.legKey}</td>
                     <td className="min-w-[280px] px-4 py-2.5">
                       {shops ? (
-                        <button type="button" onClick={() => setOpen(i)} className="inline-flex items-center gap-1.5 font-medium text-royal hover:underline">{i.kind === "IN_HOUSE" ? <Home className="size-4 text-finance" aria-hidden /> : <Building2 className="size-4 text-vendor" aria-hidden />}{who(i)}</button>
-                      ) : <span className="inline-flex items-center gap-1.5 font-medium">{i.kind === "IN_HOUSE" ? <Home className="size-4 text-finance" aria-hidden /> : <Building2 className="size-4 text-vendor" aria-hidden />}{who(i)}</span>}
+                        <span className="inline-flex flex-wrap items-center gap-1.5">{was && <><span className="font-medium text-loss line-through">{was}</span><span className="text-muted-foreground" aria-label="changed to">→</span></>}<button type="button" onClick={() => setOpen(i)} className="inline-flex items-center gap-1.5 font-medium text-royal hover:underline">{i.kind === "IN_HOUSE" ? <Home className="size-4 text-finance" aria-hidden /> : <Building2 className="size-4 text-vendor" aria-hidden />}{who(i)}</button></span>
+                      ) : <span className="inline-flex flex-wrap items-center gap-1.5 font-medium">{was && <><span className="text-loss line-through">{was}</span><span className="text-muted-foreground" aria-label="changed to">→</span></>}{i.kind === "IN_HOUSE" ? <Home className="size-4 text-finance" aria-hidden /> : <Building2 className="size-4 text-vendor" aria-hidden />}{who(i)}</span>}
+                      {(() => { const a = assignedBy(i); return <p className="mt-0.5 text-[11px] text-muted-foreground">Assigned by <span className="font-medium text-navy">{a.by ?? "-"}</span>{a.head ? " (Operation Head)" : " (Operations)"} · {formatDateTime(a.at)}</p>; })()}
+                      {i.parts?.some((p) => p.kind === "EXTRA") && (
+                        <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                          <Badge tone="info" className="font-semibold">+{i.parts.filter((p) => p.kind === "EXTRA").reduce((a, p) => a + p.shops, 0)} shops extra added</Badge>
+                          <span className="text-muted-foreground">{i.parts.map((p) => `${p.kind === "EXTRA" ? `added ${p.shops}${p.fromName ? ` (of ${p.fromName})` : ""}` : `own ${p.shops}`} · ${inr(p.amount)}`).join(" + ")}</span>
+                        </p>
+                      )}
+                      {!i.addOnTo && i.addOnFromName && <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs"><Badge tone="info" className="font-semibold">Changed by Operation Head</Badge><span className="text-muted-foreground">{i.addOnFromName}'s {i.shops} shop{i.shops === 1 ? "" : "s"} given to {who(i)}</span></p>}
+                      {i.addOnTo && <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs"><Badge tone="warning" className="font-semibold">Add-on</Badge><span className="text-muted-foreground">{i.shops} shops{i.addOnFromName ? ` of ${i.addOnFromName}` : ""} added after this person's approval</span></p>}
+                      {i.givenToName && <p className="mt-1.5 text-xs font-medium text-royal">Shops given to {i.givenToName} by the Operation Head</p>}
                       {rejected && (
                         <p className="mt-1.5 flex w-fit max-w-[360px] items-start gap-1.5 rounded-lg border border-[#f5c2c2] bg-[#fdecec] px-2.5 py-1 text-xs leading-snug text-loss"><XCircle className="mt-0.5 size-3 shrink-0" aria-hidden />{rejected.comment}{rejected.suggestedVendorName ? ` · Suggested vendor: ${rejected.suggestedVendorName}` : ""}</p>
                       )}
                       {h?.decision === "VENDOR_CHANGED" && <p className="mt-1 max-w-[360px] text-xs text-muted-foreground">Head changed vendor: <span className="font-medium text-royal">{h.fromVendorName}</span> → <span className="font-medium text-royal">{h.toVendorName}</span></p>}
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{i.shops}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{inr(i.amount)}</td>
+                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{inr(i.amount)}{i.releaseAmount != null && i.releaseAmount < i.amount && <span className="block text-[11px] font-medium text-approval">1st release {inr(i.releaseAmount)}<span className="block text-muted-foreground">balance {inr(Math.round((i.amount - i.releaseAmount) * 100) / 100)} after bills</span></span>}</td>
                     <td className="px-4 py-2.5"><DecisionCell d={h} waiting={i.status === "PENDING_HEAD"} /></td>
                     <td className="px-4 py-2.5"><DecisionCell d={cmd(i)} waiting={i.status === "PENDING_CMD"} notNeeded={!i.needsCmd} /></td>
                     

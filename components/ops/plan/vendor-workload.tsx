@@ -38,7 +38,7 @@ export function VendorDetails({ v }: { v: VendorLoad }) {
           <tbody className="divide-y divide-border">
             {v.list.map((p) => (
               <tr key={p.projectId} className={p.thisProject ? "font-bold text-royal" : "text-foreground"}>
-                <td className="px-3 py-2">{p.code}{p.campaign ? ` · ${p.campaign}` : ""}{p.thisProject ? " (this project)" : ""}</td>
+                <td className="px-3 py-2">{p.client && <span className="block font-semibold text-navy">{p.client}</span>}{p.code}{p.campaign ? ` · ${p.campaign}` : ""}{p.thisProject ? " (this project)" : ""}</td>
                 <td className="px-3 py-2"><span className="inline-block whitespace-nowrap rounded-md bg-[#eef4ff] px-2 py-0.5 text-xs font-semibold text-royal">{title(p.status)}</span></td>
                 <td className="px-3 py-2">{p.districts.join(", ") || "-"}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{p.shops}</td>
@@ -61,13 +61,13 @@ export function VendorDetails({ v }: { v: VendorLoad }) {
 // Each vendor gets its own icon colour so the list is easy to scan.
 const ICON_TONES = ["bg-[#eef4ff] text-royal", "bg-[#dcf7f3] text-recce", "bg-[#f1e6ff] text-vendor", "bg-[#ffe9ee] text-[#e11d48]", "bg-[#fff0e0] text-approval"];
 
-function VendorRow({ v, highlight, index }: { v: VendorLoad; highlight?: boolean; index: number }) {
-  const [open, setOpen] = useState(false);
+// 2026-12-17: one vendor open at a time (the list keeps which one).
+function VendorRow({ v, highlight, index, open, onToggle }: { v: VendorLoad; highlight?: boolean; index: number; open: boolean; onToggle: () => void }) {
   const meta = [v.district, v.ratePerShop ? `${inr(v.ratePerShop)} / shop` : null, v.mobile].filter(Boolean).join("  |  ");
   const here = v.list.find((p) => p.thisProject);
   return (
     <li className={cn("overflow-hidden rounded-2xl border bg-surface shadow-soft transition-colors", open ? "border-[#9dbcf5] bg-[#f3f7ff]" : highlight || here ? "border-royal" : "border-border", here && "ring-1 ring-royal/20")}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 text-left">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 text-left">
         <span className={cn("grid size-12 shrink-0 place-items-center rounded-xl", open ? "bg-royal text-white" : ICON_TONES[index % ICON_TONES.length])}><Store className="size-6" aria-hidden /></span>
         <span className="min-w-0 flex-1 basis-48">
           <span className="block text-[17px] font-bold leading-tight text-navy">{v.name}</span>
@@ -97,6 +97,7 @@ function Pill({ icon: Icon, n, label }: { icon: typeof Store; n: number; label: 
 export function VendorWorkloadButton({ projectId, highlight, label = "Vendor workload" }: { projectId: string; highlight?: string | null; label?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
   const data = useVendorWorkload(projectId, open);
   const list = (data.data ?? []).filter((v) => !q.trim() || `${v.name} ${v.district ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()));
   const shops = list.reduce((a, v) => a + v.shops, 0);
@@ -107,7 +108,7 @@ export function VendorWorkloadButton({ projectId, highlight, label = "Vendor wor
   const section = (head: string, rows: VendorLoad[], offset: number) => rows.length > 0 && (
     <section className="space-y-3">
       <h3 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">{head} ({rows.length})</h3>
-      <ul className="space-y-3">{rows.map((v, i) => <VendorRow key={v.id} v={v} index={offset + i} highlight={v.id === highlight} />)}</ul>
+      <ul className="space-y-3">{rows.map((v, i) => <VendorRow key={v.id} v={v} index={offset + i} highlight={v.id === highlight} open={openId === v.id} onToggle={() => setOpenId(openId === v.id ? null : v.id)} />)}</ul>
     </section>
   );
   return (

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { MODE_LABEL, useApprovalPolicy, usePolicyHistory, useSaveApprovalPolicy, type ApprovalMode } from "@/lib/api/inhouseApproval";
+import { MODE_LABEL, RELEASE_BY_LABEL, useApprovalPolicy, usePolicyHistory, useSaveApprovalPolicy, type ApprovalMode, type ReleaseBy } from "@/lib/api/inhouseApproval";
 import { useAuth } from "@/lib/auth";
 import { ROLE_LABELS } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -20,7 +20,12 @@ const MODES: { key: ApprovalMode; text: string }[] = [
   { key: "HEAD_CMD", text: "Every in-house and vendor allocation needs two approvals: Operation Head first, then CMD." },
 ];
 
-const show = (field: string, v: unknown) => (v == null ? "-" : field === "limit" ? rupees(Number(v)) : MODE_LABEL[v as ApprovalMode] ?? String(v));
+const RELEASES: { key: ReleaseBy; text: string }[] = [
+  { key: "OPERATIONS", text: "Operations sets the first release of each in-house person when sending the plan (optional). Head and CMD see it." },
+  { key: "HEAD", text: "Operations only assigns the shops (in-house and vendor). The Operation Head must type the first release of each in-house person while approving; CMD sees it." },
+];
+
+const show = (field: string, v: unknown) => (v == null ? "-" : field === "limit" ? rupees(Number(v)) : field === "releaseBy" ? RELEASE_BY_LABEL[v as ReleaseBy] ?? String(v) : MODE_LABEL[v as ApprovalMode] ?? String(v));
 
 /** Admin: the approval mode for recce allocations (in-house and vendor). */
 export function InhouseApprovalPolicyPage() {
@@ -31,16 +36,18 @@ export function InhouseApprovalPolicyPage() {
   const history = usePolicyHistory(canEdit);
   const save = useSaveApprovalPolicy();
   const [mode, setMode] = useState<ApprovalMode | null>(null);
+  const [rel, setRel] = useState<ReleaseBy | null>(null);
 
   if (q.isPending) return <RowsSkeleton rows={6} className="p-4" />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the approval policy" />;
   const p = q.data;
   const modeNow = mode ?? p.mode;
-  const dirty = modeNow !== p.mode;
+  const relNow = rel ?? p.releaseBy ?? "OPERATIONS";
+  const dirty = modeNow !== p.mode || relNow !== (p.releaseBy ?? "OPERATIONS");
 
   function submit() {
-    save.mutate({ mode: modeNow }, {
-      onSuccess: () => { toast("Approval mode saved. New approval requests use it."); setMode(null); },
+    save.mutate({ mode: modeNow, releaseBy: relNow }, {
+      onSuccess: () => { toast("Approval policy saved. New approval requests use it."); setMode(null); setRel(null); },
       onError: (err) => toast(errorMessage(err), "error"),
     });
   }
@@ -75,13 +82,31 @@ export function InhouseApprovalPolicyPage() {
             })}
           </div>
         </section>
+        <section className="mt-4 overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
+          <div className="border-b border-[#dbe5fb] bg-[#eaf1fd] px-4 py-3">
+            <h2 className="text-sm font-semibold text-navy">First release amount set by</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">In-house only. The first release must be less than the total (e.g. total ₹2,000: release ₹1,000 / ₹1,500 / ₹1,700). The balance is released after the bills are approved.</p>
+          </div>
+          <div role="radiogroup" aria-label="First release amount set by" className="grid gap-3 p-4 sm:grid-cols-2">
+            {RELEASES.map((m) => {
+              const on = relNow === m.key;
+              return (
+                <button key={m.key} type="button" role="radio" aria-checked={on} disabled={!canEdit} onClick={() => setRel(m.key)}
+                  className={cn("flex flex-col gap-1.5 rounded-xl border-2 p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed", on ? "border-[#818cf8] bg-[#eef0ff] shadow-soft" : "border-border bg-surface hover:border-[#c7d2fe]")}>
+                  <span className={cn("flex items-center gap-2 text-sm font-bold", on ? "text-[#4338ca]" : "text-[#0f172a]")}>{RELEASE_BY_LABEL[m.key]}</span>
+                  <span className={cn("text-xs leading-5", on ? "text-[#4338ca]/80" : "text-muted-foreground")}>{m.text}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
 
       {canEdit ? (
         <div className="sticky bottom-3 flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3.5 shadow-soft">
           <p className="text-sm text-muted-foreground">{dirty ? "You have unsaved changes." : "The policy is saved."}</p>
           <div className="flex gap-2">
-            {dirty && <Button variant="outline" onClick={() => setMode(null)}>Discard</Button>}
+            {dirty && <Button variant="outline" onClick={() => { setMode(null); setRel(null); }}>Discard</Button>}
             <Button className="bg-[#4f46e5] px-6 hover:bg-[#4338ca]" disabled={!dirty} loading={save.isPending} onClick={submit}>Save policy</Button>
           </div>
         </div>

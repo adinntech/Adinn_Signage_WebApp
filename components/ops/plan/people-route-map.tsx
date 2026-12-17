@@ -45,6 +45,8 @@ function NameList({ items, sel, onSel, label }: { items: PlanItem[]; sel: string
               <span className="min-w-0 flex-1">
                 <span className={cn("block truncate font-semibold", on ? "text-navy" : "text-foreground")}>{vendor ? i.vendorName : i.employeeName}</span>
                 <span className="block text-xs text-muted-foreground">{i.legName ?? i.legKey} · {i.shops} shop{i.shops === 1 ? "" : "s"}</span>
+                {/* 2026-12-16: a rejected share the Head gave to someone else: say who has the shops now. */}
+                {i.status === "REJECTED" && <span className="mt-0.5 block text-xs font-semibold text-loss">Rejected{i.givenToName ? <> · shops given to <span className="text-royal">{i.givenToName}</span></> : ""}</span>}
               </span>
             </button>
           </li>
@@ -79,6 +81,7 @@ function PersonRoute({ projectId, item, shops, origin }: { projectId: string; it
     <div className="min-w-0 space-y-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-semibold text-navy">{item.employeeName} <span className="font-normal text-muted-foreground">· {item.legName} · {order.length} shops</span></p>
+        {item.status === "REJECTED" && <span className="rounded-md bg-loss/10 px-2 py-0.5 text-xs font-semibold text-loss">Rejected{item.givenToName ? ` · these shops are now with ${item.givenToName}` : ""}</span>}
         <span className="ml-auto"><DayLinks projectId={projectId} legKey={item.legKey} /></span>
       </div>
       <div className="grid gap-3 xl:grid-cols-[1fr_320px]">

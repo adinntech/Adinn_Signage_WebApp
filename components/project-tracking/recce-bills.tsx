@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Banknote, CheckCircle2, ChevronDown, ChevronRight, Clock3, FileText, History, ImageIcon, Mic, ReceiptIndianRupee, Wallet, XCircle, type LucideIcon } from "lucide-react";
+import { RotateCcw, AlertTriangle, Banknote, CheckCircle2, ChevronDown, ChevronRight, Clock3, FileText, History, ImageIcon, Mic, ReceiptIndianRupee, Wallet, XCircle, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateRangeFilter, EMPTY_RANGE, rangeParams, type DateRange } from "@/components/ui/date-range-filter";
@@ -12,7 +12,7 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { useApproveBill, useBillFileUrl, useRecceBills, useRejectBill, type BillFile, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
+import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
 import { cn } from "@/lib/utils";
 import { fmtAt } from "./ui";
 
@@ -33,10 +33,27 @@ const ACTION_LABEL: Record<string, string> = {
   REJECTED: "Rejected",
   APPROVED: "Approved",
   SETTLED: "Settled",
+  OPS_APPROVED: "Move to Operation Head",
+  HEAD_APPROVED: "Approved by Operation Head → CMD",
+  VERIFIED: "Verified by Operations",
+  UNVERIFIED: "Verification undone by Operations",
 };
 
-function BillStatus({ bill }: { bill: RecceBill }) {
-  const v = STATUS_VIEW[bill.status];
+const STAGE_VIEW = {
+  HEAD: { label: "Waiting Operation Head", color: "#C2410C", bg: "#FFF7ED" },
+  CMD: { label: "Waiting CMD", color: "#7C3AED", bg: "#F5F3FF" },
+} as const;
+
+export function BillStatus({ bill }: { bill: RecceBill }) {
+  // 2026-12-15: a pending bill Operations approved waits for the Operation Head, then CMD (CMD's approval settles it).
+  const v = bill.status === "PENDING" && (bill.stage === "HEAD" || bill.stage === "CMD") ? STAGE_VIEW[bill.stage]
+    : bill.status === "PENDING" && bill.verified ? { label: "Verified · not moved yet", color: "#0F766E", bg: "#F0FDFA" } : STATUS_VIEW[bill.status];
+  if (v !== STATUS_VIEW[bill.status]) return (
+    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ color: v.color, background: v.bg }}>
+      <span className="size-1.5 rounded-full bg-current" aria-hidden />
+      {v.label}
+    </span>
+  );
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ color: v.color, background: v.bg }}>
       <span className="size-1.5 rounded-full bg-current" aria-hidden />
@@ -135,8 +152,8 @@ const kindOf = (f: BillFile): "image" | "pdf" | "audio" | "other" => {
 };
 
 /** Opens one bill file through the authorised route; nothing is fetched until the reviewer clicks it. */
-function FileViewer({ billId, file, onClose }: { billId: string; file: BillFile; onClose: () => void }) {
-  const { url, failed, loading } = useBillFileUrl(billId, file.id);
+export function FileViewer({ billId, file, onClose, fetcher = fetchBillFile }: { billId: string; file: BillFile; onClose: () => void; fetcher?: typeof fetchBillFile }) {
+  const { url, failed, loading } = useBillFileUrl(billId, file.id, true, fetcher);
   const kind = kindOf(file);
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={file.name} className="max-w-3xl">
@@ -160,7 +177,7 @@ function FileViewer({ billId, file, onClose }: { billId: string; file: BillFile;
   );
 }
 
-function FileChips({ bill, files, onOpen }: { bill: RecceBill; files: BillFile[]; onOpen: (f: BillFile) => void }) {
+export function FileChips({ bill, files, onOpen }: { bill: RecceBill; files: BillFile[]; onOpen: (f: BillFile) => void }) {
   if (!files.length) return null;
   return (
     <div className="flex flex-wrap gap-2">
@@ -184,7 +201,7 @@ function FileChips({ bill, files, onOpen }: { bill: RecceBill; files: BillFile[]
   );
 }
 
-function BillHistory({ bill, onOpen }: { bill: RecceBill; onOpen: (f: BillFile) => void }) {
+export function BillHistory({ bill, onOpen }: { bill: RecceBill; onOpen: (f: BillFile) => void }) {
   return (
     <div className="mt-3 grid gap-3 rounded-xl border border-[#EEF0F3] bg-[#F9FAFB] p-3 lg:grid-cols-2">
       <div>
@@ -222,7 +239,7 @@ function BillHistory({ bill, onOpen }: { bill: RecceBill; onOpen: (f: BillFile) 
   );
 }
 
-function BillCard({ bill, onApprove, onReject, onOpen }: { bill: RecceBill; onApprove: () => void; onReject: () => void; onOpen: (f: BillFile) => void }) {
+function BillCard({ bill, onApprove, onReject, onOpen, onUnverify }: { bill: RecceBill; onApprove: () => void; onReject: () => void; onOpen: (f: BillFile) => void; onUnverify?: () => void }) {
   const [history, setHistory] = useState(false);
   return (
     <li className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
@@ -241,7 +258,7 @@ function BillCard({ bill, onApprove, onReject, onOpen }: { bill: RecceBill; onAp
           <FileChips bill={bill} files={[...bill.files, ...bill.voice]} onOpen={onOpen} />
           {bill.status === "REJECTED" && bill.rejection && (
             <p className="rounded-lg bg-[#FEF3F2] px-3 py-2 text-sm text-[#B42318]">
-              Rejected by {bill.rejection.by ?? "Recce Operations"} on {fmtAt(bill.rejection.at)}: <span className="whitespace-pre-wrap">{bill.rejection.reason}</span>
+              Rejected{bill.rejection.stage === "HEAD" ? " (Operation Head)" : bill.rejection.stage === "CMD" ? " (CMD)" : ""} by {bill.rejection.by ?? "Recce Operations"} on {fmtAt(bill.rejection.at)}: <span className="whitespace-pre-wrap">{bill.rejection.reason}</span>
             </p>
           )}
           {bill.status === "SETTLED" && bill.approval && (
@@ -252,14 +269,18 @@ function BillCard({ bill, onApprove, onReject, onOpen }: { bill: RecceBill; onAp
         </div>
         <div className="flex shrink-0 flex-row items-center gap-2 md:flex-col md:items-end">
           <p className="text-xl font-bold tabular-nums text-[#111827]">{inr(bill.amount)}</p>
-          {bill.status === "PENDING" && (
+          {bill.status === "PENDING" && (bill.stage ?? "OPS") === "OPS" && (
             <div className="flex gap-2">
               <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" onClick={onReject}>
                 <XCircle className="size-4" aria-hidden />Reject
               </Button>
-              <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" onClick={onApprove}>
-                <CheckCircle2 className="size-4" aria-hidden />Approve
-              </Button>
+              {bill.verified ? (
+                <Button size="sm" variant="outline" onClick={onUnverify}>Undo verify</Button>
+              ) : (
+                <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" onClick={onApprove}>
+                  <CheckCircle2 className="size-4" aria-hidden />Verify
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -280,13 +301,16 @@ const REASON_MAX = 500;
 export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const toast = useToast();
   // No "all" view: the reviewer starts on the bills waiting for a decision.
-  const [status, setStatus] = useState<RecceBillStatus>("PENDING");
+  const [status, setStatus] = useState<BillStatusFilter>("PENDING");
   const [userId, setUserId] = useState("");
   const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
   const q = useRecceBills(projectId, { status, userId: userId || undefined, ...rangeParams(range) });
   const approve = useApproveBill();
+  const verifyMany = useVerifyBills();
+  const unverify = useUnverifyBill();
+  const move = useMoveToHead();
+  const [moving, setMoving] = useState(false);
   const reject = useRejectBill();
-  const [approving, setApproving] = useState<RecceBill | null>(null);
   const [rejecting, setRejecting] = useState<RecceBill | null>(null);
   const [reason, setReason] = useState("");
   const [viewing, setViewing] = useState<{ billId: string; file: BillFile } | null>(null);
@@ -296,16 +320,18 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const money = d?.suspense?.scope === "PERSON" ? people.find((p) => p.id === userId)?.name ?? "Selected person" : "This project · all in-house staff";
   const reasonOk = reason.trim().length >= REASON_MIN && reason.trim().length <= REASON_MAX;
 
-  const doApprove = () => {
-    if (!approving) return;
-    approve.mutate(
-      { id: approving.id, expectedVersion: approving.currentVersion },
-      {
-        onSuccess: (b) => { toast(`${b.billNo} approved; ${inr(b.amount)} settled.`); setApproving(null); },
-        onError: (e) => { toast(errorMessage(e), "error"); setApproving(null); },
-      },
-    );
-  };
+  // 2026-12-16: Verify (stays with Operations) -> "Move to Operation Head" sends every verified bill together.
+  const doVerify = (b: RecceBill) => approve.mutate({ id: b.id, expectedVersion: b.currentVersion }, { onSuccess: (x) => toast(`${x.billNo} verified.`), onError: (e) => toast(errorMessage(e), "error") });
+  const toVerify = (q.data?.bills ?? []).filter((b) => b.status === "PENDING" && (b.stage ?? "OPS") === "OPS" && !b.verified);
+  const doVerifyAll = () => verifyMany.mutate(toVerify.map((b) => ({ id: b.id, expectedVersion: b.currentVersion })), {
+    onSuccess: (r) => toast(`${r.verified} bill(s) verified${r.skipped.length ? `; ${r.skipped.length} skipped (${r.skipped[0]!.reason})` : ""}`, r.skipped.length ? "error" : undefined),
+    onError: (e) => toast(errorMessage(e), "error"),
+  });
+  const ready = q.data?.summary.verified;
+  const doMove = () => move.mutate({ projectId, ...(userId ? { userId } : {}) }, {
+    onSuccess: (r) => { toast(`${r.moved} bill(s) · ${inr(r.amount)} moved to the Operation Head.`); setMoving(false); },
+    onError: (e) => { toast(errorMessage(e), "error"); setMoving(false); },
+  });
   const doReject = () => {
     if (!rejecting || !reasonOk) return;
     reject.mutate(
@@ -334,12 +360,17 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
       {excessOpen && <ExcessModal projectId={projectId} userId={userId} scope={money} onClose={() => setExcessOpen(false)} />}
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
-        <div className="mb-4 grid gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)]">
+        <div className="mb-4 grid gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)_auto] md:items-end">
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Status
-            <Select value={status} onChange={(e) => setStatus(e.target.value as RecceBillStatus)} aria-label="Bill status">
-                            <option value="PENDING">Pending review</option>
+            <Select value={status} onChange={(e) => setStatus(e.target.value as BillStatusFilter)} aria-label="Bill status">
+              <option value="PENDING">All pending</option>
+              <option value="TO_VERIFY">To verify</option>
+              <option value="VERIFIED">Verified · not moved</option>
+              <option value="WITH_HEAD">With Operation Head</option>
+              <option value="WITH_CMD">With CMD</option>
               <option value="SETTLED">Approved · Settled</option>
+              <option value="REJECTED_ABOVE">Rejected by Head / CMD</option>
               <option value="REJECTED">Rejected</option>
             </Select>
           </label>
@@ -350,10 +381,25 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
               {d.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </label>
-          <div className="space-y-1 text-xs font-medium text-[#4B5563]">
-            Submitted date
-            <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
+          <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
+          {/* 2026-12-16: one click back to every bill waiting (all people, any date). */}
+          <div>
+            <Button variant="outline" disabled={status === "PENDING" && !userId && !range.from && !range.to} onClick={() => { setStatus("PENDING"); setUserId(""); setRange(EMPTY_RANGE); }}>
+              <RotateCcw className="size-4" aria-hidden />Reset filters
+            </Button>
           </div>
+        </div>
+
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-[#EEF0F3] bg-[#F9FAFB] px-3 py-2.5 text-xs">
+          {([["TO_VERIFY", "To verify", d.summary.toVerify], ["VERIFIED", "Verified", d.summary.verified], ["WITH_HEAD", "With Head", d.summary.withHead], ["WITH_CMD", "With CMD", d.summary.withCmd], ["REJECTED_ABOVE", "Rejected by Head / CMD", d.summary.rejectedAbove]] as const).map(([k, label, c]) => (
+            <button key={k} type="button" onClick={() => setStatus(k)} className={cn("rounded-full px-3 py-1 font-semibold ring-1", status === k ? "bg-[#102449] text-white ring-[#102449]" : "bg-white text-[#374151] ring-[#E5E7EB] hover:bg-[#F3F4F6]")}>
+              {label} {c?.count ?? 0} · {inr(c?.amount ?? 0)}
+            </button>
+          ))}
+          <span className="ml-auto flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={!toVerify.length} loading={verifyMany.isPending} onClick={doVerifyAll}><CheckCircle2 className="size-4" aria-hidden />Verify all shown ({toVerify.length})</Button>
+            <Button size="sm" className="bg-[#F97316] text-white hover:bg-[#EA580C]" disabled={!ready?.count} onClick={() => setMoving(true)}>Move to Operation Head ({ready?.count ?? 0} · {inr(ready?.amount ?? 0)})</Button>
+          </span>
         </div>
 
         {d.bills.length === 0 ? (
@@ -364,7 +410,8 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
               <BillCard
                 key={b.id}
                 bill={b}
-                onApprove={() => setApproving(b)}
+                onApprove={() => doVerify(b)}
+                onUnverify={() => unverify.mutate({ id: b.id }, { onError: (e) => toast(errorMessage(e), "error") })}
                 onReject={() => { setReason(""); setRejecting(b); }}
                 onOpen={(file) => setViewing({ billId: b.id, file })}
               />
@@ -375,21 +422,14 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
       </div>
 
       <ConfirmDialog
-        open={!!approving}
-        onOpenChange={(o) => !o && !approve.isPending && setApproving(null)}
-        title="Approve this bill?"
-        confirmLabel="Approve & settle"
-        loading={approve.isPending}
-        onConfirm={doApprove}
-      >
-        {approving && (
-          <div className="space-y-1 text-sm text-[#374151]">
-            <p><b>{approving.billNo}</b> · {approving.user.name ?? "In-house staff"} · V{approving.currentVersion}</p>
-            <p>Amount: <b className="tabular-nums">{inr(approving.amount)}</b></p>
-            <p className="text-[#6B7280]">This amount is settled against the person&apos;s issued suspense for this project and their outstanding drops by the same amount. It cannot be undone here.</p>
-          </div>
-        )}
-      </ConfirmDialog>
+        open={moving}
+        onOpenChange={(o) => !o && !move.isPending && setMoving(false)}
+        title="Move the verified bills to the Operation Head?"
+        description={`${ready?.count ?? 0} bill(s) · ${inr(ready?.amount ?? 0)}${userId ? " of the selected person" : " of this project"}. After this they cannot be changed here; the Operation Head, then CMD approve them. CMD's approval settles them into the suspense.`}
+        confirmLabel="Move to Operation Head"
+        loading={move.isPending}
+        onConfirm={doMove}
+      />
 
       <Modal
         open={!!rejecting}

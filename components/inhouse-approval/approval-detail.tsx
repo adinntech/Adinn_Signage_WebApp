@@ -53,7 +53,8 @@ export function ApprovalDetail({ stage, backHref }: { stage: "HEAD" | "CMD"; bac
       <span className="flex flex-wrap gap-1.5">
         <Button size="sm" className="h-7 bg-finance px-2 text-xs hover:bg-finance/90" onClick={() => setAct({ item: i, v, mode: "APPROVE" })}><CheckCircle2 className="size-3.5" aria-hidden /> Approve</Button>
         <Button size="sm" variant="outline" className="h-7 px-2 text-xs text-loss" onClick={() => setAct({ item: i, v, mode: "REJECT" })}><XCircle className="size-3.5" aria-hidden /> Reject</Button>
-        {stage === "HEAD" && i.kind === "VENDOR" && <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setAct({ item: i, v, mode: "CHANGE_VENDOR" })}><Repeat className="size-3.5" aria-hidden /> Change vendor</Button>}
+        {/* 2026-12-16: the Head gives the shops to another in-house person / vendor at once. */}
+        {stage === "HEAD" && <Button size="sm" variant="outline" className="h-7 border-royal/40 px-2 text-xs text-royal" onClick={() => setAct({ item: i, v, mode: "ASSIGN" })}><Repeat className="size-3.5" aria-hidden /> Assign</Button>}
       </span>
     );
   };

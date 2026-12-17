@@ -49,3 +49,14 @@ export function useSendAllowance() {
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }
+
+/** 2026-12-15: in-house suspense released in two parts; the balance goes once the first release is cleared by approved bills. */
+export interface BalanceRelease { id: string; projectId: string; projectCode: string | null; projectName: string | null; userId: string; name: string | null; employeeId: string | null; area: string; shops: number; approved: number; released: number; used: number; balance: number; cleared: boolean }
+export const useBalanceReleases = () => useQuery({ queryKey: [...KEY, "balance-releases"], queryFn: () => api<BalanceRelease[]>(`${P}/balance-releases`) });
+export function useReleaseBalance() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<{ released: number; mail: { sent: number; error?: string } }>(`${P}/balance-releases/${id}/release`, { method: "POST" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}

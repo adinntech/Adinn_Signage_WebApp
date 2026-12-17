@@ -37,6 +37,9 @@ export function rejectedFixes(latest: PlanVersionView | undefined, legs: PlanLeg
     let now: string | null = null;
     const split = legs.find((l) => l.splitFrom === item.key);
     if (split) return { item, leg, now: `${split.vendorName ?? "Vendor"} (${split.name})` };
+    if (item.givenToName) return { item, leg, now: `${item.givenToName} (given by the Operation Head)` };
+    const added = (people[item.legKey] ?? []).find((r) => r.fromKey === item.key);
+    if (added) return { item, leg, now: `${nameOf(added.userId)} (added to their shops)` };
     if (leg?.channel === "VENDOR" && (item.kind === "IN_HOUSE" || leg.vendor !== item.vendor)) now = leg.vendorName ?? "Vendor";
     if (leg?.channel === "IN_HOUSE") {
       const rows = people[leg.key] ?? [];
@@ -95,11 +98,11 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
     <section className="overflow-hidden rounded-2xl border border-[#f5c2c2] bg-[#fffafa] shadow-soft">
       <SectionHead icon={AlertTriangle} tone="loss" className="pb-2"
         title={<span className="inline-flex flex-wrap items-center gap-2">Rejected Areas · V{latest.versionNo}{open_ > 0 && <span className="rounded-md border border-loss/30 bg-loss/10 px-2 py-0.5 text-[11px] font-semibold text-loss">Action Required</span>}</span>}
-        sub="Assign each rejected area to another in-house person or vendor (no need to go back). Approved and waiting areas stay as they are." />
+        sub="Give each rejected in-house share to another in-house person, and each rejected vendor area to another vendor (no need to go back). Approved and waiting areas stay as they are." />
       <div className="space-y-2.5 px-4 pb-3">
         {fixes.map(({ item, leg, now }) => {
           const r = rejectionOf(item);
-          const sv = r?.suggestedVendor ?? null;
+          const sv = item.kind === "VENDOR" ? r?.suggestedVendor ?? null : null; // in-house -> in-house only (2026-12-15)
           const shared = latest.items.some((i) => i.legKey === item.legKey && i.key !== item.key && i.status !== "REJECTED");
           const splitLeg = legs.find((l) => l.splitFrom === item.key);
           const applied = !!sv && ((leg?.channel === "VENDOR" && leg.vendor === sv) || splitLeg?.vendor === sv);
@@ -122,6 +125,11 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
                       {" "}· Reason: <span className="font-medium text-loss">{r.comment ?? "-"}</span>
                     </p>
                   )}
+                  {item.kind === "IN_HOUSE" && r?.suggestedUserName && (
+                    <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-approval/40 bg-[#fff7ed] px-3 py-1.5 text-xs text-approval">
+                      <Lightbulb className="size-3.5" aria-hidden /> Head Suggestion: <strong>{r.suggestedUserName}</strong> · pick them in Reassign Area
+                    </div>
+                  )}
                   {sv && r?.suggestedVendorName && (
                     <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-approval/40 bg-[#fff7ed] px-3 py-1.5 text-xs text-approval">
                       <Lightbulb className="size-3.5" aria-hidden /> Head Suggestion: <strong>{r.suggestedVendorName}</strong>
@@ -135,7 +143,7 @@ export function ReassignPanel({ projectId, legs, latest, people, onPeople, staff
                   )}
                 </div>
                 {now ? <Badge tone="success" className="font-semibold"><CheckCircle2 className="size-3" aria-hidden />Now: {now}</Badge> : <Badge dot tone="danger" className="font-semibold">Not changed yet</Badge>}
-                <Button size="sm" className="bg-royal px-4 text-white hover:bg-royal/90" disabled={!leg} onClick={() => setOpen(item)}><RefreshCw className="size-3.5" aria-hidden /> {now ? "Change Again" : "Reassign Area"}</Button>
+                <Button size="sm" className="bg-royal px-4 text-white hover:bg-royal/90" disabled={!leg || !!item.givenTo} onClick={() => setOpen(item)}><RefreshCw className="size-3.5" aria-hidden /> {now ? "Change Again" : "Reassign Area"}</Button>
               </div>
               {sv && r?.suggestedVendorName && (
                 <p className="border-t border-border bg-[#F8FAFC] px-4 py-2 text-xs text-muted-foreground">
@@ -180,20 +188,33 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
   // "Change again": what was already chosen for this rejected line (shown, ticked and listed first).
   const others = new Set(latest.items.filter((i) => i.legKey === item.legKey && i.key !== item.key && i.status !== "REJECTED").map((i) => i.employee));
   const curVendor = splitLeg?.vendor ?? (leg.channel === "VENDOR" && leg.vendor && !(item.kind === "VENDOR" && leg.vendor === item.vendor) ? leg.vendor : null);
-  const curPerson = leg.channel === "IN_HOUSE" && !(people[item.legKey] ?? []).some((p) => p.userId === item.employee)
-    ? (people[item.legKey] ?? []).find((p) => p.userId && !others.has(p.userId))?.userId ?? null : null;
+  // 2026-12-15: the person this share was added to (they keep their own shops too), else the person who replaced the rejected one.
+  const addedTo = (people[item.legKey] ?? []).find((p) => p.fromKey === item.key)?.userId ?? null;
+  const curPerson = addedTo ?? (leg.channel === "IN_HOUSE" && !(people[item.legKey] ?? []).some((p) => p.userId === item.employee)
+    ? (people[item.legKey] ?? []).find((p) => p.userId && !p.fromKey && !others.has(p.userId))?.userId ?? null : null);
   const current = curVendor ?? curPerson;
   const curName = curVendor ? (splitLeg ?? leg).vendorName ?? "Vendor" : curPerson ? staff?.find((s) => s.id === curPerson)?.name ?? "Person" : null;
-  const [tab, setTab] = useState<"IN_HOUSE" | "VENDOR">(curVendor ? "VENDOR" : curPerson ? "IN_HOUSE" : r?.suggestedVendor ? "VENDOR" : item.kind === "IN_HOUSE" ? "VENDOR" : "IN_HOUSE");
+  // 2026-12-15: in-house -> in-house, vendor -> vendor only.
+  const [tab, setTab] = useState<"IN_HOUSE" | "VENDOR">(item.kind);
   const [pick, setPick] = useState<string>(current ?? "");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const match = (s: string) => !q.trim() || s.toLowerCase().includes(q.trim().toLowerCase());
 
-  // People already on this area (other shares) cannot take this share too.
-  const onLeg = new Set((people[item.legKey] ?? []).map((p) => p.userId).filter((id) => id !== item.employee && id !== curPerson));
-  const staffList = (staff ?? []).filter((s) => s.id !== item.employee && !onLeg.has(s.id) && match(`${s.name} ${s.employeeId ?? ""}`))
-    .sort((a, b) => Number(b.id === curPerson) - Number(a.id === curPerson));
+  // 2026-12-15: people already on this area can take this share too (added to their own shops), unless their own line is
+  // rejected or they already took another rejected share here.
+  const legRows = people[item.legKey] ?? [];
+  const lineOf = (id: string) => latest.items.find((i) => i.kind === "IN_HOUSE" && i.legKey === item.legKey && i.employee === id && !i.addOnTo);
+  const onLeg = new Set(legRows.filter((p) => !p.fromKey && p.userId !== item.employee).map((p) => p.userId));
+  const blocked = (id: string) => onLeg.has(id) && (lineOf(id)?.status === "REJECTED" || legRows.some((p) => p.userId === id && p.fromKey && p.fromKey !== item.key));
+  const staffList = (staff ?? []).filter((s) => s.id !== item.employee && !blocked(s.id) && match(`${s.name} ${s.employeeId ?? ""}`))
+    .sort((a, b) => Number(b.id === curPerson) - Number(a.id === curPerson) || Number(b.id === r?.suggestedUser) - Number(a.id === r?.suggestedUser) || Number(onLeg.has(b.id)) - Number(onLeg.has(a.id)));
+  const inAreaTag = (id: string) => {
+    const l = lineOf(id);
+    if (!onLeg.has(id) || !l) return null;
+    const word = l.status === "APPROVED" ? "Approved" : l.status === "PENDING_CMD" ? "Waiting CMD" : "Waiting Head";
+    return <Badge tone={l.status === "APPROVED" ? "success" : "warning"}>In this area · {word} · {l.shops} shops</Badge>;
+  };
   const rank = (a: LegOptionVendor, b: LegOptionVendor) => Number(b.vendorId === curVendor) - Number(a.vendorId === curVendor) || Number(b.vendorId === r?.suggestedVendor) - Number(a.vendorId === r?.suggestedVendor);
   const notOld = (v: LegOptionVendor) => !(item.kind === "VENDOR" && v.vendorId === item.vendor);
   const vendors = (opts.data?.vendors ?? []).filter((v) => notOld(v) && match(`${v.name} ${v.place ?? ""}`)).sort(rank);
@@ -218,9 +239,14 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
         onPeople(next);
       } else {
         if (leg.channel !== "IN_HOUSE") await choose.mutateAsync({ areaKey: item.legKey, channel: "IN_HOUSE" });
-        const rows = leg.channel === "IN_HOUSE" ? people[item.legKey] ?? [] : [];
-        const swapped = rows.some((x) => x.userId === item.employee) ? rows.map((x) => (x.userId === item.employee ? { ...x, userId: pick } : x)) : [];
-        onPeople({ ...people, [item.legKey]: swapped.length > 1 ? swapped : [{ userId: pick, siteIds: [] }] });
+        const rows = (leg.channel === "IN_HOUSE" ? people[item.legKey] ?? [] : []).filter((x) => x.fromKey !== item.key);
+        const share = item.siteIds;
+        let next: typeof rows;
+        // A person already in the area: the share is added to their own shops (their line shows both parts / an add-on).
+        if (rows.some((x) => x.userId === pick && !x.fromKey)) next = [...rows.filter((x) => x.userId !== item.employee), { userId: pick, siteIds: share, fromKey: item.key }];
+        else if (rows.some((x) => x.userId === item.employee)) next = rows.map((x) => (x.userId === item.employee ? { ...x, userId: pick } : x));
+        else next = rows.length ? [...rows, { userId: pick, siteIds: share }] : [];
+        onPeople({ ...people, [item.legKey]: next.length > 1 ? next : [{ userId: pick, siteIds: [] }] });
       }
       toast("Changed. Send for approval when every rejected area is done.");
       onClose();
@@ -279,6 +305,7 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
             <div className="min-w-0">
               <p className="text-sm text-loss"><strong>{r.stage === "CMD" ? "CMD" : "Operation Head"} rejected:</strong> “{r.comment ?? "-"}”</p>
               {r.suggestedVendorName && <p className="mt-0.5 flex items-center gap-1 text-xs text-approval"><Lightbulb className="size-3.5" aria-hidden /> Suggested vendor: <strong>{r.suggestedVendorName}</strong></p>}
+              {r.suggestedUserName && <p className="mt-0.5 flex items-center gap-1 text-xs text-approval"><Lightbulb className="size-3.5" aria-hidden /> Suggested person: <strong>{r.suggestedUserName}</strong></p>}
             </div>
           </div>
         )}
@@ -290,8 +317,8 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
         )}
         {rec && <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-navy"><Settings2 className="size-4 text-royal" aria-hidden /> Recce engine pick for this area: <strong className="text-royal">{rec.channel === "IN_HOUSE" ? `In-house team (${inr(opts.data!.inHouse.total)})` : opts.data!.vendors.find((v) => v.vendorId === rec.vendorId)?.name ?? "Vendor"}</strong></p>}
 
-        <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-[#F4F7FC] p-1" role="tablist">
-          {(["IN_HOUSE", "VENDOR"] as const).map((t) => (
+        <div className="grid grid-cols-1 gap-1 rounded-xl border border-border bg-[#F4F7FC] p-1" role="tablist">
+          {([item.kind] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setPick((t === "VENDOR" ? curVendor : curPerson) ?? ""); }}
               className={cn("flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors", tab === t ? "bg-white text-royal shadow-soft ring-1 ring-[#cfe0ff]" : "text-muted-foreground hover:bg-surface hover:text-navy")}>
               {t === "IN_HOUSE" ? <Home className="size-4" aria-hidden /> : <Building2 className="size-4" aria-hidden />}
@@ -320,7 +347,7 @@ function ReassignModal({ projectId, item, legs, latest, people, onPeople, staff,
                         <span className="block text-[15px] font-bold text-navy">{s.name}<span className="font-medium">{s.employeeId ? ` · ${s.employeeId}` : ""}</span></span>
                         <StaffStats s={s} className={cn("mt-1", divided)} />
                       </span>
-                      <span className="flex shrink-0 flex-col items-end gap-1">{s.id === curPerson && currentTag}{pick === s.id ? selected : null}</span>
+                      <span className="flex shrink-0 flex-col items-end gap-1">{s.id === curPerson && currentTag}{s.id === r?.suggestedUser && <Badge dot tone="warning">Suggested by Head</Badge>}{inAreaTag(s.id)}{pick === s.id ? selected : null}</span>
                     </button>
                     <DetailsToggle open={detail === s.id} label="Suspense (All Projects)" onClick={() => setDetail(detail === s.id ? null : s.id)} />
                     {detail === s.id && <div className="mx-3 mb-3 rounded-xl bg-surface p-3"><StaffDetails s={s} bare /></div>}

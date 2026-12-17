@@ -200,7 +200,7 @@ export const useSyncPlan = (pid: string) => usePlanMutation(pid, () => post(`/pr
 export const useSavePlan = (pid: string) => usePlanMutation(pid, (b: { legs: LegInput[]; refreshRates?: boolean }) => api<CostView>(`/projects/${pid}/cost`, { method: "PUT", body: JSON.stringify(b) }));
 export const useRouteLeg = (pid: string) => usePlanMutation(pid, (legKey: string) => post<CostView & { route: RouteInfo }>(`/projects/${pid}/cost/legs/${encodeURIComponent(legKey)}/route`));
 /** Send for Approval (Operation Head). In-house areas name their person; several people = each with their own shops. Returns the approval view. */
-export const useSubmitPlan = (pid: string) => usePlanMutation(pid, (b: { justification?: string; inhouse: { legKey: string; userId: string; siteIds?: string[] }[] }) => post<unknown>(`/projects/${pid}/cost/submit`, b));
+export const useSubmitPlan = (pid: string) => usePlanMutation(pid, (b: { justification?: string; inhouse: { legKey: string; userId: string; siteIds?: string[]; fromKey?: string; release?: number }[] }) => post<unknown>(`/projects/${pid}/cost/submit`, b));
 export const costKey = (pid: string) => key(pid);
 export const useDecidePlan = (pid: string) => usePlanMutation(pid, (b: { approve: boolean; remark?: string }) => post(`/projects/${pid}/cost/decide`, b));
 export const useAssignPlan = (pid: string) => usePlanMutation(pid, () => post<CostView & { assigned: number; skipped: string[]; stage: string | null; vendorsWithoutLogin: { id: string; name: string; email: string | null; mobile: string | null }[] }>(`/projects/${pid}/cost/assign`));

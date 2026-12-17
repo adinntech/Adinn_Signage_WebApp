@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, FileText, Landmark, Mail, Paperclip, Plus, Send, Trash2, UploadCloud, UserRound, X } from "lucide-react";
+import { ArrowLeft, FileText, Landmark, Mail, Paperclip, Plus, Send, SplitSquareHorizontal, Trash2, UploadCloud, UserRound, X } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { MailCompose, type MailValues } from "@/components/mail/mail-compose";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage, fieldErrorsOf } from "@/lib/api";
+import { useBalanceReleases, useReleaseBalance, type BalanceRelease } from "@/lib/api/inhouseAllowance";
 import { useAllowanceRequests, useInhousePeople, useAllowanceMailDraft, useSaveInhouseBank, useSendAllowance, type AllowanceLine, type AllowanceMailDraft, type InhouseBank, type InhousePerson } from "@/lib/api/inhouseAllowance";
 import { useProjects } from "@/lib/api/projects";
 import { showMobile } from "@/lib/input-format";
@@ -56,8 +58,8 @@ function BankFields({ value, onChange, errors, idp }: { value: InhouseBank; onCh
 
 /** Recce Operations: the account details of each in-house login, and the Labour Food Allowance & Transport request mailed to Accounts. */
 export function InhouseAllowancePage() {
-  const [tab, setTab] = useState<"send" | "people" | "sent">("send");
-  const tabs = [["send", "New request", Send], ["people", "Account details", Landmark], ["sent", "Sent requests", Mail]] as const;
+  const [tab, setTab] = useState<"send" | "people" | "sent" | "balance">("send");
+  const tabs = [["send", "New request", Send], ["people", "Account details", Landmark], ["sent", "Sent requests", Mail], ["balance", "Balance releases", SplitSquareHorizontal]] as const;
   return (
     <div className="space-y-4">
       <header>
@@ -74,6 +76,7 @@ export function InhouseAllowancePage() {
       {tab === "send" && <SendForm onSent={() => setTab("sent")} goPeople={() => setTab("people")} />}
       {tab === "people" && <PeopleTab />}
       {tab === "sent" && <SentTab />}
+      {tab === "balance" && <BalanceTab />}
     </div>
   );
 }
@@ -324,6 +327,58 @@ function SentTab() {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/**
+ * 2026-12-15: in-house suspense given in two parts. The first release went with the CMD approval; once approved bills (and
+ * returns) cover it, "Release balance" gives the rest and mails Accounts for the balance only.
+ */
+function BalanceTab() {
+  const q = useBalanceReleases();
+  const release = useReleaseBalance();
+  const toast = useToast();
+  const [ask, setAsk] = useState<BalanceRelease | null>(null);
+  const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+  if (q.isPending) return <RowsSkeleton rows={5} />;
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the balance releases" />;
+  if (!q.data.length) return <EmptyState icon={SplitSquareHorizontal} title="No balance waiting" description="People given only a first release show here until their balance is released." />;
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">Release balance opens once the approved bills and returns cover the first release.</p>
+      <div className="overflow-x-auto rounded-xl border border-border bg-surface">
+        <table className="w-full min-w-[900px] text-sm">
+          <thead className="bg-[#EEF3FB] text-left text-xs font-semibold uppercase text-navy"><tr>
+            <th className="px-3 py-2.5">Person</th><th className="px-3 py-2.5">Project · area</th><th className="px-3 py-2.5 text-right">Approved</th><th className="px-3 py-2.5 text-right">1st release</th><th className="px-3 py-2.5 text-right">Bills + returns</th><th className="px-3 py-2.5 text-right">Balance</th><th className="px-3 py-2.5">Action</th>
+          </tr></thead>
+          <tbody className="divide-y divide-border">
+            {q.data.map((r) => (
+              <tr key={r.id}>
+                <td className="px-3 py-2.5 font-semibold text-navy">{r.name ?? "-"}{r.employeeId ? <span className="font-normal text-muted-foreground"> · {r.employeeId}</span> : null}</td>
+                <td className="px-3 py-2.5">{r.projectCode ?? "-"}{r.projectName ? ` · ${r.projectName}` : ""}<span className="block text-xs text-muted-foreground">{r.area} · {r.shops} shops</span></td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{rs(r.approved)}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{rs(r.released)}</td>
+                <td className={`px-3 py-2.5 text-right tabular-nums ${r.cleared ? "text-finance" : "text-approval"}`}>{rs(r.used)}<span className="block text-[11px]">{r.cleared ? "cleared" : `${rs(Math.max(0, r.released - r.used))} to clear`}</span></td>
+                <td className="px-3 py-2.5 text-right font-bold tabular-nums text-navy">{rs(r.balance)}</td>
+                <td className="px-3 py-2.5"><Button size="sm" disabled={!r.cleared} title={r.cleared ? undefined : "Approved bills must cover the first release first"} onClick={() => setAsk(r)}>Release balance</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ConfirmDialog
+        open={!!ask}
+        onOpenChange={(o) => !o && setAsk(null)}
+        title="Release the balance"
+        description={ask ? `${ask.name ?? "This person"} gets the balance ${rs(ask.balance)} (approved ${rs(ask.approved)}, 1st release ${rs(ask.released)} cleared). Accounts gets a mail for the balance only.` : ""}
+        confirmLabel="Release balance"
+        loading={release.isPending}
+        onConfirm={() => ask && release.mutate(ask.id, {
+          onSuccess: (d) => { toast(d.mail.error ? `Balance released; the mail failed: ${d.mail.error}` : `Balance ${rs(d.released)} released; mail sent to Accounts`, d.mail.error ? "error" : undefined); setAsk(null); },
+          onError: (e) => toast(errorMessage(e), "error"),
+        })}
+      />
     </div>
   );
 }
