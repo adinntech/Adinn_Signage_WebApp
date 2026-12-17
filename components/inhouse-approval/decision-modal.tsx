@@ -15,6 +15,7 @@ import { useApprovalPolicy } from "@/lib/api/inhouseApproval";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { VendorWorkloadButton } from "@/components/ops/plan/vendor-workload";
+import { StaffWorkloadButton } from "@/components/ops/plan/staff-workload";
 
 export type DecisionMode = "APPROVE" | "REJECT" | "ASSIGN";
 const TITLE: Record<DecisionMode, string> = { APPROVE: "Approve", REJECT: "Reject", ASSIGN: "Assign" };
@@ -48,6 +49,8 @@ export function DecisionModal({ projectId, stage, item, version, mode, onClose }
   const areaLines = peopleNeeded ? version.items.filter((i) => i.kind === "IN_HOUSE" && i.legKey === item.legKey && i.key !== item.key && !i.addOnTo && i.employee && i.employee !== item.employee) : [];
   const inArea = areaLines.filter((i) => i.status === "PENDING_HEAD" || i.status === "PENDING_CMD" || i.status === "APPROVED");
   const staff = useInhouseWorkload(projectId, peopleNeeded);
+  // Suspense money still in the person's hand (all projects), shown in the person dropdown.
+  const hand = (id?: string | null) => { const u = staff.data?.find((x) => x.id === id); return u ? ` · ${inr(u.suspense.balance)} in hand` : ""; };
   const others = (staff.data ?? []).filter((u) => u.id !== item.employee && !areaLines.some((i) => i.employee === u.id));
   const before = others.filter((u) => u.workedHere.length > 0);
   const rest = others.filter((u) => !u.workedHere.length);
@@ -135,19 +138,20 @@ export function DecisionModal({ projectId, stage, item, version, mode, onClose }
                 <option value="">{assign ? "Choose the in-house person" : "No suggestion"}</option>
                 {inArea.length > 0 && (
                   <optgroup label="Nearest: working in this location">
-                    {inArea.map((i) => <option key={i.key} value={i.employee!}>{i.employeeName ?? "Person"} · {i.shops} shops · {STATUS_WORD[i.status]}</option>)}
+                    {inArea.map((i) => <option key={i.key} value={i.employee!}>{i.employeeName ?? "Person"} · {i.shops} shops · {STATUS_WORD[i.status]}{hand(i.employee)}</option>)}
                   </optgroup>
                 )}
                 {before.length > 0 && (
                   <optgroup label="Worked in this district before">
-                    {before.map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` (${u.employeeId})` : ""} · {u.workedHere.join(", ")} · {u.openShops} open shops</option>)}
+                    {before.map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` (${u.employeeId})` : ""} · {u.workedHere.join(", ")} · {u.openShops} open shops{hand(u.id)}</option>)}
                   </optgroup>
                 )}
                 <optgroup label={staff.isPending ? "Other in-house staff (loading…)" : "Other in-house staff"}>
-                  {rest.map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` (${u.employeeId})` : ""} · {u.activeProjects} active project{u.activeProjects === 1 ? "" : "s"} · {u.openShops} open shops</option>)}
+                  {rest.map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` (${u.employeeId})` : ""} · {u.activeProjects} active project{u.activeProjects === 1 ? "" : "s"} · {u.openShops} open shops{hand(u.id)}</option>)}
                 </optgroup>
               </Select>
             </Field>
+            <StaffWorkloadButton projectId={projectId} highlight={personId ? [personId] : undefined} label="See staff workload" />
             {assign && personLine && (
               <p className="rounded-lg bg-[#eef4ff] p-3 text-xs text-navy">
                 {personLine.status === "APPROVED"
