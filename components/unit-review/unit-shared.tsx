@@ -2,7 +2,7 @@ import type { ReviewBoard, ReviewUnit, UnitReviewEntry, UnitStatus, Workspace } 
 import { cn } from "@/lib/utils";
 
 /** What the unit review needs from a review workspace (Recce Review and Project Approval both send it). */
-export type UnitWs = Pick<Workspace, "id" | "status" | "me" | "project" | "categories" | "unitBoards" | "unitPhotoCategories"> & {
+export type UnitWs = Pick<Workspace, "id" | "status" | "me" | "project" | "categories" | "unitBoards" | "unitPhotoCategories"> & Partial<Pick<Workspace, "shop">> & {
   checklist: { key: string; label: string; required?: boolean }[];
 };
 
