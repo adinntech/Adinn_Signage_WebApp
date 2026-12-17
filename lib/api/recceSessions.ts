@@ -273,7 +273,7 @@ export interface OverallRoute {
   note: string;
 }
 /** Every session matching the filters (all pages), one route each. Keeps the previous answer while refreshing (no map flicker). */
-export const useOverallRoute = (projectId: string, f: SessionFilters) => {
+export const useOverallRoute = (projectId: string, f: SessionFilters, pollMs?: number) => {
   const rest = { ...f };
   delete rest.page;
   delete rest.limit;
@@ -281,6 +281,6 @@ export const useOverallRoute = (projectId: string, f: SessionFilters) => {
     queryKey: [KEY, "overall", projectId, rest],
     queryFn: () => api<OverallRoute>(`${B(projectId)}/overall-route${qs(rest)}`),
     placeholderData: keepPreviousData,
-    refetchInterval: (q) => ((q.state.data as OverallRoute | undefined)?.sessions.some((s) => s.status === "ACTIVE") ? 60_000 : false),
+    refetchInterval: (q) => (pollMs ?? ((q.state.data as OverallRoute | undefined)?.sessions.some((s) => s.status === "ACTIVE") ? 60_000 : false)),
   });
 };

@@ -26,6 +26,8 @@ export interface MapRoute {
   hideSampled?: boolean;
   /** false = no per-sample markers for the selected route (road view keeps Start / End / idle / shop markers only). */
   pointMarkers?: boolean;
+  /** Live Track: each recorded sample is a numbered marker (1, 2, 3 ...) in recorded order. */
+  numbered?: boolean;
   /** White forward arrows along the solid (matched) lines, in recorded travel order. */
   arrows?: boolean;
   /** Start / End marker texts. `endTone` "last" = the last LOADED point of a session that is still running (not a completed session). */
@@ -189,7 +191,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       seen.add(r.id);
       const sel = r.id === selectedRouteId;
       const last = r.points[r.points.length - 1];
-      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}|${!!r.arrows}|${r.endTone ?? ""}|${r.startTitle ?? ""}|${r.endTitle ?? ""}`;
+      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}|${!!r.numbered}|${!!r.arrows}|${r.endTone ?? ""}|${r.startTitle ?? ""}|${r.endTitle ?? ""}`;
       const cur = multi.current.get(r.id);
       if (cur?.sig === sig) continue;
       cur?.objs.forEach((o) => o.setMap(null));
@@ -227,8 +229,13 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       if (r.end) objs.push(end(r.end, "E"));
       if (sel) {
         // Only RECORDED samples get a marker (routeMarkerPoints): estimated road vertices are geometry, never GPS evidence; road view draws none.
+        let n = 0;
         for (const p of routeMarkerPoints(r.points as (typeof r.points[number] & { estimated?: boolean })[], r.pointMarkers !== false)) {
-          objs.push(new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 20, title: `${new Date(p.at).toLocaleString()} · ±${Math.round(p.accuracy)} m`, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 3, fillColor: r.color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 1 } }));
+          n += 1;
+          const title = `${r.numbered ? `Point ${n} · ` : ""}${new Date(p.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} · ±${Math.round(p.accuracy)} m`;
+          objs.push(new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 20, title,
+            ...(r.numbered ? { label: { text: String(n), color: "#fff", fontSize: "10px", fontWeight: "700" } } : {}),
+            icon: { path: google.maps.SymbolPath.CIRCLE, scale: r.numbered ? 9 : 3, fillColor: r.color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: r.numbered ? 2 : 1 } }));
           objs.push(new google.maps.Circle({ map, center: { lat: p.lat, lng: p.lng }, radius: p.accuracy, strokeColor: r.color, strokeOpacity: 0.3, strokeWeight: 1, fillColor: r.color, fillOpacity: 0.05, clickable: false }));
         }
       }

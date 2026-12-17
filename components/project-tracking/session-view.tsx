@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CalendarDays, Layers, RotateCcw, Route, Users } from "lucide-react";
+import { CalendarDays, Layers, Radio, RotateCcw, Route, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useRoadScope, type SessionRoadRoute } from "@/lib/api/recceSessions";
@@ -12,7 +12,7 @@ import { ALL, EVERYONE, type Selection } from "@/lib/session-selection";
  * person-by-person confirmation used when the selection holds more than one person.
  * Changing a dropdown never sends a road request; only the Load button (and, for several people, each confirmation) does.
  */
-export function SessionToolbar({ people, sessions, days, value, onChange, onClear, load, lockEveryone = false }: {
+export function SessionToolbar({ people, sessions, days, value, onChange, onClear, load, live, lockEveryone = false }: {
   people: { key: string; label: string }[];
   sessions: { id: string; label: string }[];
   days: { key: string; label: string }[];
@@ -20,6 +20,8 @@ export function SessionToolbar({ people, sessions, days, value, onChange, onClea
   onChange: (next: Selection) => void;
   onClear?: () => void;
   load: { label: string; disabled: boolean; loading: boolean; onClick: () => void; hint?: string | null };
+  /** Live Track (optional): selects the live session(s) and shows the actual GPS path so far. */
+  live?: { onClick: () => void; disabled?: boolean; active: boolean; hint?: string | null };
   /** History of one session: no "Everyone" and no "All sessions" (it always shows one chosen session). */
   lockEveryone?: boolean;
 }) {
@@ -27,8 +29,8 @@ export function SessionToolbar({ people, sessions, days, value, onChange, onClea
   const label = "flex items-center gap-1.5 text-xs font-semibold text-[#374151]";
   return (
     <div className="rounded-2xl border border-[#E0E7FF] bg-white p-3 shadow-sm" role="group" aria-label="Session View">
+      <p className="mb-2 text-sm font-bold text-[#102449]">Session View</p>
       <div className="flex flex-wrap items-end gap-3">
-        <p className="self-center pr-1 text-sm font-bold text-[#102449]">Session View</p>
         <label className={field}>
           <span className={label}><Users className="size-3.5" aria-hidden />Person</span>
           {/* A new person resets the session (another person's session id is never kept); the day is checked by the parent. */}
@@ -51,7 +53,8 @@ export function SessionToolbar({ people, sessions, days, value, onChange, onClea
             {days.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
           </Select>
         </label>
-        <div className="flex shrink-0 items-end gap-2">
+        <div className="flex shrink-0 flex-wrap items-end gap-2">
+          {live ? <Button className="h-10" variant={live.active ? "default" : "outline"} disabled={live.disabled} onClick={live.onClick} aria-pressed={live.active} title={live.hint ?? "Show the actual GPS path of the active session(s) so far"}><Radio className="size-4" aria-hidden />Live Track</Button> : null}
           <Button className="h-10" loading={load.loading} disabled={load.disabled} onClick={load.onClick} title={load.hint ?? undefined}><Route className="size-4" aria-hidden />{load.label}</Button>
           {onClear ? <Button className="h-10" variant="outline" onClick={onClear} title="Reset the selection. Routes already loaded in this page stay available."><RotateCcw className="size-4" aria-hidden />Clear</Button> : null}
         </div>
