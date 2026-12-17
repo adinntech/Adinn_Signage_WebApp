@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Activity, CheckCircle2, Clock3, Download, MapPin, Route, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { downloadSessionsExcel, useRecceSessions, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
@@ -85,10 +86,10 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
             <Select value={f.status ?? ""} onChange={(e) => set({ status: e.target.value as SessionFilters["status"] })} aria-label="Status"><option value="">All</option><option value="ACTIVE">Active</option><option value="ENDED">Ended</option></Select>
           </label>
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">From
-            <input type="date" value={f.from ?? ""} max={f.to || undefined} onChange={(e) => set({ from: e.target.value })} className="block h-10 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="From date" />
+            <DateInput aria-label="From date" allowPast clearable wrapperClassName="w-44" {...(f.to ? { max: f.to } : {})} value={f.from ?? ""} onChange={(v) => set({ from: v })} />
           </label>
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">To
-            <input type="date" value={f.to ?? ""} min={f.from || undefined} onChange={(e) => set({ to: e.target.value })} className="block h-10 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="To date" />
+            <DateInput aria-label="To date" allowPast clearable wrapperClassName="w-44" {...(f.from ? { min: f.from } : {})} value={f.to ?? ""} onChange={(v) => set({ to: v })} />
           </label>
           <Button variant="outline" disabled={!filtered} onClick={() => setF({ page: 1, limit: f.limit ?? 20 })}>Clear Filter</Button>
           {/* Same filters as the table and Excel; every matching session across all pages. */}

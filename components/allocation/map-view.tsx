@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
@@ -29,15 +29,23 @@ export interface MapViewProps {
   focusId?: string | null;
   /** Optional: a click on a pin reports its id (for example to highlight the shop in a list). */
   onPinClick?: ((id: string) => void) | undefined;
+  /** When set, the map fits these pins (and the start point) instead of all pins, e.g. the shops of the route being looked at. */
+  fitIds?: string[] | null | undefined;
 }
 
 function Fit({ pins, origin, paused }: { pins: MapPin[]; origin?: MapViewProps["origin"]; paused: boolean }) {
   const map = useMap();
+  // Fit only when the points really changed, so a colour change on hover does not undo the user's zoom and pan.
+  const sig = useRef("");
   useEffect(() => {
     if (paused) return;
     const pts: [number, number][] = pins.map((p) => [p.lat, p.lng]);
     if (origin) pts.push([origin.lat, origin.lng]);
-    if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 13 });
+    if (!pts.length) return;
+    const now = pts.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join("|");
+    if (now === sig.current) return;
+    sig.current = now;
+    map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 13 });
   }, [map, pins, origin, paused]);
   return null;
 }
@@ -62,15 +70,16 @@ function Picker({ onPick }: { onPick: (lat: number, lng: number) => void }) {
 }
 
 /** OpenStreetMap view. Tiles come from OpenStreetMap (no key needed); markers are drawn as circles. */
-export default function MapView({ pins, origin, routes = [], onPick, height = 460, focusId = null, onPinClick }: MapViewProps) {
+export default function MapView({ pins, origin, routes = [], onPick, height = 460, focusId = null, onPinClick, fitIds = null }: MapViewProps) {
   const markers = useRef(new Map<string, L.CircleMarker>());
   const focused = focusId ? pins.find((p) => p.id === focusId) : undefined;
+  const fitPins = useMemo(() => { const own = fitIds ? pins.filter((p) => fitIds.includes(p.id)) : []; return own.length ? own : pins; }, [pins, fitIds]);
   const centre: [number, number] = origin ? [origin.lat, origin.lng] : pins[0] ? [pins[0].lat, pins[0].lng] : [10.8505, 78.6866]; // Tamil Nadu
   return (
     <div style={{ height }} className={`overflow-hidden rounded-xl border border-border ${onPick ? "cursor-crosshair" : ""}`}>
       <MapContainer center={centre} zoom={7} scrollWheelZoom style={{ height: "100%", width: "100%" }}>
         <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-        <Fit pins={pins} origin={origin} paused={!!focused} />
+        <Fit pins={fitPins} origin={origin} paused={!!focused} />
         <Focus pin={focused} markers={markers} />
         {onPick && <Picker onPick={onPick} />}
         {focused && <CircleMarker center={[focused.lat, focused.lng]} radius={18} interactive={false} pathOptions={{ color: "#102449", weight: 3, fillColor: "#102449", fillOpacity: 0.12 }} />}

@@ -18,12 +18,12 @@ export function SkillPicker({ skills, picked, onChange, disabled }: { skills: st
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
-  const label = picked.length === 0 ? "Any skills" : picked.length <= 2 ? picked.join(", ") : `${picked.slice(0, 2).join(", ")} +${picked.length - 2}`;
+  const label = picked.length === 0 ? "Any skill" : picked.length <= 2 ? picked.join(", ") : `${picked.slice(0, 2).join(", ")} +${picked.length - 2}`;
   return (
     <div ref={box} className="relative">
       <button type="button" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}
-        className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-navy hover:bg-muted/40 disabled:opacity-60">
-        <span className="min-w-0 truncate"><span className="text-muted-foreground">Skills: </span>{label}</span>
+        className="flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-foreground shadow-soft hover:bg-muted/40 disabled:opacity-60">
+        <span className="min-w-0 truncate">{label}</span>
         <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       {open && (
@@ -106,17 +106,17 @@ export function MapBusy({ text }: { text: string | null }) {
 export interface HowRates { workStart: string; workEnd: string; minutesPerShop: number; avgSpeedKmph: number; foodMode: string; foodFlatPerDay: number; dailyFoodMax: number; stayPerNight: number; stayMaxAmount: number; kmRate: number; localBusPerDay: number; busHomeLocalPerTrip: number }
 
 /** Four short cards: how the numbers on this page come about. Values are the ones Admin set in Recce Cost. */
-export function HowItWorks({ r, companyRate }: { r: HowRates | null; companyRate: number }) {
+export function HowItWorks({ r, companyRate, bare }: { r: HowRates | null; companyRate: number; /** Inside a panel that already has the title: no frame and no heading. */ bare?: boolean }) {
   const shopsADay = r ? Math.floor((Number(r.workEnd.slice(0, 2)) * 60 + Number(r.workEnd.slice(3)) - Number(r.workStart.slice(0, 2)) * 60 - Number(r.workStart.slice(3))) / Math.max(15, r.minutesPerShop)) : null;
   const items = [
     { icon: MapPin, title: "Road km", text: "Real two-wheeler road route from Google: start point, the shops nearest first, and back." },
-    { icon: Clock, title: "Shops a day", text: r ? `${r.workStart}–${r.workEnd}, ${r.minutesPerShop} min a shop: up to ${shopsADay} shops a day. A far area takes a night away.` : "Set in Admin → Recce Cost (day timing and minutes a shop)." },
-    { icon: Wallet, title: "In-house cost", text: r ? `Food ${r.foodMode === "DAILY_FLAT" ? `${inr(r.foodFlatPerDay)} a day` : `by meal times (up to ${inr(r.dailyFoodMax)} a day)`}, stay ${inr(r.stayPerNight)} a night, bike ${inr(r.kmRate)}/km. Bus trips add local travel ${inr(r.localBusPerDay)} a day + ${inr(r.busHomeLocalPerTrip)}. No salary.` : "Food, stay, bike or bus and local travel, from Admin → Recce Cost. No salary." },
+    { icon: Clock, title: "Shops a day", text: r ? `${r.workStart}–${r.workEnd}, ${r.minutesPerShop} min a shop: up to ${shopsADay} shops a day. A far area by bus can still be one day (leave early, back late) when it fits the duty hours; otherwise it takes a night away.` : "Set in Admin → Recce Cost (day timing and minutes a shop)." },
+    { icon: Wallet, title: "In-house cost", text: r ? `Food ${r.foodMode === "DAILY_FLAT" ? `${inr(r.foodFlatPerDay)} a day` : `by meal times (up to ${inr(r.dailyFoodMax)} a day)`}, stay ${inr(r.stayPerNight)} a night, bike ${inr(r.kmRate)}/km. A bus trip with a night away adds local travel ${inr(r.localBusPerDay)} a day + ${inr(r.busHomeLocalPerTrip)}; a bus day trip does not. No salary.` : "Food, stay, bike or bus and local travel, from Admin → Recce Cost. No salary." },
     { icon: Users, title: "Vendors", text: `Only vendors with a saved cost are offered. A price above the company rate (${inr(companyRate)}) counts once approved.` },
   ];
   return (
-    <section aria-label="How it works" className="rounded-xl border border-border bg-surface p-4">
-      <h4 className="mb-3 text-sm font-semibold text-navy">How it works</h4>
+    <section aria-label="How it works" className={bare ? undefined : "rounded-xl border border-border bg-surface p-4"}>
+      {!bare && <h4 className="mb-3 text-sm font-semibold text-navy">How it works</h4>}
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {items.map(({ icon: Icon, title, text }) => (
           <li key={title} className="flex gap-3 rounded-lg bg-muted/40 p-3">

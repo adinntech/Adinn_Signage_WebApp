@@ -5,6 +5,7 @@ import { AlertTriangle, Building2, Sparkles, Store, Wand2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
 import { useReadiness, useSuggestPlan, type SuggestResult } from "@/lib/api/costing";
@@ -45,7 +46,7 @@ export function SmartSuggest({ projectId, canEdit, onApplied }: { projectId: str
             <Input className="mt-1" maxLength={200} placeholder="e.g. Measurement, Board fitting" value={skills} onChange={(e) => setSkills(e.target.value)} />
           </label>
           <label className="text-sm font-medium">Group shops by
-            <select className="mt-1 block h-10 rounded-lg border border-border bg-surface px-2 text-sm" value={groupBy} onChange={(e) => setGroupBy(e.target.value as "area" | "district")}><option value="area">Nearby area (one trip per group)</option><option value="district">Whole district</option></select>
+            <Select wrapperClassName="mt-1 w-72" className="font-normal" value={groupBy} onChange={(e) => setGroupBy(e.target.value as "area" | "district")}><option value="area">Nearby area (one trip per group)</option><option value="district">Whole district</option></Select>
           </label>
           <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={require} onChange={(e) => setRequire(e.target.checked)} /> Only vendors with these skills</label>
         </div>

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useForm, type FieldPath } from "react-hook-form";
+import { Controller, useForm, type FieldPath } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { ClientSelect, UserSelect } from "@/components/pickers";
@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
@@ -128,7 +129,7 @@ export function NewProjectForm() {
                   </Select>
                 </Field>
                 <Field label="Target date" htmlFor="p-target" error={errors.targetDate?.message}>
-                  <Input id="p-target" type="date" {...register("targetDate")} />
+                  <Controller control={form.control} name="targetDate" render={({ field }) => <DateInput id="p-target" allowPast value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} />} />
                 </Field>
               </div>
               <Field label="BD owner" htmlFor="p-owner" hint="Defaults to you when you are BD.">

@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { Bus, Camera, Car, LocateFixed, Plus, Receipt, Trash2, Utensils, BedDouble } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { DateInput } from "@/components/ui/date-input";
+import { DateTimeInput } from "@/components/ui/date-time-input";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
@@ -154,8 +156,8 @@ export function TripEditor({ trip, onClose }: { trip?: Trip | null; onClose: () 
                 {(projects.data?.data ?? []).map((p) => <option key={p._id} value={p._id}>{p.code} · {p.client.name} · {p.campaign ?? p.name}</option>)}
               </Select>
             </Field>
-            <Field label="Journey start" htmlFor="rc-start" required error={errors.startAt}><Input id="rc-start" type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} /></Field>
-            <Field label="Journey end" htmlFor="rc-end" error={errors.endAt}><Input id="rc-end" type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} /></Field>
+            <Field label="Journey start" htmlFor="rc-start" required error={errors.startAt}><DateTimeInput id="rc-start" value={startAt} onChange={setStartAt} /></Field>
+            <Field label="Journey end" htmlFor="rc-end" error={errors.endAt}><DateTimeInput id="rc-end" value={endAt} onChange={setEndAt} /></Field>
             <Field label="Transport" htmlFor="rc-type">
               <Select id="rc-type" value={transportType} onChange={(e) => setTransportType(e.target.value as "PUBLIC" | "PRIVATE")} disabled={!!trip}>
                 <option value="PUBLIC">Public transport (bus, auto, …)</option><option value="PRIVATE">Own vehicle (bike, car)</option>
@@ -174,7 +176,7 @@ export function TripEditor({ trip, onClose }: { trip?: Trip | null; onClose: () 
                   <Input aria-label="To" placeholder="To" className="sm:col-span-2" maxLength={120} value={l.to} onChange={(e) => setLeg(i, { to: e.target.value })} />
                   <Input aria-label="District" placeholder="District" className="sm:col-span-2" maxLength={80} value={l.district} onChange={(e) => setLeg(i, { district: e.target.value })} />
                   <Select aria-label="Mode" className="sm:col-span-2" value={l.mode} onChange={(e) => setLeg(i, { mode: e.target.value })}>{LEG_MODES.map((m) => <option key={m} value={m}>{label(m)}</option>)}</Select>
-                  <Input aria-label="Date and time" type="datetime-local" className="sm:col-span-2" value={l.at} onChange={(e) => setLeg(i, { at: e.target.value })} />
+                  <DateTimeInput aria-label="Date and time" wrapperClassName="sm:col-span-2" className="min-w-0 px-2 text-[0.8rem]" value={l.at} onChange={(v) => setLeg(i, { at: v })} />
                   <Input aria-label="Amount" placeholder="₹ Amount" inputMode="decimal" className="sm:col-span-2" value={l.amount} onChange={(e) => setLeg(i, { amount: digits(e.target.value) })} />
                   <Input aria-label="Remarks" placeholder="Remarks" className="sm:col-span-3" maxLength={300} value={l.remarks} onChange={(e) => setLeg(i, { remarks: e.target.value })} />
                   <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm sm:col-span-2"><Receipt className="size-4" /><span className="truncate">{l.file?.name ?? (l.receiptFileId ? "Bill attached" : "Upload bill")}</span>
@@ -209,7 +211,7 @@ export function TripEditor({ trip, onClose }: { trip?: Trip | null; onClose: () 
             {misc.map((m, i) => (
               <div key={i} className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-6">
                 <Select aria-label="Type" className="sm:col-span-2" value={m.type} onChange={(e) => setMiscRow(i, { type: e.target.value })}>{MISC_TYPES.map((t) => <option key={t} value={t}>{label(t)}</option>)}</Select>
-                <Input aria-label="Date" type="date" className="sm:col-span-2" value={m.date} onChange={(e) => setMiscRow(i, { date: e.target.value })} />
+                <DateInput aria-label="Date" allowPast wrapperClassName="sm:col-span-2" className="min-w-0" value={m.date} onChange={(v) => setMiscRow(i, { date: v })} />
                 <Input aria-label="Amount" placeholder="₹ Amount" inputMode="decimal" className="sm:col-span-2" value={m.amount} onChange={(e) => setMiscRow(i, { amount: digits(e.target.value) })} />
                 <Input aria-label="Description" placeholder="Description" className="sm:col-span-3" maxLength={200} value={m.description} onChange={(e) => setMiscRow(i, { description: e.target.value })} />
                 <Input aria-label="Shop / location" placeholder="Shop / location" className="sm:col-span-3" maxLength={120} value={m.shopRef} onChange={(e) => setMiscRow(i, { shopRef: e.target.value })} />

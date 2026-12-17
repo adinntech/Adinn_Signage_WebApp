@@ -1,9 +1,9 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarDays, ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { CalendarDays, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
 import { cn } from "@/lib/utils";
 
 /** From / To dates (YYYY-MM-DD, India dates). Empty string = not set. */
@@ -57,16 +57,10 @@ export function DateFiltersPanel({ open, created, updated, onCreated, onUpdated 
   );
 }
 
-const openPicker = (e: { currentTarget: HTMLInputElement }) => {
-  try {
-    e.currentTarget.showPicker?.();
-  } catch {}
-};
-
 /**
- * One date range of a list filter (e.g. Created At): From and To date inputs. A click anywhere in an input opens the
- * calendar; each date clears on its own (cross); To cannot be before From. The browser shows the date as DD-MM-YYYY
- * in an Indian locale.
+ * One date range of a list filter (e.g. Created At): From and To date inputs. Each is typed as DD-MM-YYYY or picked from
+ * the calendar (a click anywhere in the box opens it); each date clears on its own (cross); the calendar greys the days
+ * that would make To earlier than From.
  */
 export function DateRangeFilter({ label, value, onChange }: { label: string; value: DateRange; onChange: (r: DateRange) => void }) {
   const error = rangeError(value);
@@ -75,29 +69,21 @@ export function DateRangeFilter({ label, value, onChange }: { label: string; val
       <span className="sr-only">
         {label} {text}
       </span>
-      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground" aria-hidden>
+      <span className="pointer-events-none absolute left-3 top-5 z-10 -translate-y-1/2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground" aria-hidden>
         {text}
       </span>
-      <Input
-        type="date"
-        className="cursor-pointer pl-12 pr-8"
+      <DateInput
+        allowPast
+        clearable
+        showMessage={false}
+        className="pl-12 text-[0.8rem]"
+        {...(k === "to" && value.from ? { min: value.from } : {})}
+        {...(k === "from" && value.to ? { max: value.to } : {})}
         value={value[k]}
-        min={k === "to" ? value.from || undefined : undefined}
-        max={k === "from" ? value.to || undefined : undefined}
+        aria-label={`${label} ${text}`}
         aria-invalid={k === "to" && !!error}
-        onClick={openPicker}
-        onChange={(e) => onChange({ ...value, [k]: e.target.value })}
+        onChange={(v) => onChange({ ...value, [k]: v })}
       />
-      {value[k] && (
-        <button
-          type="button"
-          aria-label={`Clear ${label} ${text} date`}
-          onClick={() => onChange({ ...value, [k]: "" })}
-          className="absolute right-1.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md bg-surface text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <X className="size-3.5" aria-hidden />
-        </button>
-      )}
     </label>
   );
   return (

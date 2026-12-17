@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ClientSelect, UserSelect } from "@/components/pickers";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
@@ -96,7 +97,7 @@ export function CreateTaskDialog({ message, onClose }: { message: Message; onClo
             </Select>
           </Field>
           <Field label="Target date" htmlFor="t-date" error={errors.targetDate}>
-            <Input id="t-date" type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
+            <DateInput id="t-date" allowPast value={targetDate} onChange={setTargetDate} />
           </Field>
           <Field label="Expected sites" htmlFor="t-sites" error={errors.expectedSites}>
             <Input id="t-sites" format="digits" value={expectedSites} onChange={(e) => setExpectedSites(e.target.value)} />

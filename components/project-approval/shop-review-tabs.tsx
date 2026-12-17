@@ -5,6 +5,7 @@ import { Box, CheckCircle2, Send, XCircle } from "lucide-react";
 import { PhotoLightbox } from "@/components/preview/photo-lightbox";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
@@ -453,9 +454,9 @@ export function CompareModal({ open, onClose, c }: { open: boolean; onClose: () 
     <Modal open={open} onOpenChange={(o) => !o && onClose()} title={`Version Comparison – V${from} vs V${cur.version}`} className="sm:max-w-3xl">
       {w.versions.length > 2 && (
         <label className="mb-3 flex items-center gap-2 text-sm">Compare from
-          <select value={from} onChange={(e) => setFrom(Number(e.target.value))} className="h-8 rounded-md border border-border bg-surface px-2 text-sm">
+          <Select aria-label="Compare from version" value={from} onChange={(e) => setFrom(Number(e.target.value))} wrapperClassName="w-24" className="h-8 rounded-md">
             {w.versions.filter((v) => v.version < cur.version).map((v) => <option key={v.version} value={v.version}>V{v.version}</option>)}
-          </select>
+          </Select>
         </label>
       )}
       {q.isPending ? <Skeleton className="h-48" /> : q.isError || !d ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !d.changed ? <p className="text-sm text-muted-foreground">No change between these versions.</p> : (

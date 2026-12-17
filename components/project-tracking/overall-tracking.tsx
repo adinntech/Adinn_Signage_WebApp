@@ -3,6 +3,7 @@
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Maximize } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
 import { useLiveView, type SessionRoadRoute, useOverallRoute, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters, type ShopStatus } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
@@ -352,11 +353,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, o
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
         <div role="tablist" aria-label="Overall tracking views" className="mb-3 flex flex-wrap items-center gap-2">
           {([["details", "Tracking Details"], ["route", "Route & Travel"], ["visits", "Shop Visits"], ["alerts", "Alerts"]] as const).map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={sub === k} onClick={() => setSub(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${sub === k ? "bg-[#111827] text-white" : "bg-[#F3F4F6] text-[#374151]"}`}>{l}</button>)}
-          <label className="ml-auto text-xs text-[#4B5563]">Session&nbsp;
-            <select value={selected ?? ""} onChange={(e) => { const s = list.find((x) => x.id === e.target.value); choose(s ? { person: personKeyOf(s.person), session: s.id, day: rawSel.day } : { ...rawSel, session: ALL }); }} className="h-8 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="Session">
-              <option value="">All selected sessions</option>
-              {scopedList.map((s) => <option key={s.id} value={s.id}>{labelOf(s)}</option>)}
-            </select>
+          <label className="ml-auto flex items-center gap-1.5 text-xs text-[#4B5563]">Session
+            <Select value={selected ?? ""} onChange={(e) => setSelected(e.target.value || null)} wrapperClassName="w-64" className="h-8" aria-label="Session">
+              <option value="">All matching sessions</option>
+              {sessions?.map((s) => <option key={s.id} value={s.id}>{labelOf(s)}</option>)}
+            </Select>
           </label>
         </div>
         {!d ? null : sub === "details" ? (

@@ -22,7 +22,10 @@ export function Modal({
   headerAction,
   side = "right",
   icon,
+  locked,
 }: {
+  /** A save is running: the Close button is disabled and Esc / outside clicks do nothing until it ends. */
+  locked?: boolean;
   /** Optional tile before the title (for example a module icon). */
   icon?: React.ReactNode;
   /** Drawer only: the edge it slides in from. */
@@ -44,12 +47,12 @@ export function Modal({
   persistent?: boolean;
 }) {
   const keep = (e: Event) => {
-    if (!dismissible) e.preventDefault();
+    if (!dismissible || locked) e.preventDefault();
   };
   const drawer = variant === "drawer";
   const dx = side === "left" ? -48 : 48;
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={(o) => { if (!(locked && !o)) onOpenChange(o); }}>
       <AnimatePresence>
         {open && (
           <Dialog.Portal forceMount>
@@ -68,7 +71,7 @@ export function Modal({
                 drawer ? (side === "left" ? "justify-start" : "justify-end") : "items-center justify-center p-4",
               )}
             >
-              <Dialog.Content asChild forceMount onEscapeKeyDown={keep} onPointerDownOutside={keep} onInteractOutside={persistent ? (e: Event) => e.preventDefault() : keep}>
+              <Dialog.Content asChild forceMount onEscapeKeyDown={keep} onPointerDownOutside={keep} onInteractOutside={persistent || locked ? (e: Event) => e.preventDefault() : keep}>
                 <motion.div
                   className={cn(
                     "pointer-events-auto flex max-h-full min-h-0 flex-col bg-surface shadow-card focus:outline-none",
@@ -94,7 +97,9 @@ export function Modal({
                       {headerAction}
                       <Dialog.Close
                         aria-label="Close"
-                        className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        disabled={locked}
+                        title={locked ? "Saving, please wait" : undefined}
+                        className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                       >
                         <X className="size-5" aria-hidden />
                       </Dialog.Close>
