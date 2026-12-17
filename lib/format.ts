@@ -59,3 +59,13 @@ export const extraCaption = (caption: string | null | undefined, categoryLabel: 
 
 /** Today in India (YYYY-MM-DD), not UTC: before 5:30 AM IST the UTC date is still yesterday. */
 export const todayIst = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+/** Inches per unit of a recce measurement (the phone sends FT or IN; others for safety). */
+const INCH_PER: Record<string, number> = { FT: 12, IN: 1, CM: 1 / 2.54, MM: 1 / 25.4, M: 39.3701 };
+
+/** Board area in square feet, 2 decimals: width x height in inches / 144. Null when a side is missing. */
+export function sqft(width?: number | null, height?: number | null, unit?: string | null): number | null {
+  if (!width || !height) return null;
+  const k = INCH_PER[(unit ?? "FT").toUpperCase()] ?? 12;
+  return Math.round(((width * k) * (height * k) / 144) * 100) / 100;
+}

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState } from "@/components/ui/states";
 import type { ReviewBoard, ReviewUnit, WsPhoto } from "@/lib/api/recceReview";
+import { sqft } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ApproveUnitsModal, RejectUnitModal, type UnitRef } from "./unit-modals";
 import { allUnits, canDecide, canRevert, catLabel, DecisionChip, decisionsOf, fmtAt, fmtIst, nameHasSide, personName, ReviewerInfo, UNIT_LOOK, UnitBadge, unitName, unitTitle, type UnitWs } from "./unit-shared";
@@ -247,7 +248,7 @@ function Measure({ unit }: { unit: ReviewUnit }) {
             </div>
           );
         })}
-        <div className="rounded-lg bg-[#F9FAFB] p-3"><dt className="text-xs text-[#6B7280]">Area</dt><dd className="text-lg font-semibold text-[#111827]">{m?.width && m?.height ? +(m.width * m.height).toFixed(2) : "-"} <span className="text-sm font-normal">sq {m?.unit?.toLowerCase() ?? "ft"}</span></dd></div>
+        <div className="rounded-lg bg-[#F9FAFB] p-3"><dt className="text-xs text-[#6B7280]">Area</dt><dd className="text-lg font-semibold text-[#111827]">{sqft(m?.width, m?.height, m?.unit)?.toFixed(2) ?? "-"} <span className="text-sm font-normal">sq ft</span></dd></div>
       </dl>
       {rejected.length > 0 && <ul className="space-y-1">{rejected.map((r, i) => <li key={i} className="rounded-md bg-[#FEF2F2] px-2.5 py-1.5 text-xs text-[#991B1B]">V{r.version} {r.stage} rejected {r.field === "both" ? "width & height" : r.field}: {r.reason}{r.fixedInVersion ? ` · corrected in V${r.fixedInVersion}` : ""}</li>)}</ul>}
       <div>
