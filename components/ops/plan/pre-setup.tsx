@@ -1,7 +1,7 @@
 "use client";
 import { showMobile } from "@/lib/input-format";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { LocateShops } from "@/components/allocation/locate-shops";
@@ -750,7 +750,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
    * Only when the engine cannot be asked (read-only person, no verified shops, or an error) the saved plan itself is shown, read-only.
    */
   const engineExpected = canEdit && (ready === undefined || ready.verified > 0) && !suggest.isError;
-  const cards: AreaCard[] = useMemo(() => {
+  const cardsBase: AreaCard[] = useMemo(() => {
     if (result) {
       return result.proposals.map((p) => {
         // The vendor shown is the one chosen by the suggestion, else the lowest cost (a vendor only in Vendor master counts, to compare with the team).
@@ -789,6 +789,18 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, saved, shops.data, rates, effective, savedPick, cost.data?.trips, engineExpected]);
+  // Routes of one shared trip sit next to each other (in the order the team visits them); the colours follow the list.
+  const cards: AreaCard[] = useMemo(() => {
+    const byKey = new Map(cardsBase.map((c) => [c.key, c]));
+    const out: AreaCard[] = [];
+    const done = new Set<string>();
+    for (const c of cardsBase) {
+      if (done.has(c.key)) continue;
+      const members = c.trip ? c.trip.areas.map((a) => byKey.get(a.key)).filter((x): x is AreaCard => !!x && !done.has(x.key)) : [];
+      for (const m of members.length ? members : [c]) { done.add(m.key); out.push(m); }
+    }
+    return out;
+  }, [cardsBase]);
 
   const chosen = cards.reduce((a, c) => a + costOf(c), 0);
   const allIn = cards.reduce((a, c) => a + c.inHouse.total, 0);
@@ -1122,7 +1134,21 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
                 )}
                 </div>
                 {cards.map((c, i) => (activeDistrict && districtOf(c) !== activeDistrict ? null : (
-                  <Card key={c.key} c={c} start={origin?.name ?? "Start point"} color={PALETTE[i % PALETTE.length]!} hot={hover === c.key} onHot={(on) => setHover(on ? c.key : null)} selected={selected === c.key} onSelect={() => setSelected(selected === c.key ? null : c.key)} canEdit={canEdit} vendors={vendors.data ?? []} busy={applying} onMap={onMapOf(c)}
+                  <Fragment key={c.key}>
+                  {c.trip && cards[i - 1]?.trip?.areas.map((a) => a.key).join("|") !== c.trip.areas.map((a) => a.key).join("|") && (() => {
+                    // First route of a shared trip: a strip naming the whole trip, with the colour of each of its routes (= its pins on the map).
+                    const members = c.trip!.areas.map((a) => cards.findIndex((x) => x.key === a.key)).filter((x) => x >= 0);
+                    return (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-navy/15 bg-navy/5 px-3 py-1.5 text-xs font-semibold text-navy">
+                        <Route className="size-3.5 shrink-0" aria-hidden />
+                        <span>{c.trip!.number ? `Trip ${c.trip!.number}` : "Shared trip"}: the next {members.length} routes go together</span>
+                        <span className="flex items-center gap-1" aria-hidden>
+                          {members.map((m) => <span key={m} className="size-2.5 rounded-full" style={{ backgroundColor: PALETTE[m % PALETTE.length] }} />)}
+                        </span>
+                      </div>
+                    );
+                  })()}
+                  <Card c={c} start={origin?.name ?? "Start point"} color={PALETTE[i % PALETTE.length]!} hot={hover === c.key} onHot={(on) => setHover(on ? c.key : null)} selected={selected === c.key} onSelect={() => setSelected(selected === c.key ? null : c.key)} canEdit={canEdit} vendors={vendors.data ?? []} busy={applying} onMap={onMapOf(c)}
                     shopNames={(orderOf.get(c.key) ?? c.shops).map((id) => byId.get(id)?.name ?? "").filter(Boolean)}
                     shopList={(orderOf.get(c.key) ?? c.shops).flatMap((id) => { const s = byId.get(id); return s ? [{ id, name: s.name, pinned: s.lat != null && s.lng != null }] : []; })}
                     focusId={focusShop} placingId={placing} onFocusShop={onShopClick}
@@ -1131,6 +1157,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
                     onStay={(on) => { const keep = freeze(); const next = { ...stays, ...(on ? { [c.key]: true } : {}) }; if (!on) delete next[c.key]; setStays(next); run(false, { stays: next, picks: keep }); }} stayBusy={suggest.isPending}
                     onFar={(on) => { const keep = freeze(); const next = { ...fars }; if (on) next[c.key] = true; else delete next[c.key]; setFars(next); run(false, { fars: next, picks: keep }); }}
                     edits={(hist.data ?? []).filter((r) => (r.action === "PLAN_TRIP_EDIT" || r.action === "PLAN_FAR_PRICE" || r.action === "PLAN_CHOOSE" || r.action === "COST_SUGGEST_APPLY") && r.changes.some((x) => String(x.field).startsWith(`${c.name}: `)))} />
+                  </Fragment>
                 )))}
                 {/* No scrollbar is drawn, so a soft fade at the bottom shows there is more to scroll to. */}
                 <div aria-hidden className={cn("pointer-events-none sticky bottom-0 -mt-8 h-8 bg-linear-to-t from-background to-transparent transition-opacity", more ? "opacity-100" : "opacity-0")} />
