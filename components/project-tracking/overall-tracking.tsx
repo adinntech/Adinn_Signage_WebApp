@@ -14,7 +14,7 @@ import { QueueStep, SessionToolbar } from "./session-view";
 import { LoadedRoutes } from "./loaded-routes";
 import { routeEntry, type RouteEntry, type RouteMode } from "@/lib/route-replay";
 import { JOURNEY_REASON_TEXT, splitJourneys } from "@/lib/route-journeys";
-import { advanceQueue, ALL, assignColors, cancelQueue, groupKey, groupKeysOldestFirst, dayOptions, EMPTY_SELECTION, EVERYONE, normalizeSelection, peopleOf, personKeyOf, personOptions, queuePerson, queueValid, routeGroups, scopedSessions, sessionName, sessionOfGroup, sessionOptions, startQueue, type LoadQueue, type QueueOutcome, type Selection } from "@/lib/session-selection";
+import { advanceQueue, liveQueryFilters, ALL, assignColors, cancelQueue, groupKey, groupKeysOldestFirst, dayOptions, EMPTY_SELECTION, EVERYONE, normalizeSelection, peopleOf, personKeyOf, personOptions, queuePerson, queueValid, routeGroups, scopedSessions, sessionName, sessionOfGroup, sessionOptions, startQueue, type LoadQueue, type QueueOutcome, type Selection } from "@/lib/session-selection";
 import { segmentDetails } from "@/lib/tracking-segment";
 import { SegmentCard } from "./segment-card";
 import { CoverageStatus } from "./road-coverage";
@@ -59,29 +59,36 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const force = useForceEnd(projectId);
   const [forceId, setForceId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  // Live Track: ids of the active sessions captured when it was pressed (null = off). While on, the answer is refreshed every 30 s (only
-  // then); a manual choice in the toolbar or Clear ends it.
-  const [liveIds, setLiveIds] = useState<string[] | null>(null);
-  const drawn = useCallback((s: OverallSession): MapRoute["points"] => (liveIds ? livePath(s) : drawnOf(s)), [liveIds]);
-  const q = useOverallRoute(projectId, filters, liveIds ? 30_000 : undefined);
+  // Live Track has its OWN query: every currently active session of the project (+ only the chosen person), whatever the Session / Date /
+  // Status / Type filters of the Recce Sessions page say. The page filters and this screen's Session View selection are never changed by it;
+  // pressing Live Track again (or Back) restores the selection that was there before. Polling (30 s) runs only while it is on.
+  const [liveOn, setLiveOn] = useState(false);
+  const [livePerson, setLivePerson] = useState<string | null>(null);
+  const prevSel = useRef<Selection | null>(null);
+  const drawn = useCallback((s: OverallSession): MapRoute["points"] => (liveOn ? livePath(s) : drawnOf(s)), [liveOn]);
+  const liveFilters = useMemo<SessionFilters>(() => ({ status: "ACTIVE", ...(livePerson ? { personId: livePerson } : {}) }), [livePerson]);
+  const liveQ = useOverallRoute(projectId, liveFilters, { poll: liveOn ? 30_000 : false, enabled: liveOn, keep: false });
+  const q = useOverallRoute(projectId, filters, { enabled: !liveOn, poll: liveOn ? false : undefined });
+  const src = liveOn ? liveQ : q;
   const [shopId, setShopId] = useState<string | null>(null);
   const [shopIds, setShopIds] = useState<string[]>([]);
   const live = useLiveView(projectId, shopId); // shops + distance from each person to the chosen shop
   const [sub, setSub] = useState<Sub>("details");
   const [command, setCommand] = useState<MapCommand>({ kind: "fit", token: 0 });
   const issue = useCallback((kind: MapCommand["kind"], id?: string) => setCommand((c) => ({ kind, ...(id ? { id } : {}), token: c.token + 1 })), []);
-  const d = q.data;
+  const d = src.data;
   const sessions = d?.sessions;
-  const list = useMemo(() => sessions ?? [], [sessions]);
+  // Live: only what the server says is active right now (a stale cached row of an ended session is dropped).
+  const list = useMemo(() => (liveOn ? (sessions ?? []).filter((s) => s.status === "ACTIVE" && !s.endedAt) : sessions ?? []), [sessions, liveOn]);
 
   // Session View selection, always made valid for the current data (a gone person / another person's session / an empty day falls back).
   const [rawSel, setRawSel] = useState<Selection>(EMPTY_SELECTION);
   const sel = useMemo(() => normalizeSelection(rawSel, list, drawn), [rawSel, list, drawn]);
-  const scopedList = useMemo(() => scopedSessions(list, sel).filter((s) => !liveIds || liveIds.includes(s.id)), [list, sel, liveIds]);
+  const scopedList = useMemo(() => scopedSessions(list, sel), [list, sel]);
   const selSession = sel.session !== ALL ? list.find((s) => s.id === sel.session) ?? null : null;
   const selected = selSession?.id ?? null;
   const dayKey = sel.day !== ALL ? sel.day : null;
-  const choose = useCallback((v: Selection) => { setLiveIds(null); setRawSel(v); }, []);
+  const choose = useCallback((v: Selection) => { setLiveOn(false); setRawSel(v); }, []);
 
   const [gmap, onMap] = useMapInstance();
   const [stayId, setStayId] = useState<string | null>(null);
@@ -95,7 +102,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const inScopeIds = useMemo(() => inScope.map((s) => s.id), [inScope]);
   // One person: the dry run of this selection (database only) drives the Load button. Several people: answers are only READ here (every
   // selected session counted); each person's load is confirmed in the queue below.
-  const road = useRoadScope(projectId, inScopeIds, inScope.map((s) => ({ id: s.id, stamp: String(s.acceptedPoints) })), dayKey, !multi && inScope.length > 0 && !liveIds, multi ? Number.POSITIVE_INFINITY : undefined);
+  const road = useRoadScope(projectId, inScopeIds, inScope.map((s) => ({ id: s.id, stamp: String(s.acceptedPoints) })), dayKey, !multi && inScope.length > 0 && !liveOn, multi ? Number.POSITIVE_INFINITY : undefined);
   const roadView = !road.disabled;
   // Answers the user has explicitly loaded (or confirmed from this page) for the CURRENT day scope. Answers that merely sit in the query
   // cache are not drawn until Load is pressed; Clear forgets them, so the default view is always Cleaned GPS and never an old route.
@@ -107,11 +114,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const whole = road.whole;
   const roadData = useMemo(() => {
     const m = new Map<string, SessionRoadRoute>();
-    if (liveIds) return m; // Live Track never shows an estimated road route
+    if (liveOn) return m; // Live Track never shows an estimated road route
     for (const [id, r] of cached) if (shown.has(shownKey(id, dayKey))) m.set(id, r);
     if (dayKey) for (const [id, r] of whole) if (!m.has(id) && shown.has(shownKey(id, null))) m.set(id, r);
     return m;
-  }, [cached, whole, shown, dayKey, liveIds]);
+  }, [cached, whole, shown, dayKey, liveOn]);
   const outdated = useMemo(() => roadView && inScope.some((s) => { const r = roadData.get(s.id); const pts = drawn(s); return !!r && roadOutdated(scopeRuns(pts, dayKey).flat(), pts[0]?.at, r); }), [roadView, inScope, roadData, dayKey, drawn]);
   const cov = useMemo(() => scopeCoverage(inScope.flatMap((s) => { const r = roadData.get(s.id); return r ? [{ segments: r.segments, gaps: r.gaps }] : []; }), dayKey), [inScope, roadData, dayKey]);
 
@@ -170,15 +177,15 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         const ends = recordedEnds(l.shown);
         const isFirst = first.get(x.g.sessionId) === x.g.key && i === 0, isLast = last.get(x.g.sessionId) === x.g.key && i === x.legs.length - 1;
         const alone = focusId === l.id;
-        out.push({ id: l.id, color: l.color, dashed: l.dashed, label: `${who} · ${x.g.dayLabel}${l.kind ? ` · ${l.kind}` : ""}`, points: l.shown, arrows: x.mode === "ROAD" && !liveIds,
+        out.push({ id: l.id, color: l.color, dashed: l.dashed, label: `${who} · ${x.g.dayLabel}${l.kind ? ` · ${l.kind}` : ""}`, points: l.shown, arrows: x.mode === "ROAD" && !liveOn,
           start: alone || isFirst ? ends.start : null, end: alone || isLast ? ends.end : null,
-          startTitle: liveIds && ends.start ? `Start · ${who} · ${istText(ends.start.at)} IST` : `${x.mode === "ROAD" ? "Displayed route" : "Recorded GPS"} start · ${who}`,
+          startTitle: liveOn && ends.start ? `Start · ${who} · ${istText(ends.start.at)} IST` : `${x.mode === "ROAD" ? "Displayed route" : "Recorded GPS"} start · ${who}`,
           endTitle: running ? `Last loaded point · ${who} (session still running)` : `${x.mode === "ROAD" ? "Displayed route" : "Recorded GPS"} end · ${who}`, endTone: running ? "last" : "stop",
-          hideSampled: x.mode === "ROAD", pointMarkers: !!liveIds, numbered: !!liveIds });
+          hideSampled: x.mode === "ROAD", pointMarkers: liveOn, numbered: liveOn });
       });
     }
     return focusId ? out.filter((r) => r.id === focusId) : out;
-  }, [sets, focusId, liveIds]);
+  }, [sets, focusId, liveOn]);
   const modeCount = useMemo(() => ({ road: sets.filter((x) => x.mode === "ROAD").length, cleaned: sets.filter((x) => x.mode === "CLEANED").length }), [sets]);
   const viewLabel = !sets.length ? null : modeCount.cleaned === 0 ? "Estimated Road Route" : modeCount.road === 0 ? "Cleaned GPS — Recorded Location Data" : "Estimated Road Route · some routes show Cleaned GPS";
   const split = sets.find((x) => x.unsplitReason);
@@ -291,7 +298,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
 
   // Clear: back to the default Cleaned GPS view (Everyone / All sessions / All days). Forgets what was loaded in this page, stops a replay,
   // drops the confirmation queue and any isolation. No request; nothing is deleted on the server; unrelated page filters are kept.
-  const clear = () => { setLiveIds(null); choose(EMPTY_SELECTION); setQueue(null); setClearN((n) => n + 1); setSeg(null); setStayId(null); setHl(null); setShown(new Set()); setFocus(null); setNotice(null); };
+  const clear = () => { prevSel.current = null; choose(EMPTY_SELECTION); setQueue(null); setClearN((n) => n + 1); setSeg(null); setStayId(null); setHl(null); setShown(new Set()); setFocus(null); setNotice(null); };
 
   // Loaded Routes click: show only that route (fit to it); the same row again, or "All Routes", shows every route of the selection again.
   const pickEntry = useCallback((row: RouteEntry | null) => {
@@ -300,21 +307,24 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     fitPoints(row.model.runs.flatMap((r) => r.pts));
   }, [routes, focusScope]);
 
-  // Live Track: the active sessions of the chosen person (Everyone = all). One -> its person / session / IST day are selected; several ->
-  // the person stays and every active session is drawn separately in its own colour. Nothing is requested from Google.
+  // Live Track: Person is respected, Session / Date / Status / Type are ignored (the server is asked for active sessions only). Pressing it
+  // again leaves Live Track and restores the selection it started from. Nothing is requested from Google.
   const onLive = () => {
-    setNotice(null); setQueue(null); setFocus(null); setSeg(null);
-    const act = list.filter((s) => s.status === "ACTIVE" && (sel.person === EVERYONE || personKeyOf(s.person) === sel.person) && (sel.session === ALL || sel.session === s.id));
-    if (!act.length) { setLiveIds(null); say("No active sessions available for live tracking."); return; }
-    const ids = act.map((s) => s.id);
-    setLiveIds(ids);
-    if (act.length === 1) {
-      const a = act[0]!, last = a.points[a.points.length - 1];
-      setRawSel({ person: personKeyOf(a.person), session: a.id, day: last ? dayKeyIST(last.at) : ALL });
-    } else setRawSel({ person: sel.person, session: ALL, day: ALL });
+    setNotice(null); setQueue(null); setFocus(null); setSeg(null); setStayId(null); setHl(null);
+    if (liveOn) { setLiveOn(false); if (prevSel.current) setRawSel(prevSel.current); prevSel.current = null; return; }
+    prevSel.current = rawSel;
+    setLivePerson(liveQueryFilters(sel.person, filters.personId).personId ?? null);
+    setRawSel({ person: sel.person, session: ALL, day: ALL });
+    setLiveOn(true);
     setCommand((c) => ({ kind: "fit", token: c.token + 1 }));
   };
-  const liveRows = useMemo(() => (liveIds ? list.filter((s) => liveIds.includes(s.id)) : []), [liveIds, list]);
+  const liveRows = list;
+  const liveLoading = liveOn && liveQ.isLoading;
+  const liveFailed = liveOn && liveQ.isError;
+  const liveEmpty = liveOn && !liveLoading && !liveFailed && list.length === 0;
+  const hideMain = liveLoading || liveEmpty || (liveFailed && !d);
+  const activePeople = new Set(liveRows.map((x) => personKeyOf(x.person))).size;
+  const delayed = liveRows.filter((x) => x.tracking.health !== "TRACKING" || x.lastLocation?.stale).length;
   const range = filters.from || filters.to ? `${filters.from || "…"} → ${filters.to || "…"}` : "All dates";
   const visits = useSessionVisits(projectId, sub === "visits" ? selected : null);
   const scopeText = `${sel.person === EVERYONE ? "Everyone" : nameOf.get(sel.person) ?? "Person"} · ${selSession ? sessionName(selSession) : "All sessions"} · ${dayText}`;
@@ -324,23 +334,49 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" aria-hidden />Recce Sessions</Button>
         <div>
-          <h2 className="text-base font-bold text-[#111827]">Track · {projectCode}{d?.project.name ? ` · ${d.project.name}` : ""}</h2>
-          <p className="text-xs text-[#6B7280]">{personName ?? "Everyone"} · {range}{filters.type ? ` · ${filters.type === "VENDOR" ? "Vendor" : "In-house"}` : ""}{filters.status ? ` · ${filters.status === "ACTIVE" ? "Active" : "Ended"}` : ""}</p>
+          <h2 className="text-base font-bold text-[#111827]">{liveOn ? "Live Tracking" : "Track"} · {projectCode}{d?.project.name ? ` · ${d.project.name}` : ""}</h2>
+          {liveOn ? (
+            <p className="flex flex-wrap items-center gap-2 text-xs text-[#6B7280]">
+              <span className={`inline-flex items-center gap-1 font-semibold ${liveFailed ? "text-[#B45309]" : "text-[#047857]"}`}><span className={`size-2 rounded-full ${liveFailed ? "bg-[#F59E0B]" : "bg-[#10B981]"}`} aria-hidden />{liveFailed ? "Connection problem" : "Live"}</span>
+              <span>{livePerson ? (personName ?? "Selected person") : "Everyone"} · active sessions only · Session, date and status filters are ignored</span>
+              {d?.generatedAt ? <span>· Last updated {istText(d.generatedAt)} IST</span> : null}
+            </p>
+          ) : <p className="text-xs text-[#6B7280]">{personName ?? "Everyone"} · {range}{filters.type ? ` · ${filters.type === "VENDOR" ? "Vendor" : "In-house"}` : ""}{filters.status ? ` · ${filters.status === "ACTIVE" ? "Active" : "Ended"}` : ""}</p>}
         </div>
       </div>
-      {q.isError ? <p className="text-sm text-[#B91C1C]">Could not load the overall tracking.</p> : null}
-      {d ? (
+      {!liveOn && q.isError ? <p className="text-sm text-[#B91C1C]">Could not load the overall tracking.</p> : null}
+      {liveFailed ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-[#FFFBEB] p-3 text-sm text-[#92400E]">
+          <span>{d ? "Could not refresh. Showing the last update; the data may be out of date." : "Could not load the active sessions. Check the connection and try again."}</span>
+          <Button size="sm" variant="outline" onClick={() => void liveQ.refetch()}>Retry</Button>
+        </div>
+      ) : null}
+      {liveOn && d && !liveEmpty ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[["Active persons", String(activePeople)], ["Active sessions", String(liveRows.length)], ["Tracking", delayed ? `${liveRows.length - delayed} on time · ${delayed} delayed` : "All tracking"]].map(([k, v]) => (
+            <div key={k} className="rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm"><p className="text-xs text-[#6B7280]">{k}</p><p className="text-lg font-bold tabular-nums text-[#111827]">{v}</p></div>
+          ))}
+        </div>
+      ) : null}
+      {!liveOn && d ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {[["Matching sessions", String(d.totals.sessions)], ["Persons", String(d.totals.persons)], ["Combined session time", hms(d.totals.combinedApplicableMs)], ["Estimated travel", km(d.totals.distanceM)], ["Estimated stationary", mins(d.totals.stationaryMs)]].map(([k, v]) => (
             <div key={k} className="rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm"><p className="text-xs text-[#6B7280]">{k}</p><p className="text-lg font-bold tabular-nums text-[#111827]">{v}</p></div>
           ))}
         </div>
       ) : null}
-      {d && d.totals.persons > 1 ? <p className="text-xs text-[#6B7280]">Combined session time adds every person&apos;s session time together (two people working one hour = 2 h); it is not the elapsed project time. {d.totals.combinedApplicableMs !== d.totals.combinedFullMs ? `Full length of these sessions: ${hms(d.totals.combinedFullMs)}.` : ""}</p> : null}
+      {!liveOn && d && d.totals.persons > 1 ? <p className="text-xs text-[#6B7280]">Combined session time adds every person&apos;s session time together (two people working one hour = 2 h); it is not the elapsed project time. {d.totals.combinedApplicableMs !== d.totals.combinedFullMs ? `Full length of these sessions: ${hms(d.totals.combinedFullMs)}.` : ""}</p> : null}
       {d?.truncated ? <p className="rounded-lg bg-[#FFFBEB] p-2 text-xs text-[#92400E]">Only the latest {d.maxSessions} sessions (or a bounded number of GPS points) are drawn. Narrow the dates to see the rest.</p> : null}
 
-      {q.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : !list.length ? <EmptyState title="No sessions" description="No session matches these filters." /> : (
-        <SessionToolbar people={toolbarPeople} sessions={toolbarSessions} days={toolbarDays} value={sel} onChange={choose} onClear={clear} load={load} live={{ onClick: onLive, active: !!liveIds }} />
+      {liveLoading ? <p className="text-sm text-[#6B7280]">Loading active sessions…</p> : null}
+      {liveEmpty ? (
+        <div className="space-y-3">
+          <SessionToolbar people={toolbarPeople} sessions={toolbarSessions} days={toolbarDays} value={sel} onChange={choose} onClear={clear} load={load} live={{ onClick: onLive, active: true }} />
+          <EmptyState title="No Active Sessions" description="There are currently no active recce sessions available for live tracking." />
+          <div className="flex flex-wrap justify-center gap-2"><Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" aria-hidden />Back to Recce Sessions</Button><Button size="sm" onClick={() => void liveQ.refetch()} disabled={liveQ.isFetching}>Refresh</Button></div>
+        </div>
+      ) : !liveOn && q.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : !liveOn && !list.length ? <EmptyState title="No sessions" description="No session matches these filters." /> : hideMain ? null : (
+        <SessionToolbar people={toolbarPeople} sessions={toolbarSessions} days={toolbarDays} value={sel} onChange={choose} onClear={clear} load={load} live={{ onClick: onLive, active: liveOn }} />
       )}
       {activeQueue && qPerson ? (
         <QueueStep key={`${activeQueue.token}:${qPerson}`} projectId={projectId} step={activeQueue.index + 1} total={activeQueue.people.length} personLabel={nameOf.get(qPerson) ?? "Person"}
@@ -352,10 +388,10 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         <p role="status" className="rounded-lg bg-[#F9FAFB] p-2 text-xs text-[#374151]">{activeQueue.cancelled ? "Loading cancelled; nothing more was sent. " : "Person-by-person loading finished. "}{activeQueue.people.filter((p) => activeQueue.outcomes[p]).map((p) => `${nameOf.get(p) ?? "Person"}: ${OUTCOME[activeQueue.outcomes[p]!]}`).join(" · ")}</p>
       ) : null}
 
-      <div className="space-y-2">
+      {hideMain ? null : <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => issue("fit")}><Maximize className="size-4" aria-hidden />Fit all</Button>
-          {viewLabel ? <span role="status" className="rounded-full bg-[#F3F6FB] px-3 py-1 text-xs font-semibold text-[#102449]">{viewLabel}</span> : null}
+          {viewLabel || liveOn ? <span role="status" className="rounded-full bg-[#F3F6FB] px-3 py-1 text-xs font-semibold text-[#102449]">{liveOn ? "Live Track — recorded GPS only" : viewLabel}</span> : null}
           {single && split?.unsplitReason && modeCount.road > 0 ? <span className="text-[11px] text-[#6B7280]">Shown as one complete route: Outbound / Return not separated ({JOURNEY_REASON_TEXT[split.unsplitReason]}).</span> : null}
         </div>
         <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
@@ -372,18 +408,17 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
             </div>
           ) : null}
         </div>
-        {liveIds ? (
+        {liveOn ? (
           <div className="rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm" role="status">
-            <p className="mb-2 text-sm font-semibold text-[#102449]">Live Track · recorded GPS only (refreshes every 30 s)</p>
+            <p className="mb-2 text-sm font-semibold text-[#102449]">Active sessions · recorded GPS only (refreshes every 30 s; the phone sends points periodically, so this is not exact real-time)</p>
             {shownNotice ? <p className="mb-2 text-xs text-[#92400E]">{shownNotice}</p> : null}
             <div className="space-y-2">
-              {!liveRows.length ? <p className="text-xs text-[#6B7280]">The live session is no longer in this list (it may have ended outside the page filters). Press Clear or Live Track again.</p> : null}
               {liveRows.map((s) => {
                 const pts = s.points, first = pts[0], last = pts[pts.length - 1];
                 return (
                   <div key={s.id} className="flex flex-wrap items-start justify-between gap-2 rounded-xl bg-[#F9FAFB] p-2.5 text-xs text-[#374151]"><div className="min-w-0 space-y-0.5">
-                    <p className="font-semibold text-[#111827]"><span className="mr-1.5 inline-block size-2.5 rounded-full align-middle" style={{ background: colorOf(groupKey(personKeyOf(s.person), s.id, last ? dayKeyIST(last.at) : "")).color }} aria-hidden />{labelOf(s)} · {s.status === "ACTIVE" ? "Active" : "Ended"}</p>
-                    <p>Started {istText(s.startedAt)} IST{s.endedAt ? ` · Ended ${istText(s.endedAt)} IST` : ""}</p>
+                    <p className="font-semibold text-[#111827]"><span className="mr-1.5 inline-block size-2.5 rounded-full align-middle" style={{ background: colorOf(groupKey(personKeyOf(s.person), s.id, last ? dayKeyIST(last.at) : "")).color }} aria-hidden />{labelOf(s)} · {s.person.type === "VENDOR" ? "Vendor" : "In-house"}{s.person.vendorName ? ` (${s.person.vendorName})` : ""} · Active</p>
+                    <p>Started {istText(s.startedAt)} IST · Tracking: {s.tracking.health === "TRACKING" && !s.lastLocation?.stale ? "On time" : `Delayed / stale GPS (${s.tracking.health.toLowerCase()})`}</p>
                     {first && last ? <p>{pts.length} GPS point{pts.length === 1 ? "" : "s"} · last update {istText(last.at)} IST ({last.lat.toFixed(5)}, {last.lng.toFixed(5)})</p> : <p>Waiting for first GPS update</p>}</div>
                     {canForceEnd && s.status === "ACTIVE" ? <Button className="shrink-0 border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2]" variant="outline" size="sm" onClick={() => { force.reset(); setForceId(s.id); }}><OctagonX className="size-4" aria-hidden />Force End</Button> : null}
                   </div>
@@ -392,16 +427,16 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
             </div>
           </div>
         ) : null}
-        {entries.length && !liveIds ? <LoadedRoutes rows={entries} map={gmap} resetKey={resetKey} focusId={focusId} onFocus={pickEntry} /> : null}
-        {inScope.length ? <CoverageStatus road={road} cov={cov} scope={`${scopeText} · ${inScope.length} session${inScope.length === 1 ? "" : "s"}`} outdated={outdated} perPerson={multi} sampledOnly={road.disabled}
+        {entries.length && !liveOn ? <LoadedRoutes rows={entries} map={gmap} resetKey={resetKey} focusId={focusId} onFocus={pickEntry} /> : null}
+        {inScope.length && !liveOn ? <CoverageStatus road={road} cov={cov} scope={`${scopeText} · ${inScope.length} session${inScope.length === 1 ? "" : "s"}`} outdated={outdated} perPerson={multi} sampledOnly={road.disabled}
           note={thinnedLoaded ? "Long sessions are drawn with fewer points than recorded; road coverage counts every matched pair, so the drawn road can be shorter than the matched coverage." : null} /> : null}
-      </div>
+      </div>}
 
-      <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
+      <div className={hideMain ? "hidden" : "rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"}>
         <div role="tablist" aria-label="Overall tracking views" className="mb-3 flex flex-wrap items-center gap-2">
           {([["details", "Tracking Details"], ["route", "Route & Travel"], ["visits", "Shop Visits"], ["alerts", "Alerts"]] as const).map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={sub === k} onClick={() => setSub(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${sub === k ? "bg-[#111827] text-white" : "bg-[#F3F4F6] text-[#374151]"}`}>{l}</button>)}
           <label className="ml-auto text-xs text-[#4B5563]">Session&nbsp;
-            <select value={selected ?? ""} onChange={(e) => { const s = list.find((x) => x.id === e.target.value); choose(s ? { person: personKeyOf(s.person), session: s.id, day: rawSel.day } : { ...rawSel, session: ALL }); }} className="h-8 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="Session">
+            <select value={selected ?? ""} onChange={(e) => { const s = list.find((x) => x.id === e.target.value); setRawSel(s ? { person: personKeyOf(s.person), session: s.id, day: rawSel.day } : { ...rawSel, session: ALL }); }} className="h-8 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="Session">
               <option value="">All selected sessions</option>
               {scopedList.map((s) => <option key={s.id} value={s.id}>{labelOf(s)}</option>)}
             </select>

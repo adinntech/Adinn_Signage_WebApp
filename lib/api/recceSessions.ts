@@ -273,14 +273,16 @@ export interface OverallRoute {
   note: string;
 }
 /** Every session matching the filters (all pages), one route each. Keeps the previous answer while refreshing (no map flicker). */
-export const useOverallRoute = (projectId: string, f: SessionFilters, pollMs?: number) => {
+/** `poll`: undefined = refresh once a minute while a session is active, a number = that many ms, false = never. `enabled:false` sends nothing. `keep:false` never shows another query's data meanwhile (Live Track). */
+export const useOverallRoute = (projectId: string, f: SessionFilters, opts: { poll?: number | false; enabled?: boolean; keep?: boolean } = {}) => {
   const rest = { ...f };
   delete rest.page;
   delete rest.limit;
   return useQuery({
     queryKey: [KEY, "overall", projectId, rest],
     queryFn: () => api<OverallRoute>(`${B(projectId)}/overall-route${qs(rest)}`),
-    placeholderData: keepPreviousData,
-    refetchInterval: (q) => (pollMs ?? ((q.state.data as OverallRoute | undefined)?.sessions.some((s) => s.status === "ACTIVE") ? 60_000 : false)),
+    enabled: opts.enabled ?? true,
+    ...(opts.keep === false ? {} : { placeholderData: keepPreviousData }),
+    refetchInterval: (q) => (opts.poll !== undefined ? opts.poll : (q.state.data as OverallRoute | undefined)?.sessions.some((s) => s.status === "ACTIVE") ? 60_000 : false),
   });
 };
