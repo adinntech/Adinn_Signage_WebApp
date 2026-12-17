@@ -1,5 +1,7 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiBlob, saveBlob } from "@/lib/api";
+import { answersScope, loadRoads, planTotals, ROAD_MAX_SESSIONS, ROAD_READ_OPTIONS, roadKey, type RoadPlan } from "@/lib/road-scope";
 import { qs } from "./common";
 
 /**
@@ -19,7 +21,9 @@ export interface RecceSession {
   status: "ACTIVE" | "ENDED";
   start: { at: string; gps: SessionGps | null };
   end: { at: string; gps: SessionGps | null; locationUnavailable: { reason: string; attemptedAt: string | null } | null } | null;
-  endKind: "END" | "COMPLETE_END" | "FORCE_END" | null;
+  endKind: "END" | "COMPLETE_END" | "FORCE_END" | "AUTO_END" | null;
+  /** Automatic daily End: `effectiveAt` = the cutoff the duration stops at, `processedAt` = when the server closed it. */
+  autoEnded?: { reason: string; businessDate: string | null; effectiveAt: string; processedAt: string | null; late: boolean } | null;
   forced: { reason: string } | null;
   durationMs: number;
   applicableMs: number;
@@ -35,6 +39,26 @@ export interface SessionsPage {
   items: RecceSession[];
   meta: { page: number; limit: number; total: number };
 }
+export type MonitorStatus = "NOT_STARTED" | "REMINDER_1_SENT" | "REMINDER_2_SENT" | "REMINDER_3_SENT" | "OPERATIONS_ALERT_SENT" | "IN_PROGRESS" | "MANUALLY_ENDED" | "AUTO_ENDED" | "FORCE_ENDED" | "COMPLETED";
+type Stage = { status: "SUBMITTED" | "FAILED" | "SKIPPED"; at: string; reason: string | null } | null;
+export interface StartMonitorRow {
+  person: { id: string; name: string; type: SessionType; vendorName: string | null };
+  startedAt: string | null; startedLate: boolean;
+  reminders: { REMINDER_1: Stage; REMINDER_2: Stage; REMINDER_3: Stage }; escalation: Stage;
+  sessionId: string | null; endedAt: string | null; endKind: string | null;
+  autoEnd: { effectiveAt: string; processedAt: string | null; reason: string; late: boolean } | null;
+  status: MonitorStatus;
+}
+export interface StartMonitor {
+  project: { id: string; code: string; name: string }; date: string; timezone: string;
+  schedule: { REMINDER_1: string; REMINDER_2: string; REMINDER_3: string; ESCALATION: string; autoEnd: string; remindersEnabled: boolean; autoEndEnabled: boolean };
+  summary: { assigned: number; started: number; notStarted: number; operationsAlerts: number; manuallyEnded: number; autoEnded: number; inProgress: number };
+  rows: StartMonitorRow[];
+}
+/** Start reminders / escalation / End source of one business day (IST). Read only; the server decides every status. */
+export const useStartMonitor = (projectId: string | null, date: string | null) =>
+  useQuery({ queryKey: [KEY, "start-monitor", projectId, date], queryFn: () => api<StartMonitor>(`${B(projectId!)}/start-monitor${qs({ date })}`), enabled: !!projectId, refetchInterval: 60_000 });
+
 export interface SessionFilters { personId?: string; type?: SessionType | ""; status?: "ACTIVE" | "ENDED" | ""; from?: string; to?: string; page?: number; limit?: number }
 
 export const useRecceSessions = (projectId: string | null, f: SessionFilters) =>
@@ -64,9 +88,125 @@ export interface SessionRoute {
   missingIntervals: { from: string; to: string; ms: number }[];
   sessionDurationMs: number;
   latestAccepted: { at: string; lat: number; lng: number; accuracy: number } | null;
+  /** Newer servers: derived travel / stationary / unknown timeline and the cleaned path to draw. */
+  analysis?: TrackAnalysis;
+}
+/** One derived stationary episode (location classification only: it does not mean the person was not working). */
+export interface StationaryEpisode {
+  id: string; seq: number; center: { lat: number; lng: number }; anchor: { lat: number; lng: number };
+  from: string; to: string; durationMs: number; points: number; outliers: number; accuracyM: { min: number; max: number }; radiusM: number; maxSpreadM: number;
+}
+export type TimelineInterval =
+  | { kind: "STATIONARY"; from: string; to: string; durationMs: number; episodeId: string }
+  | { kind: "TRAVEL"; from: string; to: string; durationMs: number; startAt: { lat: number; lng: number }; endAt: { lat: number; lng: number }; distanceM: number; points: number; legs: { toAt: string; m: number }[] }
+  | { kind: "UNKNOWN"; from: string; to: string; durationMs: number; reason: "GPS_GAP" | "NO_GPS_AFTER_START" | "NO_GPS_BEFORE_END" };
+/** Derived on the server from the accepted points (never stored). `path` = stationary jitter drawn at one place, single outliers left out. */
+export interface TrackAnalysis {
+  rules: { radiusM: number; maxAccuracyM: number; maxGapMin: number; exitConfirmation: number };
+  episodes: StationaryEpisode[]; intervals: TimelineInterval[];
+  path: { at: string; lat: number; lng: number; accuracy: number; episodeId: string | null }[]; thinned: boolean;
+  summary: { travelMs: number; stationaryMs: number; unknownMs: number; travelDistanceM: number; episodes: number; outliers: number; observedFrom: string | null; observedTo: string | null };
+  note: string;
 }
 export const useSessionRoute = (projectId: string, sessionId: string | null, live: boolean) =>
   useQuery({ queryKey: [KEY, "route", sessionId], queryFn: () => api<SessionRoute>(`${B(projectId)}/sessions/${sessionId}/route`), enabled: !!sessionId, refetchInterval: live ? 30_000 : false, placeholderData: keepPreviousData });
+
+/** One recorded pair of a session with its estimated road path (ROAD), no path (UNRESOLVED: drawn straight) or GPS jitter (STATIONARY). */
+export interface RoadSegment {
+  fromAt: string; toAt: string;
+  from: { lat: number; lng: number }; to: { lat: number; lng: number };
+  kind: "ROAD" | "UNRESOLVED" | "STATIONARY";
+  straightM: number; roadM: number | null; path: [number, number][] | null; reason: string | null;
+  /** false = never sent to the road service (older servers: absent). */
+  attempted?: boolean;
+  /** Why this pair was routed as a two-wheeler (ASSUMED = travel mode was not recorded). Older servers: absent. */
+  basis?: "JOURNEY" | "DECLARED_MODE" | "ASSUMED" | "PUBLIC_TRANSPORT_ESTIMATE" | null;
+  mode?: "TWO_WHEELER" | "DRIVE" | null;
+  confidence?: "HIGH" | "ACCEPTABLE" | "LOW" | "REJECTED" | null; snapStartM?: number | null; snapEndM?: number | null; snapToleranceM?: number | null;
+}
+/** Estimated road route (presentation only, server-side road service; disabled = `enabled:false`). Never used for money. */
+export interface SessionRoadRoute {
+  sessionId: string; day?: string | null; enabled: boolean; provider: string | null; travelMode: string; modeAssumed: boolean; note: string;
+  segments: RoadSegment[]; gaps: { fromAt: string; toAt: string }[]; roadDistanceM: number | null;
+  coverage: { pairs: number; road: number; unresolved: number; stationary: number; notBike?: number; roadByBasis?: { JOURNEY: number; DECLARED_MODE: number; ASSUMED: number; PUBLIC_TRANSPORT_ESTIMATE?: number }; confidence?: { HIGH: number; ACCEPTABLE: number; LOW: number }; maxSnapM?: number; roadSharePercent?: number | null; unroutedStraightM?: number; gapMs?: number; requests: number; notRequested: number } | null;
+  /** Confirmed bike journeys that overlap this session (older servers: absent). Road is estimated only inside them. */
+  bikeJourneys?: number;
+  bikeBasis?: "JOURNEY" | "DECLARED_MODE" | "ASSUMED" | "PUBLIC_TRANSPORT_ESTIMATE" | "NONE";
+  usage?: { day: string; requests: number; dailyBudget: number } | null;
+  issue: string | null;
+}
+/**
+ * Label for the road view. Never "actual / exact / verified": it is an estimate between recorded samples. An assumed two-wheeler and a
+ * public-transport estimate are always named; incomplete routing is "Partially Estimated Road Route".
+ */
+export const roadLabel = (rs: (SessionRoadRoute | null | undefined)[]) => {
+  const sum = (f: (r: SessionRoadRoute) => number) => rs.reduce((n, r) => n + (r ? f(r) : 0), 0);
+  const assumed = sum((r) => r.coverage?.roadByBasis?.ASSUMED ?? 0) > 0, pt = sum((r) => r.coverage?.roadByBasis?.PUBLIC_TRANSPORT_ESTIMATE ?? 0) > 0;
+  const partial = sum((r) => r.coverage?.unresolved ?? 0) > 0;
+  return `${partial ? "Partially Estimated Road Route" : "Estimated Road Route"}${assumed && pt ? " — Two-wheeler Assumed / Public Transport" : assumed ? " — Two-wheeler Assumed" : pt ? " — Public Transport" : ""}`;
+};
+/** The one contextual disclosure (map legend / tracking details), not repeated on every small card. */
+export const ROAD_SEGMENT_DISCLOSURE = "Reconstructed between recorded GPS samples; exact historical road is not verified.";
+export const ROAD_DISCLOSURE = "This route is reconstructed between recorded GPS samples and may not represent the exact road travelled.";
+
+/**
+ * Estimated road route of the visible scope (Individual Track: one session; Track Overall: the visible sessions) for one day or All Days.
+ * Nothing here calls the road service by itself: `load()` (the button) does, for the target sessions not loaded yet; `plan` is the server's
+ * dry run (database only). Answers already loaded in this page for the same session + day are reused. Rules: lib/road-scope.ts.
+ *
+ * `visible` = sessions drawn on the map (their loaded answers are used for drawing); `targets` = sessions of the selection, with a stamp that
+ * changes when new points arrive (it refreshes the dry run only).
+ */
+export function useRoadScope(projectId: string, visible: string[], targets: { id: string; stamp: string }[], day: string | null, active: boolean, cap: number = ROAD_MAX_SESSIONS) {
+  const qc = useQueryClient();
+  const fetcher = useCallback((id: string, d: string | null) => api<SessionRoadRoute>(`${B(projectId)}/sessions/${id}/road-route${qs({ day: d })}`), [projectId]);
+  const answers = useQueries({ queries: visible.map((id) => ({ ...ROAD_READ_OPTIONS, queryKey: roadKey(projectId, id, day), queryFn: () => fetcher(id, day) })) });
+  const stamp = answers.map((a) => `${a.dataUpdatedAt}:${a.fetchStatus}:${a.status}`).join(",");
+  const ids = visible.join(",");
+  // Whole-session (All days) answers, READ ONLY (never fetched here): a day view can be drawn from an All-days load that is already in this page.
+  const wholeAnswers = useQueries({ queries: visible.map((id) => ({ ...ROAD_READ_OPTIONS, queryKey: roadKey(projectId, id, null), queryFn: () => fetcher(id, null) })) });
+  const wholeStamp = wholeAnswers.map((a) => String(a.dataUpdatedAt)).join(",");
+  const data = useMemo(() => {
+    const m = new Map<string, SessionRoadRoute>();
+    visible.forEach((id, i) => { const r = answers[i]?.data; if (r && r.enabled && answersScope(r, id, day)) m.set(id, r); });
+    return m;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids, stamp, day]);
+  const whole = useMemo(() => {
+    const m = new Map<string, SessionRoadRoute>();
+    if (day === null) return m;
+    visible.forEach((id, i) => { const r = wholeAnswers[i]?.data; if (r && r.enabled && answersScope(r, id, null)) m.set(id, r); });
+    return m;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids, wholeStamp, day]);
+  // `cap` only changes what is COUNTED for the note (Session View reads every selected session); `load` still sends at most ROAD_MAX_SESSIONS.
+  const asked = targets.slice(0, cap);
+  const missing = asked.filter((t) => !data.has(t.id));
+  const plans = useQueries({ queries: asked.map((t) => ({ queryKey: [KEY, "road-plan", projectId, t.id, day ?? "ALL", t.stamp], queryFn: () => api<RoadPlan>(`${B(projectId)}/sessions/${t.id}/road-route/plan${qs({ day })}`), enabled: active, staleTime: Infinity, retry: false, refetchOnWindowFocus: false })) });
+  const missingPlans = asked.flatMap((t, i) => (data.has(t.id) || !plans[i]?.data ? [] : [plans[i]!.data!]));
+  /** Returns the sessions that now really hold an answer for this scope (for fitting the map / the queue outcome). */
+  const load = async (again = false) => {
+    const ids = (again ? asked : missing).slice(0, ROAD_MAX_SESSIONS).map((t) => t.id);
+    const failed = await loadRoads(qc, projectId, ids, day, fetcher, again);
+    void qc.invalidateQueries({ queryKey: [KEY, "road-plan"] }); // the daily remainder changed (dry run only, no road request)
+    const answers = new Map<string, SessionRoadRoute>();
+    for (const id of ids) { const r = qc.getQueryData<SessionRoadRoute>(roadKey(projectId, id, day)); if (r && r.enabled && answersScope(r, id, day)) answers.set(id, r); }
+    return { ids, failed, loaded: [...answers.keys()], answers };
+  };
+  const targetIds = new Set(asked.map((t) => t.id));
+  return {
+    data, whole, load, stamp,
+    loading: answers.some((a, i) => a.isFetching && targetIds.has(visible[i]!)),
+    failed: answers.some((a, i) => a.isError && targetIds.has(visible[i]!)),
+    /** The server has road estimation switched off. */
+    disabled: plans.some((p) => p.data && !p.data.enabled),
+    loaded: asked.length - missing.length, asked: asked.length, overLimit: targets.length - asked.length,
+    plan: { ready: missingPlans.length === missing.length, failed: plans.some((p) => p.isError), ...planTotals(missingPlans) },
+    /** Upper bound of loading the whole selection again. */
+    againPlan: planTotals(plans.flatMap((p) => (p.data ? [p.data] : []))),
+  };
+}
+export type RoadScopeState = ReturnType<typeof useRoadScope>;
 
 /** Interaction time in the app (shop screen open), not a confirmed physical visit. exit UNKNOWN = the app never reported leaving. */
 export interface ShopVisit {
@@ -121,6 +261,7 @@ export interface OverallSession {
   lastLocation: { lat: number; lng: number; accuracy: number; at: string | null; stale: boolean; live: boolean } | null;
   tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null };
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];
+  analysis?: TrackAnalysis;
 }
 export interface OverallRoute {
   project: { id: string; code: string; name: string };

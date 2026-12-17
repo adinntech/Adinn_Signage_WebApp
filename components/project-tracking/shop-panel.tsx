@@ -10,10 +10,10 @@ import { markName } from "@/components/recce-review/board-review";
 import { BoardUnits } from "./board-units";
 import { RecceReports, SalesManagerCard, UnitsSummary } from "./shop-extras";
 import { ShopContactCard } from "./shop-contact";
-import { ShopRefusalCard } from "./shop-refusal";
+import { RefusalBadge, ShopRefusalCard } from "./shop-refusal";
 import { allUnits, catLabel, fmtIst, personName } from "@/components/unit-review/unit-shared";
 import { useApprovalWorkspace } from "@/lib/api/projectApproval";
-import type { TrackShop } from "@/lib/api/projectTracking";
+import { isRefusalApproved, type TrackShop } from "@/lib/api/projectTracking";
 import { boardLabel, useStartReview, useTimeline, type TimelineEvent, type Workspace, type WsPhoto, type WsRework } from "@/lib/api/recceReview";
 import { cn } from "@/lib/utils";
 import { fmtAt, RED, StatusBadge } from "./ui";
@@ -38,7 +38,7 @@ export function ShopPanel({ shop }: { shop: TrackShop }) {
         <Facts shop={shop} />
         {shop.channel && <ShopContactCard siteId={shop.siteId} />}
         {shop.channel && <ShopRefusalCard siteId={shop.siteId} />}
-        <EmptyState icon={Store} title={shop.status === "IN_PROGRESS" ? "Recce in progress" : "Recce not started yet"} description="Boards, photos, measurements and answers appear here once the shop is submitted." />
+        <EmptyState icon={Store} title={isRefusalApproved(shop) ? "Shop refused (refusal approved)" : shop.status === "IN_PROGRESS" ? "Recce in progress" : "Recce not started yet"} description="Boards, photos, measurements and answers appear here once the shop is submitted." />
       </div>
     );
   }
@@ -74,7 +74,7 @@ function Facts({ shop, w }: { shop: TrackShop; w?: Workspace }) {
           <div className="flex gap-3">
             <CalendarClock className="mt-0.5 size-5 shrink-0" style={{ color: RED }} aria-hidden />
             <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge status={shop.status} />
+              {isRefusalApproved(shop) ? <RefusalBadge status="APPROVED" /> : <StatusBadge status={shop.status} />}
               {shop.submittedAt && <span className="text-xs text-[#6B7280]">Last submitted {fmtAt(shop.submittedAt)}</span>}
             </div>
           </div>

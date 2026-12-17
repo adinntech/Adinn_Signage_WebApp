@@ -4,16 +4,15 @@ import { useEffect, useState } from "react";
 import { Activity, CheckCircle2, Clock3, Download, MapPin, Route, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { EmptyState } from "@/components/ui/states";
+import { EmptyState, ErrorState } from "@/components/ui/states";
 import { downloadSessionsExcel, useRecceSessions, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
 import { OverallTracking } from "./overall-tracking";
+import { StartMonitorPanel } from "./start-monitor";
 import { SessionTracking } from "./session-tracking";
 import { fmtAt } from "./ui";
+import { durationHms } from "@/lib/route-replay";
 
-export const hms = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-};
+export const hms = durationHms; // HH:MM:SS, hours never wrapped (lib/route-replay.ts)
 export const HEALTH: Record<TrackingHealth, { label: string; color: string; bg: string }> = {
   TRACKING: { label: "Tracking", color: "#047857", bg: "#ECFDF5" },
   DELAYED: { label: "Delayed", color: "#B45309", bg: "#FFFBEB" },
@@ -64,6 +63,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
 
   return (
     <div className="space-y-4">
+      <StartMonitorPanel projectId={projectId} />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card icon={Timer} label="Total Recce Duration" value={hms(total)} tone="#2563EB" />
         <Card icon={Activity} label="Active Sessions" value={String(d?.summary.active ?? 0)} tone="#B45309" />
@@ -96,7 +96,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
           <Button loading={busy} onClick={async () => { setBusy(true); try { await downloadSessionsExcel(projectId, projectCode, f); } finally { setBusy(false); } }}><Download className="size-4" aria-hidden />Export Excel</Button>
         </div>
         {(f.from || f.to) && d ? <p className="mb-2 text-xs text-[#6B7280]">Dates are UTC days. A session counts when it overlaps the range; only the time inside the range is added to the total and the Duration column, and the full session length is shown below it when different. Excel uses the same filters.</p> : null}
-        {q.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : q.isError ? <p className="text-sm text-[#B91C1C]">Could not load the recce sessions.</p> : !d || d.items.length === 0 ? (
+        {q.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recce sessions" /> : !d || d.items.length === 0 ? (
           <EmptyState title="No recce sessions" description={filtered ? "No session matches these filters." : "A session appears here when a person presses Start on this project in the mobile app."} />
         ) : (
           <>
@@ -110,7 +110,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
                       <td className="px-3 py-2.5 font-semibold text-[#111827]">{r.person.name}{r.person.vendorName ? <span className="block text-xs font-normal text-[#6B7280]">{r.person.vendorName}</span> : null}</td>
                       <td className="px-3 py-2.5">{r.person.type === "VENDOR" ? "Vendor" : "In-house"}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums" title="At start / at end / now">{r.assignedShops.current}<span className="block text-[11px] text-[#9CA3AF]">{r.assignedShops.atStart ?? "-"} → {r.assignedShops.atEnd ?? "-"}</span></td>
-                      <td className="px-3 py-2.5"><Pill s={r.status === "ACTIVE" ? { label: "Active", color: "#B45309", bg: "#FFFBEB" } : { label: r.endKind === "FORCE_END" ? "Force ended" : r.endKind === "COMPLETE_END" ? "Completed" : "Ended", color: "#475569", bg: "#F1F5F9" }} />
+                      <td className="px-3 py-2.5"><Pill s={r.status === "ACTIVE" ? { label: "Active", color: "#B45309", bg: "#FFFBEB" } : { label: r.endKind === "AUTO_END" ? "AUTO ENDED" : r.endKind === "FORCE_END" ? "Force ended" : r.endKind === "COMPLETE_END" ? "Completed" : "Ended", color: "#475569", bg: "#F1F5F9" }} />
                         {r.status === "ACTIVE" ? <span className="mt-1 block"><Pill s={HEALTH[r.tracking.health]} /></span> : null}
                         {r.longRunning ? <span className="mt-1 block text-[11px] font-semibold text-[#B45309]">Running for a long time</span> : null}</td>
                       <td className="px-3 py-2.5"><div>{fmtAt(r.start.at)}</div><Place g={r.start.gps} none="Location not available" /></td>
