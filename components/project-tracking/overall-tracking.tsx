@@ -18,7 +18,7 @@ import { QueueStep, SessionToolbar } from "./session-view";
 import { LoadedRoutes } from "./loaded-routes";
 import { routeEntry, type RouteEntry, type RouteMode } from "@/lib/route-replay";
 import { JOURNEY_REASON_TEXT, splitJourneys } from "@/lib/route-journeys";
-import { advanceQueue, liveQueryFilters, ALL, assignColors, cancelQueue, groupKey, groupKeysOldestFirst, dayOptions, EMPTY_SELECTION, EVERYONE, normalizeSelection, peopleOf, personKeyOf, personOptions, queuePerson, queueValid, routeGroups, scopedSessions, sessionName, sessionOfGroup, sessionOptions, startQueue, type LoadQueue, type QueueOutcome, type Selection } from "@/lib/session-selection";
+import { sessionsOfPerson, advanceQueue, liveQueryFilters, ALL, assignColors, cancelQueue, groupKey, groupKeysOldestFirst, dayOptions, EMPTY_SELECTION, EVERYONE, normalizeSelection, peopleOf, personKeyOf, personOptions, queuePerson, queueValid, routeGroups, scopedSessions, sessionName, sessionOfGroup, sessionOptions, startQueue, type LoadQueue, type QueueOutcome, type Selection } from "@/lib/session-selection";
 import { segmentDetails } from "@/lib/tracking-segment";
 import { SegmentCard } from "./segment-card";
 import { CoverageStatus } from "./road-coverage";
@@ -473,9 +473,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         <div role="tablist" aria-label="Overall tracking views" className="mb-3 flex flex-wrap items-center gap-2">
           {([["details", "Tracking Details"], ["route", "Route & Travel"], ["visits", "Shop Visits"], ["alerts", "Alerts"]] as const).map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={sub === k} onClick={() => setSub(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${sub === k ? "bg-[#111827] text-white" : "bg-[#F3F4F6] text-[#374151]"}`}>{l}</button>)}
           <label className="ml-auto text-xs text-[#4B5563]">Session&nbsp;
-            <select value={selected ?? ""} onChange={(e) => { const s = list.find((x) => x.id === e.target.value); setRawSel(s ? { person: personKeyOf(s.person), session: s.id, day: rawSel.day } : { ...rawSel, session: ALL }); }} className="h-8 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="Session">
+            <select value={selected ?? ""} onChange={(e) => { const s = sessionsOfPerson(list, sel).find((x) => x.id === e.target.value); setRawSel(s ? { ...rawSel, session: s.id } : { ...rawSel, session: ALL }); }} className="h-8 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="Session">
               <option value="">All selected sessions</option>
-              {scopedList.map((s) => <option key={s.id} value={s.id}>{labelOf(s)}</option>)}
+              {sessionsOfPerson(list, sel).map((s) => <option key={s.id} value={s.id}>{labelOf(s)}</option>)}
             </select>
           </label>
         </div>

@@ -61,6 +61,14 @@ export function scopedSessions<S extends SelSession>(sessions: S[], sel: Pick<Se
   return sessions.filter((s) => (sel.person === EVERYONE || personKeyOf(s.person) === sel.person) && (sel.session === ALL || s.id === sel.session));
 }
 
+/**
+ * Options of the Route & Travel "Session" dropdown: every session of the chosen PERSON (all sessions when Everyone), never narrowed by the
+ * session already selected. Choosing a session only changes what is shown; it must not remove the other options.
+ */
+export function sessionsOfPerson<S extends SelSession>(sessions: S[], sel: Pick<Selection, "person">) {
+  return scopedSessions(sessions, { person: sel.person, session: ALL });
+}
+
 /** Days (IST) that have drawn points (END-point rule) in the given sessions, oldest first. */
 export function dayOptions<S extends SelSession>(sessions: S[], pointsOf: (s: S) => TrackPoint[]) {
   const keys = new Set<string>();
