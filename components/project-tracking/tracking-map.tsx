@@ -4,7 +4,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/allocation/google-map-view";
 import { routeMarkerPoints, segmentsOf, splitRuns, undrawnPoints } from "@/lib/tracking-playback";
 import { lineIcons } from "@/lib/route-replay";
-import { clusterByPixel, pointLines, type RecordedCluster, type RecordedPoint } from "@/lib/recorded-points";
+import { clusterWithAreas, pointLines, type RecordedCluster, type RecordedPoint } from "@/lib/recorded-points";
 
 /**
  * The Project Live Tracking map. One map instance for the whole screen: it is created once, markers and the route line are updated in
@@ -280,7 +280,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     if (!map) return;
     recObjs.current.forEach((m) => m.setMap(null));
     recObjs.current = [];
-    const clusters = clusterByPixel(recorded, zoom, 16);
+    const clusters = clusterWithAreas(recorded, zoom, stationary.map((s) => ({ id: s.id, lat: s.lat, lng: s.lng, radiusM: s.radiusM })), 24);
     clustersCb.current?.(clusters);
     const open = (c: RecordedCluster, at: google.maps.Marker) => {
       info.current?.close();
@@ -311,7 +311,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       recObjs.current.push(m);
     }
     return () => { recObjs.current.forEach((m) => m.setMap(null)); recObjs.current = []; };
-  }, [map, recorded, zoom]);
+  }, [map, recorded, zoom, stationary]);
   // The view follows the selection: fit to every recorded point (start / end and isolated points included) once per selection key.
   useEffect(() => {
     if (!map || !recorded.length || recFitKey.current === recordedKey) return;

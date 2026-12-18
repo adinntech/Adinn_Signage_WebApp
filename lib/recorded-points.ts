@@ -68,6 +68,25 @@ export function clusterByPixel(points: RecordedPoint[], zoom: number, radiusPx =
   return clusters.map((k) => k.c);
 }
 
+const metresBetween = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => Math.hypot((a.lat - b.lat) * 111_320, (a.lng - b.lng) * 111_320 * Math.cos((a.lat * Math.PI) / 180));
+export interface ClusterArea { id: string; lat: number; lng: number; radiusM: number }
+/**
+ * Organised view: points inside a stationary place (the grey circle) become ONE count marker at the circle centre, at every zoom, instead of a
+ * crowd of dots; the rest are clustered by screen distance. Every point is in exactly one cluster; stored coordinates are never changed
+ * (the popup still lists each point with its own latitude / longitude).
+ */
+export function clusterWithAreas(points: RecordedPoint[], zoom: number, areas: ClusterArea[], radiusPx = 24): RecordedCluster[] {
+  const out: RecordedCluster[] = [];
+  const free: RecordedPoint[] = [];
+  const byArea = new Map<string, RecordedPoint[]>();
+  for (const p of points) {
+    const a = areas.find((x) => metresBetween(p, x) <= x.radiusM);
+    if (a) { const l = byArea.get(a.id) ?? []; l.push(p); byArea.set(a.id, l); } else free.push(p);
+  }
+  for (const a of areas) { const l = byArea.get(a.id); if (l?.length) out.push({ id: `area:${a.id}`, lat: a.lat, lng: a.lng, points: l }); }
+  return [...out, ...clusterByPixel(free, zoom, radiusPx)];
+}
+
 /** Counts shown above the map: totals are always the recorded points; markers = clusters drawn right now (a cluster of n holds n points). */
 export function layerSummary(points: RecordedPoint[], clusters: RecordedCluster[], gapMs = GAP_MS) {
   const single = clusters.filter((c) => c.points.length === 1).length;

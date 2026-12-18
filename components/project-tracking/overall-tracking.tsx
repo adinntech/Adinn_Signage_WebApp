@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/ui/states";
 import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters, type ShopStatus } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
-import { layerSummary, pickRecorded, sameClusters, recordedPoints, type RecordedCluster } from "@/lib/recorded-points";
+import { pickRecorded, recordedPoints } from "@/lib/recorded-points";
 import { TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapShop } from "./tracking-map";
 import { useMapInstance } from "./route-playback";
 import { QueueStep, SessionToolbar } from "./session-view";
@@ -275,8 +275,6 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     scopedList.map((s) => ({ id: s.id, personName: s.person.name, sessionLabel: sessionName(s), points: s.points })), dayKey,
     (sid, day) => { const s = scopedList.find((x) => x.id === sid); return s ? colorOf(groupKey(personKeyOf(s.person), s.id, day)).color : "#2563EB"; }), [scopedList, dayKey, colorOf]);
   const recorded = pickRecorded(recordedAll.points, liveOn, focusSid, focusDay);
-  const [clusters, setClusters] = useState<RecordedCluster[]>([]);
-  const summary = useMemo(() => layerSummary(recorded, clusters), [recorded, clusters]);
   const serverThinned = useMemo(() => scopedList.reduce((n, s) => n + Math.max(0, s.acceptedPoints - s.points.length), 0), [scopedList]);
 
   const toolbarPeople = useMemo(() => personOptions(list), [list]);
@@ -408,30 +406,13 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           {viewLabel || liveOn ? <span role="status" className="rounded-full bg-[#F3F6FB] px-3 py-1 text-xs font-semibold text-[#102449]">{liveOn ? "Live Track — recorded GPS only" : viewLabel}</span> : null}
           {single && split?.unsplitReason && modeCount.road > 0 ? <span className="text-[11px] text-[#6B7280]">Shown as one complete route: Outbound / Return not separated ({JOURNEY_REASON_TEXT[split.unsplitReason]}).</span> : null}
         </div>
-        {!liveOn && recorded.length ? (
-          <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[#EEF0F3] bg-white px-3 py-2 text-xs text-[#374151]" data-testid="recorded-summary">
-            <span>Selected sessions: <b className="text-[#102449]">{summary.sessions}</b></span>
-            <span>Selected dates: <b className="text-[#102449]">{dayKey ? dayText : summary.days > 1 ? `All days (${summary.days})` : "All days"}</b></span>
-            <span>Recorded GPS points: <b className="text-[#102449]">{summary.total}</b></span>
-            <span>Map markers now: <b className="text-[#102449]">{summary.single}</b> single + <b className="text-[#102449]">{summary.clusters}</b> cluster{summary.clusters === 1 ? "" : "s"} (together {summary.represented} points)</span>
-            <span>GPS gaps (&gt; 30 min): <b className="text-[#102449]">{summary.gaps}</b></span>
-            {recordedAll.invalid ? <span className="text-[#B45309]">{recordedAll.invalid} invalid coordinate(s) not plotted</span> : null}
-            {serverThinned ? <span className="text-[#B45309]">Server sent {serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.</span> : null}
-          </div>
-        ) : null}
-        {!liveOn && recorded.length ? (
-          <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#4B5563]" aria-label="Map legend">
-            <li className="flex items-center gap-1"><span className="inline-block size-3 rounded-full bg-[#16A34A] ring-2 ring-white" />START</li>
-            <li className="flex items-center gap-1"><span className="inline-block size-3 rounded-full bg-[#2563EB] ring-2 ring-white" />Recorded GPS point (route colour)</li>
-            <li className="flex items-center gap-1"><span className="inline-block size-3 rounded-full bg-[#DC2626] ring-2 ring-white" />END</li>
-            <li className="flex items-center gap-1"><span className="inline-flex size-4 items-center justify-center rounded-full bg-[#102449] text-[9px] font-bold text-white">3</span>Overlapping points (click to list all)</li>
-            <li className="flex items-center gap-1"><span className="inline-block h-1 w-5 rounded bg-[#2563EB]" />Recorded GPS route (never across a gap)</li>
-            <li className="flex items-center gap-1"><span className="inline-block h-1 w-5 rounded bg-[#9CA3AF]" />Estimated road route (separate, estimate only)</li>
-            <li>No line between two points = GPS gap over 30 min</li>
-          </ul>
+        {!liveOn && (recordedAll.invalid || serverThinned) ? (
+          <p role="status" className="text-xs text-[#B45309]">
+            {recordedAll.invalid ? `${recordedAll.invalid} invalid coordinate(s) not plotted. ` : ""}{serverThinned ? `Server sent ${serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.` : ""}
+          </p>
         ) : null}
         <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} recordedKey={focusScope} onClusters={(c) => setClusters((prev) => (sameClusters(prev, c) ? prev : c))} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
+          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
           {segment && (!dayKey || segment.date === dayKey) && !stay && !shop ? (
             <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]"><div className="pointer-events-auto"><SegmentCard d={segment} onClose={() => setSeg(null)} /></div></div>
           ) : null}

@@ -100,3 +100,20 @@ test("world pixel projection grows with zoom (clustering uses what the eye sees)
   const a = worldPx(9.9, 78.1, 10), b = worldPx(9.9, 78.1, 11);
   assert.ok(Math.abs(b.x - 2 * a.x) < 1e-6);
 });
+
+test("organised view: points inside a stationary circle collapse into one count marker at its centre at any zoom; none are lost", async () => {
+  const { clusterWithAreas } = await import("@/lib/recorded-points");
+  const near = { id: "n", personName: "P", sessionLabel: "S", points: Array.from({ length: 30 }, (_, i) => pt(new Date(+new Date("2026-12-17T10:00:00+05:30") + i * 60_000).toISOString(), 9.9 + (i % 6) * 0.00004, 78.1 + Math.floor(i / 6) * 0.00004)) };
+  const far = { id: "f", personName: "P", sessionLabel: "S2", points: [pt("2026-12-17T12:00:00+05:30", 9.95, 78.15)] };
+  const { points } = recordedPoints([near, far], null, color);
+  const areas = [{ id: "stay1", lat: 9.9001, lng: 78.1001, radiusM: 50 }];
+  for (const zoom of [14, 18, 21]) {
+    const c = clusterWithAreas(points, zoom, areas, 24);
+    assert.equal(c.length, 2, `zoom ${zoom}: one stay marker + the far point`);
+    const stay = c.find((x) => x.id === "area:stay1")!;
+    assert.equal(stay.points.length, 30);
+    assert.equal(stay.lat, 9.9001); // marker at the circle centre; each point keeps its own coordinates
+    assert.equal(c.reduce((n, x) => n + x.points.length, 0), points.length);
+  }
+  assert.equal(clusterWithAreas(points, 18, [], 24).length >= 2, true); // no circles: pixel clustering only
+});
