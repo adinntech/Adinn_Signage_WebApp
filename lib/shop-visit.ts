@@ -31,3 +31,7 @@ export function visitRows(v: ShopVisitRow, elapsedMs = 0): VisitRows {
   if (state === "ACTIVE") return { state, arrival: istTime(v.openedAt), departure: "In progress", total: `Active · ${durationText(Math.max(0, elapsedMs))} so far`, totalHighlight: false, note: "Shop screen is open now. The final time is known when the exit is recorded." };
   return { state, arrival: istTime(v.openedAt), departure: "Not recorded", total: "Unknown", totalHighlight: false, note: "The app did not report an exit (phone closed the app, offline, or the project ended with the shop open)." };
 }
+
+/** Submitted and approved are different things: approved = Completed, waiting for review = Submitted. Older servers (no recceStatus) keep `fallback`. */
+export const shopStatusLabel = (s: { status: string; recceStatus?: string | null }, fallback: string) =>
+  s.status !== "SUBMITTED" || s.recceStatus === undefined ? fallback : s.recceStatus === "APPROVED" ? "Completed" : "Submitted";

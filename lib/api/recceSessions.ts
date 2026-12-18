@@ -234,7 +234,7 @@ export interface LivePerson {
   distanceTravelledM: number; acceptedPoints: number; stationary: Stationary; distanceToShop?: DistanceToShop;
 }
 export type ShopStatus = "SUBMITTED" | "PENDING" | "REWORK" | "NOT_STARTED";
-export interface LiveShop { id: string; code: string; name: string; address: string; lat: number; lng: number; assignedTo: string | null; assignedName: string | null; status: ShopStatus; interactionMs: number; submissionId?: string | null; visits?: ShopVisitRow[] }
+export interface LiveShop { id: string; code: string; name: string; address: string; lat: number; lng: number; assignedTo: string | null; assignedName: string | null; status: ShopStatus; recceStatus?: string | null; interactionMs: number; submissionId?: string | null; visits?: ShopVisitRow[] }
 export interface LiveView { generatedAt: string; staleAfterMinutes: number; persons: LivePerson[]; shops: LiveShop[] }
 /** keepPreviousData: a refresh (or choosing a shop) never empties the map; the old answer stays until the new one arrives. */
 export const useLiveView = (projectId: string | null, shopId?: string | null) =>
