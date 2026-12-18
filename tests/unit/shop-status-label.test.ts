@@ -22,6 +22,6 @@ test("section colour: approved green; any rework or not submitted red; submitted
   assert.equal(shopTone({ status: "PENDING" }), "red");
   assert.equal(shopTone({ status: "NOT_STARTED" }), "red");
   assert.equal(shopTone({ status: "SUBMITTED" }), "orange"); // older server: never claimed complete
-  assert.equal(label({ status: "SUBMITTED", recceStatus: "UNDER_REVIEW", reworkUnits: 2 }, "x"), "Submitted · Rework on 2 units");
-  assert.equal(label({ status: "SUBMITTED", recceStatus: "UNDER_REVIEW", reworkUnits: 1 }, "x"), "Submitted · Rework on 1 unit");
+  assert.equal(label({ status: "SUBMITTED", recceStatus: "UNDER_REVIEW", reworkUnits: 2 }, "x"), "Rework Required");
+  assert.equal(label({ status: "SUBMITTED", recceStatus: "UNDER_REVIEW", reworkUnits: 1 }, "x"), "Rework Required");
 });

@@ -36,7 +36,7 @@ export function visitRows(v: ShopVisitRow, elapsedMs = 0): VisitRows {
 export const shopStatusLabel = (s: { status: string; recceStatus?: string | null; reworkUnits?: number }, fallback: string) =>
   s.status !== "SUBMITTED" || s.recceStatus === undefined ? fallback
     : s.recceStatus === "APPROVED" ? "Completed"
-    : s.reworkUnits && s.reworkUnits > 0 ? `Submitted · Rework on ${s.reworkUnits} unit${s.reworkUnits > 1 ? "s" : ""}` : "Submitted";
+    : s.reworkUnits && s.reworkUnits > 0 ? "Rework Required" : "Submitted";
 
 /**
  * Colour of the Time Spent section: green = completed (approved); red = needs the field person's / office attention (rework on any unit, rework
