@@ -1,3 +1,4 @@
+import type { ShopVisitRow } from "@/lib/shop-visit";
 import { useCallback, useMemo } from "react";
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiBlob, saveBlob } from "@/lib/api";
@@ -233,7 +234,7 @@ export interface LivePerson {
   distanceTravelledM: number; acceptedPoints: number; stationary: Stationary; distanceToShop?: DistanceToShop;
 }
 export type ShopStatus = "SUBMITTED" | "PENDING" | "REWORK" | "NOT_STARTED";
-export interface LiveShop { id: string; code: string; name: string; address: string; lat: number; lng: number; assignedTo: string | null; assignedName: string | null; status: ShopStatus; interactionMs: number; submissionId?: string | null }
+export interface LiveShop { id: string; code: string; name: string; address: string; lat: number; lng: number; assignedTo: string | null; assignedName: string | null; status: ShopStatus; interactionMs: number; submissionId?: string | null; visits?: ShopVisitRow[] }
 export interface LiveView { generatedAt: string; staleAfterMinutes: number; persons: LivePerson[]; shops: LiveShop[] }
 /** keepPreviousData: a refresh (or choosing a shop) never empties the map; the old answer stays until the new one arrives. */
 export const useLiveView = (projectId: string | null, shopId?: string | null) =>
@@ -273,14 +274,16 @@ export interface OverallRoute {
   note: string;
 }
 /** Every session matching the filters (all pages), one route each. Keeps the previous answer while refreshing (no map flicker). */
-export const useOverallRoute = (projectId: string, f: SessionFilters) => {
+/** `poll`: undefined = refresh once a minute while a session is active, a number = that many ms, false = never. `enabled:false` sends nothing. `keep:false` never shows another query's data meanwhile (Live Track). */
+export const useOverallRoute = (projectId: string, f: SessionFilters, opts: { poll?: number | false; enabled?: boolean; keep?: boolean } = {}) => {
   const rest = { ...f };
   delete rest.page;
   delete rest.limit;
   return useQuery({
     queryKey: [KEY, "overall", projectId, rest],
     queryFn: () => api<OverallRoute>(`${B(projectId)}/overall-route${qs(rest)}`),
-    placeholderData: keepPreviousData,
-    refetchInterval: (q) => ((q.state.data as OverallRoute | undefined)?.sessions.some((s) => s.status === "ACTIVE") ? 60_000 : false),
+    enabled: opts.enabled ?? true,
+    ...(opts.keep === false ? {} : { placeholderData: keepPreviousData }),
+    refetchInterval: (q) => (opts.poll !== undefined ? opts.poll : (q.state.data as OverallRoute | undefined)?.sessions.some((s) => s.status === "ACTIVE") ? 60_000 : false),
   });
 };

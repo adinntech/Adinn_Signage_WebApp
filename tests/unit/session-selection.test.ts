@@ -4,7 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { loadRoads, roadKey, type RoadAnswer } from "@/lib/road-scope";
 import { withRoadPath, splitRuns, segmentsOf, GAP_MS } from "@/lib/tracking-playback";
 import {
-  advanceQueue, ALL, assignColors, cancelQueue, dayOptions, EMPTY_SELECTION, EVERYONE, GROUP_COLORS, groupKeysOldestFirst, normalizeSelection, peopleOf,
+  advanceQueue, liveQueryFilters, ALL, assignColors, cancelQueue, dayOptions, EMPTY_SELECTION, EVERYONE, GROUP_COLORS, groupKeysOldestFirst, normalizeSelection, peopleOf,
   personKeyOf, personOptions, queuePerson, queueValid, routeGroups, scopedSessions, sessionOfGroup, sessionOptions, startQueue, type SelSession,
 } from "@/lib/session-selection";
 
@@ -131,4 +131,15 @@ test("drawing after the redesign: road vertices from accepted geometry only, gap
   const lines = runs.flatMap((r) => splitRuns(r as (typeof r[number] & { sampled?: boolean; break?: boolean })[], () => "#F97316", true));
   assert.ok(lines.every((l) => !l.sampled));
   assert.ok(lines[0]!.pts.every((x) => (x as { estimated?: boolean }).estimated)); // no raw GPS endpoint inserted into the road line
+});
+
+test("Live Track asks for ACTIVE sessions with the person only: session / date / status / type filters never travel", () => {
+  assert.deepEqual(liveQueryFilters(EVERYONE), { status: "ACTIVE" });
+  assert.deepEqual(liveQueryFilters(EVERYONE, null), { status: "ACTIVE" });
+  assert.deepEqual(liveQueryFilters("IN_HOUSE:507f1f77bcf86cd799439011"), { status: "ACTIVE", personId: "507f1f77bcf86cd799439011" });
+  assert.deepEqual(liveQueryFilters("VENDOR:abc"), { status: "ACTIVE", personId: "abc" }); // one vendor login, never the company
+  assert.deepEqual(liveQueryFilters(EVERYONE, "507f1f77bcf86cd799439012"), { status: "ACTIVE", personId: "507f1f77bcf86cd799439012" }); // page person filter still Everyone in the view
+  assert.deepEqual(liveQueryFilters("IN_HOUSE:aaa", "bbb"), { status: "ACTIVE", personId: "aaa" }); // the view's person wins
+  const keys = Object.keys(liveQueryFilters("IN_HOUSE:aaa"));
+  for (const bad of ["from", "to", "type", "page", "limit", "session", "day"]) assert.ok(!keys.includes(bad));
 });

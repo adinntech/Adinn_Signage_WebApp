@@ -70,7 +70,7 @@ export function LoadedRoutes({ rows, map, resetKey, focusId, onFocus }: { rows: 
       </div>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[980px] text-sm">
-          <thead><tr className="bg-[#F3F6FB]"><th className={th}>#</th><th className={th}>Person</th><th className={th}>Session</th><th className={th}>Date</th><th className={th}>Route Type</th><th className={th}>Route Colour</th><th className={th}>Estimated Travel</th><th className={th}>Session Time</th><th className={th}>Start / End</th></tr></thead>
+          <thead><tr className="bg-[#F3F6FB]"><th className={th}>#</th><th className={th}>Person</th><th className={th}>Session</th><th className={th}>Date</th><th className={th}>Route Type</th><th className={th}>Route Colour</th><th className={th}>Points</th><th className={th}>Estimated Travel</th><th className={th}>Session Time</th><th className={th}>Start / End</th></tr></thead>
           <tbody>
             {rows.map((r, n) => {
               const on = activeId === r.id;
@@ -83,6 +83,7 @@ export function LoadedRoutes({ rows, map, resetKey, focusId, onFocus }: { rows: 
                   <td className="px-3 py-2 text-[#374151]">{r.dateLabel}</td>
                   <td className="px-3 py-2 text-[#374151]">{r.routeType}{r.mode === "CLEANED" && r.routeType !== "Cleaned GPS" ? <span className="block text-[11px] text-[#6B7280]">Cleaned GPS</span> : null}</td>
                   <td className="px-3 py-2"><span className="inline-block h-1.5 w-10 rounded align-middle" style={r.dashed ? { backgroundImage: `repeating-linear-gradient(90deg, ${r.color} 0 6px, transparent 6px 10px)` } : { background: r.color }} aria-label={`Route colour ${r.color}`} /></td>
+                  <td className="px-3 py-2 tabular-nums text-[#111827]" title="Accepted GPS points of this session on this day">{r.pointCount ?? "—"}</td>
                   <td className="px-3 py-2 tabular-nums text-[#111827]">{r.travelApproximate ? "≈ " : ""}{km(r.travelM)}{r.roadNote ? <span className={`block text-[11px] ${r.partial ? "text-[#B45309]" : "text-[#6B7280]"}`}>{r.roadNote}</span> : null}</td>
                   <td className="px-3 py-2 tabular-nums text-[#111827]">{durationHms(r.durationMs)}{r.fullSessionNote ? <span className="block text-[11px] text-[#6B7280]">full session</span> : null}</td>
                   <td className="px-3 py-2">

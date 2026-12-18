@@ -307,6 +307,18 @@ export function splitRuns<P extends { at: string; endAt?: string; sampled?: bool
   return out;
 }
 
+/**
+ * Recorded points the map would otherwise not show at all: no drawn line passes through them (alone between two GPS gaps, or every chord
+ * around them is a hidden unmatched pair) and they are not part of a stationary place (that has its own marker). Estimated road vertices
+ * are never returned. Display only: nothing is joined, filled or moved.
+ */
+export function undrawnPoints<P extends { at: string; endAt?: string; sampled?: boolean; break?: boolean; estimated?: boolean; episodeId?: string | null }>(points: P[], gapMs: number, hideSampled: boolean): P[] {
+  // A recorded sample whose moment is a vertex of a drawn line is covered (a matched road leg ends at the sample's own time).
+  const drawn = new Set<string>();
+  for (const seg of segmentsOf(points, gapMs)) for (const run of splitRuns(seg, () => "", hideSampled)) for (const p of run.pts) drawn.add(p.at);
+  return points.filter((p) => !p.estimated && !p.episodeId && !drawn.has(p.at));
+}
+
 /** Estimated road distance of ROAD segments in the scope (a segment belongs to the day of its END point), with its coverage. */
 export function roadScope(segments: RoadSeg[] | null | undefined, day: string | null) {
   const inScope = (segments ?? []).filter((s) => day === null || dayKeyIST(s.toAt) === day);

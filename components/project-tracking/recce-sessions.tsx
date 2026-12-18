@@ -9,7 +9,6 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { downloadSessionsExcel, useRecceSessions, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
 import { OverallTracking } from "./overall-tracking";
 import { StartMonitorPanel } from "./start-monitor";
-import { SessionTracking } from "./session-tracking";
 import { fmtAt } from "./ui";
 import { durationHms } from "@/lib/route-replay";
 
@@ -45,7 +44,6 @@ const Card = ({ icon: Icon, label, value, tone }: { icon: typeof Clock3; label: 
 /** Recce Sessions tab of /recce-tracking: one row per Start-to-End session of the selected project. */
 export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { projectId: string; projectCode: string; canForceEnd: boolean }) {
   const [f, setF] = useState<SessionFilters>({ page: 1, limit: 20 });
-  const [track, setTrack] = useState<string | null>(null);
   const [overall, setOverall] = useState(false);
   const [busy, setBusy] = useState(false);
   const q = useRecceSessions(projectId, f);
@@ -54,8 +52,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
   const d = q.data;
   const th = "bg-[#F9FAFB] px-3 py-2.5 text-left text-xs font-semibold text-[#4B5563]";
 
-  if (overall) return <OverallTracking projectId={projectId} projectCode={projectCode} filters={f} personName={f.personId ? (d?.persons.find((p) => p.id === f.personId)?.name ?? null) : null} onBack={() => setOverall(false)} />;
-  if (track) return <SessionTracking projectId={projectId} projectCode={projectCode} initialSessionId={track} canForceEnd={canForceEnd} onBack={() => setTrack(null)} />;
+  if (overall) return <OverallTracking projectId={projectId} projectCode={projectCode} filters={f} canForceEnd={canForceEnd} personName={f.personId ? (d?.persons.find((p) => p.id === f.personId)?.name ?? null) : null} onBack={() => setOverall(false)} />;
 
   const drift = d ? Math.max(0, now - new Date(d.generatedAt).getTime()) : 0; // the active sessions kept running since the answer
   const shown = (r: RecceSession) => (r.status === "ACTIVE" ? r.applicableMs + drift : r.applicableMs);
@@ -93,7 +90,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
           </label>
           <Button variant="outline" disabled={!filtered} onClick={() => setF({ page: 1, limit: f.limit ?? 20 })}>Clear Filter</Button>
           {/* Same filters as the table and Excel; every matching session across all pages. */}
-          <Button className="ml-auto" variant="outline" disabled={!d || d.summary.total === 0} onClick={() => setOverall(true)}><Route className="size-4" aria-hidden />Track Overall</Button>
+          <Button className="ml-auto" variant="outline" disabled={!d || d.summary.total === 0} onClick={() => setOverall(true)}><Route className="size-4" aria-hidden />Track</Button>
           <Button loading={busy} onClick={async () => { setBusy(true); try { await downloadSessionsExcel(projectId, projectCode, f); } finally { setBusy(false); } }}><Download className="size-4" aria-hidden />Export Excel</Button>
         </div>
         {(f.from || f.to) && d ? <p className="mb-2 text-xs text-[#6B7280]">Dates are UTC days. A session counts when it overlaps the range; only the time inside the range is added to the total and the Duration column, and the full session length is shown below it when different. Excel uses the same filters.</p> : null}
@@ -103,7 +100,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
           <>
             <div className="overflow-auto rounded-xl border border-[#EEF0F3]">
               <table className="w-full min-w-[1100px] text-sm">
-                <thead><tr><th className={th}>#</th><th className={th}>Person</th><th className={th}>Type</th><th className={`${th} text-right`}>Assigned Shops</th><th className={th}>Status</th><th className={th}>Start Time &amp; Location</th><th className={th}>End Time &amp; Location</th><th className={th}>Duration</th><th className={th}>Actions</th></tr></thead>
+                <thead><tr><th className={th}>#</th><th className={th}>Person</th><th className={th}>Type</th><th className={`${th} text-right`}>Assigned Shops</th><th className={th}>Status</th><th className={th}>Start Time &amp; Location</th><th className={th}>End Time &amp; Location</th><th className={th}>Duration</th></tr></thead>
                 <tbody className="divide-y divide-[#F3F4F6]">
                   {d.items.map((r, i) => (
                     <tr key={r.id} className="align-top hover:bg-[#FAFAFB]">
@@ -117,7 +114,6 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
                       <td className="px-3 py-2.5"><div>{fmtAt(r.start.at)}</div><Place g={r.start.gps} none="Location not available" /></td>
                       <td className="px-3 py-2.5">{r.end ? <><div>{fmtAt(r.end.at)}</div>{r.end.gps ? <Place g={r.end.gps} /> : <span className="text-xs text-[#9CA3AF]">Location not available{r.end.locationUnavailable ? ` (${reason[r.end.locationUnavailable.reason] ?? r.end.locationUnavailable.reason})` : ""}</span>}</> : <span className="text-[#9CA3AF]">-</span>}</td>
                       <td className="px-3 py-2.5 tabular-nums font-medium">{hms(shown(r))}{(f.from || f.to) && r.durationMs !== r.applicableMs ? <span className="block text-[11px] font-normal text-[#9CA3AF]">full {hms(r.status === "ACTIVE" ? r.durationMs + drift : r.durationMs)}</span> : null}</td>
-                      <td className="px-3 py-2.5"><Button size="sm" variant="outline" onClick={() => setTrack(r.id)}><MapPin className="size-4" aria-hidden />Track</Button></td>
                     </tr>
                   ))}
                 </tbody>

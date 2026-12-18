@@ -19,6 +19,15 @@ export interface Selection { person: string; session: string; day: string }
 export const EMPTY_SELECTION: Selection = { person: EVERYONE, session: ALL, day: ALL };
 
 export const personKeyOf = (p: Pick<SelPerson, "id" | "type">) => `${p.type}:${p.id}`;
+/**
+ * What Live Track asks the server: ONLY active sessions, narrowed by Person alone. The Session, Date, Status and Type filters of the
+ * Recce Sessions page are deliberately not part of it. `selPerson` is the Session View person key (`type:id` or Everyone); `pagePerson`
+ * is the person filter of the page (used when the view still says Everyone).
+ */
+export function liveQueryFilters(selPerson: string, pagePerson?: string | null): { status: "ACTIVE"; personId?: string } {
+  const id = selPerson !== EVERYONE ? selPerson.slice(selPerson.indexOf(":") + 1) : pagePerson ?? "";
+  return id ? { status: "ACTIVE", personId: id } : { status: "ACTIVE" };
+}
 export const sessionName = (s: Pick<SelSession, "number">) => `Session ${s.number ?? "?"}`;
 
 /** One option per person (by id). A name shared by two people gets the team / vendor and a short id so they can be told apart. */
