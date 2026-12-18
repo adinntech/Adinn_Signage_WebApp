@@ -137,7 +137,7 @@ export function MindMap({ data, open, setOpen, selected, onSelect }: { data: Tra
         </div>
 
         <div className="order-1 flex w-full items-center justify-center gap-0 @min-[920px]:order-none @min-[920px]:w-auto @min-[920px]:max-w-[620px] @min-[920px]:flex-[2]">
-          {hasV ? <BranchNode title="Vendors (Free-Lancers)" sub="Vendors" t={branches.vendor} members={counts.vendors} color={VENDOR} Icon={Users} open={open.vendor} onToggle={() => setOpen({ ...open, vendor: !open.vendor })} /> : <span className="hidden w-36 @min-[480px]:block" />}
+          {hasV ? <BranchNode title="Vendors (Free-Lancers)" sub="Vendors" t={branches.vendor} members={counts.vendors} color={VENDOR} Icon={Users} open={open.vendor} onToggle={() => setOpen({ vendor: !open.vendor, inhouse: false })} /> : <span className="hidden w-36 @min-[480px]:block" />}
           {hasV ? <Link color={VENDOR} /> : <span className="hidden flex-1 @min-[480px]:block" />}
           <button
             type="button"
@@ -154,7 +154,7 @@ export function MindMap({ data, open, setOpen, selected, onSelect }: { data: Tra
             </span>
           </button>
           {hasI ? <Link color={INHOUSE} /> : <span className="hidden flex-1 @min-[480px]:block" />}
-          {hasI ? <BranchNode title="In-house Staff" sub="Members" t={branches.inhouse} members={counts.staff} color={INHOUSE} Icon={UserRound} open={open.inhouse} onToggle={() => setOpen({ ...open, inhouse: !open.inhouse })} /> : <span className="hidden w-36 @min-[480px]:block" />}
+          {hasI ? <BranchNode title="In-house Staff" sub="Members" t={branches.inhouse} members={counts.staff} color={INHOUSE} Icon={UserRound} open={open.inhouse} onToggle={() => setOpen({ vendor: false, inhouse: !open.inhouse })} /> : <span className="hidden w-36 @min-[480px]:block" />}
         </div>
 
         {/* In-house staff */}

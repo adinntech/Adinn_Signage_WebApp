@@ -144,7 +144,7 @@ export function ProjectTrackingPage() {
       ) : (
         <>
           <ProjectHeader d={d} />
-          <ExportBar projectId={d.project.id} code={d.project.code} />
+          <ExportBar projectId={d.project.id} code={d.project.code} client={d.project.client} />
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
             <Stat icon={Store} color={RED} label="Total Shops" value={d.counts.total} sub={d.counts.notAllocated ? `${d.counts.notAllocated} not allocated` : "All allocated"} />
             <Stat icon={Users} color={VENDOR} label="Vendor Shops" value={d.counts.vendor} sub={`(${d.counts.vendors} Vendors · ${d.counts.percent.vendor}%)`} />

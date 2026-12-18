@@ -10,6 +10,7 @@ import { UnitReview } from "@/components/unit-review/unit-review";
 import { allUnits, catLabel, personName, UnitBadge } from "@/components/unit-review/unit-shared";
 import { errorMessage } from "@/lib/api";
 import { boardLabel, useSendBack, type BoardField, type BoardItem, type MarkDecision, type MarkTarget, type ReviewStage, type UnitStatus, type Workspace, type WsBoard, type WsMark, type WsPhoto, type WsVersion } from "@/lib/api/recceReview";
+import { sqft } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ShopApproveModal, ShopRejectModal } from "./shop-modals";
 import { fmtAt, RED } from "./ui";
@@ -284,11 +285,11 @@ function Photos({ w, version, unit, onZoom }: { w: Workspace; version: WsVersion
 
 function Measure({ w, version, board, onZoom }: { w: Workspace; version: WsVersion; board: BoardItem; onZoom: (p: WsPhoto) => void }) {
   const prev = w.versions.filter((v) => v.version < version.version).at(-1)?.mediaItems?.find((b) => b.key === board.key);
-  const area = board.width && board.height ? +(board.width * board.height).toFixed(2) : null;
+  const area = sqft(board.width, board.height, board.unit)?.toFixed(2) ?? null;
   const fields: { field: BoardField; icon: typeof Hash; value: string; old: string | null }[] = [
     { field: "MEDIA_TYPE", icon: Hash, value: `${board.name}${board.mediaCode ? ` · ${board.mediaCode}` : ""}`, old: prev && prev.name !== board.name ? prev.name : null },
     { field: "QUANTITY", icon: Hash, value: `${board.quantity ?? 1}`, old: prev && (prev.quantity ?? 1) !== (board.quantity ?? 1) ? `${prev.quantity ?? 1}` : null },
-    { field: "SIZE", icon: Ruler, value: `${sizeText(board)}${area ? ` (${area} sq ${(board.unit ?? "ft").toLowerCase()})` : ""}`, old: prev && sizeText(prev) !== sizeText(board) ? sizeText(prev) : null },
+    { field: "SIZE", icon: Ruler, value: `${sizeText(board)}${area ? ` (${area} sq ft)` : ""}`, old: prev && sizeText(prev) !== sizeText(board) ? sizeText(prev) : null },
   ];
   const facts = [
     ["Side", board.sided ? (board.sided === "DOUBLE" ? "Double side" : "Single side") : null],

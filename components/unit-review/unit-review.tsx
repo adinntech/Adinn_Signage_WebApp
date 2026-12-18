@@ -1,16 +1,21 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Camera, CalendarDays, CheckCheck, CheckCircle2, ChevronDown, Download, Expand, History, Image as ImageIcon, Layers, MapPin, RotateCcw, Ruler, XCircle } from "lucide-react";
+import { BadgeCheck, Camera, CalendarDays, CheckCheck, CheckCircle2, ChevronDown, Download, Expand, History, Image as ImageIcon, Layers, MapPin, RotateCcw, Ruler, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState } from "@/components/ui/states";
 import type { ReviewBoard, ReviewUnit, WsPhoto } from "@/lib/api/recceReview";
+import { sqft } from "@/lib/format";
+import { ClientBoardPanel, ClientChip, clientUnitKey } from "@/components/project-tracking/client-approval";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ApproveUnitsModal, RejectUnitModal, type UnitRef } from "./unit-modals";
 import { allUnits, canDecide, canRevert, catLabel, DecisionChip, decisionsOf, fmtAt, fmtIst, nameHasSide, personName, ReviewerInfo, UNIT_LOOK, UnitBadge, unitName, unitTitle, type UnitWs } from "./unit-shared";
 
-type Tab = "photos" | "measure" | "versions";
+type Tab = "photos" | "measure" | "versions" | "client";
+/** Record the client's answer on a team-approved board (the backend enforces the same roles). */
+const CLIENT_DECIDERS = new Set(["OPERATIONS", "CLIENT_SERVICING", "SUPER_ADMIN"]);
 const RED = "#D92D20";
 
 /**
@@ -109,11 +114,15 @@ export function UnitReview({ w, compact, oneByOne, rejectLabel = "Reject" }: { w
 function UnitDetail({ w, board, unit, actions }: { w: UnitWs; board: ReviewBoard; unit: ReviewUnit; actions: ReactNode }) {
   const [tab, setTab] = useState<Tab>("photos");
   const [zoom, setZoom] = useState<WsPhoto | null>(null);
+  const { user } = useAuth();
   const v = unit.versions.at(-1);
+  // Client approval: only for a board approved by Operations or Client Servicing, on a screen that knows the shop.
+  const client = unit.status === "APPROVED" && w.shop?.id ? { siteId: w.shop.id, key: clientUnitKey(board.key, unit.fieldKey) } : null;
   const tabs: { key: Tab; label: string; icon: typeof ImageIcon }[] = [
     { key: "photos", label: `Photos (${v?.photos.length ?? 0})`, icon: ImageIcon },
     { key: "measure", label: "Measurement & Q&A", icon: Ruler },
     { key: "versions", label: `Versions (${unit.versions.length})`, icon: History },
+    ...(client ? [{ key: "client" as const, label: "Client approval", icon: BadgeCheck }] : []),
   ];
   return (
     <section className="min-w-0 rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm sm:p-4" aria-label={unitTitle(board, unit)}>
@@ -123,6 +132,7 @@ function UnitDetail({ w, board, unit, actions }: { w: UnitWs; board: ReviewBoard
             <h3 className="text-xl font-bold text-[#111827]">{board.name} – {unitName(unit)}</h3>
             <UnitBadge status={unit.status} />
             {unit.currentVersion > 0 && <span className="rounded-md bg-[#F3F4F6] px-2 py-0.5 text-[11px] font-bold">V{unit.currentVersion}</span>}
+            {client && <ClientChip projectId={w.project.id} siteId={client.siteId} unitKey={client.key} />}
           </div>
           <ReviewerInfo unit={unit} className="mt-1.5 text-sm" />
         </div>
@@ -140,6 +150,7 @@ function UnitDetail({ w, board, unit, actions }: { w: UnitWs; board: ReviewBoard
         {tab === "photos" && <Photos w={w} unit={unit} onZoom={setZoom} />}
         {tab === "measure" && <Measure unit={unit} />}
         {tab === "versions" && <Versions w={w} unit={unit} onZoom={setZoom} />}
+        {tab === "client" && client && <ClientBoardPanel projectId={w.project.id} siteId={client.siteId} unitKey={client.key} title={`${board.name} – ${unitName(unit)}`} canDecide={!!user && CLIENT_DECIDERS.has(user.role)} />}
       </div>
       {zoom && <Lightbox w={w} unit={unit} p={zoom} onClose={() => setZoom(null)} />}
     </section>
@@ -247,7 +258,7 @@ function Measure({ unit }: { unit: ReviewUnit }) {
             </div>
           );
         })}
-        <div className="rounded-lg bg-[#F9FAFB] p-3"><dt className="text-xs text-[#6B7280]">Area</dt><dd className="text-lg font-semibold text-[#111827]">{m?.width && m?.height ? +(m.width * m.height).toFixed(2) : "-"} <span className="text-sm font-normal">sq {m?.unit?.toLowerCase() ?? "ft"}</span></dd></div>
+        <div className="rounded-lg bg-[#F9FAFB] p-3"><dt className="text-xs text-[#6B7280]">Area</dt><dd className="text-lg font-semibold text-[#111827]">{sqft(m?.width, m?.height, m?.unit)?.toFixed(2) ?? "-"} <span className="text-sm font-normal">sq ft</span></dd></div>
       </dl>
       {rejected.length > 0 && <ul className="space-y-1">{rejected.map((r, i) => <li key={i} className="rounded-md bg-[#FEF2F2] px-2.5 py-1.5 text-xs text-[#991B1B]">V{r.version} {r.stage} rejected {r.field === "both" ? "width & height" : r.field}: {r.reason}{r.fixedInVersion ? ` · corrected in V${r.fixedInVersion}` : ""}</li>)}</ul>}
       <div>
