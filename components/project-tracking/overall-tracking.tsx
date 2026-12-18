@@ -232,7 +232,6 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   // A person marker (route id = session id) chooses that person's session; the day stays when it still applies.
   const pickRoute = useCallback((id: string) => { const s = list.find((x) => x.id === id); if (s) choose({ person: personKeyOf(s.person), session: s.id, day: rawSel.day }); }, [list, choose, rawSel.day]);
   const pickShop = useCallback((ids: string[]) => { setShopIds(ids); setShopId(ids[0] ?? null); }, []);
-  const livePeople = useMemo(() => (live.data?.persons ?? []).filter((p) => list.some((s) => s.person.id === p.person.id)), [live.data, list]);
 
   // Fit to the routes of the selection (explicit actions only: Load, a Loaded Routes click, All Routes). Never on a timer.
   const fitPoints = (pts: { lat: number; lng: number }[]) => { if (pts.length) setCommand((c) => ({ kind: "area", points: pts.map((p) => ({ lat: p.lat, lng: p.lng })), token: c.token + 1 })); };
@@ -441,7 +440,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           ) : null}
           {shop ? (
             <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]">
-              <div className="pointer-events-auto"><ShopCard shops={shopRows?.filter((x) => shopIds.includes(x.id)) ?? [shop]} selected={shop} onSelect={(id) => setShopId(id)} onClose={() => { setShopId(null); setShopIds([]); }} people={livePeople} /></div>
+              <div className="pointer-events-auto"><ShopCard shops={shopRows?.filter((x) => shopIds.includes(x.id)) ?? [shop]} selected={shop} onSelect={(id) => setShopId(id)} onClose={() => { setShopId(null); setShopIds([]); }} /></div>
             </div>
           ) : null}
         </div>
