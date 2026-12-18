@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CalendarClock, Clock, Crosshair, ExternalLink, LocateFixed, Maximize, OctagonX, Timer, X } from "lucide-react";
-import { istTime, shopStatusLabel, sortedVisits, visitRows, type ShopVisitRow, type VisitRows } from "@/lib/shop-visit";
+import { istTime, shopStatusLabel, shopTone, sortedVisits, visitRows, type ShopVisitRow, type VisitRows } from "@/lib/shop-visit";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/states";
@@ -25,6 +25,11 @@ import { fmtAt } from "./ui";
 
 const COLORS = ["#2563EB", "#9333EA", "#F97316", "#DB2777", "#0D9488", "#CA8A04", "#4F46E5", "#E11D48"];
 const SHOP_COLOR: Record<ShopStatus, string> = { SUBMITTED: "#16A34A", PENDING: "#F59E0B", REWORK: "#DC2626", NOT_STARTED: "#94A3B8" };
+const TONE = {
+  green: { box: "border-[#BBF7D0] bg-[#F0FDF4]", icon: "text-[#16A34A]", pill: "bg-[#BBF7D0] text-[#166534]" },
+  orange: { box: "border-[#FED7AA] bg-[#FFF7ED]", icon: "text-[#EA580C]", pill: "bg-[#FED7AA] text-[#9A3412]" },
+  red: { box: "border-[#FECACA] bg-[#FEF2F2]/60", icon: "text-[#DC2626]", pill: "bg-[#FECACA] text-[#991B1B]" },
+} as const;
 const SHOP_LABEL: Record<ShopStatus, string> = { SUBMITTED: "Submitted / Completed", PENDING: "Pending", REWORK: "Rework Required", NOT_STARTED: "Not started / unknown" };
 type Sub = "details" | "route" | "visits" | "alerts";
 const SUBS: { key: Sub; label: string }[] = [{ key: "details", label: "Tracking Details" }, { key: "route", label: "Route & Travel" }, { key: "visits", label: "Shop Visits" }, { key: "alerts", label: "Alerts" }];
@@ -68,13 +73,13 @@ function PersonCard({ p, projectCode, shop, onClose }: { p: LivePerson; projectC
 }
 
 /** Time spent on the shop = the app interaction times the phone recorded (not a confirmed physical arrival / departure). Keyed by shop: no stale visit. */
-function TimeSpent({ visits, done }: { visits: ShopVisitRow[]; done: boolean }) {
+function TimeSpent({ visits, tone }: { visits: ShopVisitRow[]; tone: keyof typeof TONE }) {
   const [pick, setPick] = useState(0);
   const v = visits[Math.min(pick, visits.length - 1)];
   const r = v ? visitRows(v) : null;
   return (
-    <section className={`mt-2 rounded-xl border p-2.5 ${done ? "border-[#BBF7D0] bg-[#F0FDF4]" : "border-[#FECACA] bg-[#FEF2F2]/60"}`} aria-label="Time spent on shop" data-tone={done ? "done" : "open"}>
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#102449]"><Clock className={`size-4 ${done ? "text-[#16A34A]" : "text-[#DC2626]"}`} aria-hidden />Time Spent on Shop</h3>
+    <section className={`mt-2 rounded-xl border p-2.5 ${TONE[tone].box}`} aria-label="Time spent on shop" data-tone={tone}>
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#102449]"><Clock className={`size-4 ${TONE[tone].icon}`} aria-hidden />Time Spent on Shop</h3>
       {!v || !r ? <p className="mt-1 text-xs text-[#6B7280]">Visit timing not available.</p> : (
         <>
           {visits.length > 1 ? (
@@ -82,13 +87,13 @@ function TimeSpent({ visits, done }: { visits: ShopVisitRow[]; done: boolean }) 
               {visits.map((x, i) => <button key={`${x.sessionId}-${x.openedAt}`} type="button" onClick={() => setPick(i)} className={`rounded-full border px-2 py-0.5 text-[11px] ${i === pick ? "border-[#2563EB] bg-[#EFF6FF]" : "border-[#E5E7EB] bg-white"}`}>{x.person.name} · {istTime(x.openedAt)}</button>)}
             </div>
           ) : null}
-          <VisitBody v={v} r={r} done={done} who={visits.length > 1 ? null : v.person.name} />
+          <VisitBody v={v} r={r} tone={tone} who={visits.length > 1 ? null : v.person.name} />
         </>
       )}
     </section>
   );
 }
-function VisitBody({ v, r, who, done }: { v: ShopVisitRow; r: VisitRows; who: string | null; done: boolean }) {
+function VisitBody({ v, r, who, tone }: { v: ShopVisitRow; r: VisitRows; who: string | null; tone: keyof typeof TONE }) {
   const active = r.state === "ACTIVE";
   const now = useTick(active ? 30_000 : 3_600_000);
   const rows = active ? visitRows(v, now - new Date(v.openedAt).getTime()) : r;
@@ -98,7 +103,7 @@ function VisitBody({ v, r, who, done }: { v: ShopVisitRow; r: VisitRows; who: st
         <dt className="flex items-center gap-1 text-[#6B7280]"><CalendarClock className="size-3.5" aria-hidden />Arrival Time</dt><dd className="font-medium">{rows.arrival}</dd>
         <dt className="flex items-center gap-1 text-[#6B7280]"><CalendarClock className="size-3.5" aria-hidden />Departure Time</dt><dd className="font-medium">{rows.departure}</dd>
         <dt className="flex items-center gap-1 text-[#6B7280]"><Timer className="size-3.5" aria-hidden />Time Spent</dt>
-        <dd><span className={rows.totalHighlight ? (done ? "inline-block rounded-full bg-[#BBF7D0] px-2 py-0.5 font-semibold text-[#166534]" : "inline-block rounded-full bg-[#FECACA] px-2 py-0.5 font-semibold text-[#991B1B]") : "font-medium"}>{rows.total}</span></dd>
+        <dd><span className={rows.totalHighlight ? `inline-block rounded-full px-2 py-0.5 font-semibold ${TONE[tone].pill}` : "font-medium"}>{rows.total}</span></dd>
       </dl>
       <p className="mt-1.5 text-[11px] leading-snug text-[#6B7280]">In-app interaction (estimated){who ? ` · ${who}` : ""}: from when the shop was opened to when it was closed in the app. It is not a confirmed physical arrival or departure.{rows.note ? ` ${rows.note}` : ""}</p>
     </>
@@ -122,7 +127,7 @@ export function ShopCard({ shops, selected, onSelect, onClose, onOpenShop }: { s
         <div><dt className="text-[#6B7280]">Assigned to</dt><dd>{selected.assignedName ?? "Not assigned"}</dd></div>
         <div className="col-span-2"><dt className="text-[#6B7280]">GPS</dt><dd><a className="text-[#2563EB] hover:underline" href={gmaps(selected.lat, selected.lng)} target="_blank" rel="noopener noreferrer">{selected.lat.toFixed(5)}, {selected.lng.toFixed(5)} · View in Google Maps</a></dd></div>
       </dl>
-      <TimeSpent key={selected.id} visits={sortedVisits(selected.visits)} done={selected.status === "SUBMITTED"} />
+      <TimeSpent key={selected.id} visits={sortedVisits(selected.visits)} tone={shopTone(selected)} />
       {/* Existing authorised report API: bytes come through the login as a temporary blob, never a stored public link. */}
       <div className="mt-2">
         {selected.submissionId ? <RecceReports id={selected.submissionId} compact /> : <p className="rounded-lg bg-[#F9FAFB] p-2 text-xs text-[#6B7280]">Report Not Available — no recce has been submitted for this shop yet.</p>}

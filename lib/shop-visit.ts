@@ -33,5 +33,19 @@ export function visitRows(v: ShopVisitRow, elapsedMs = 0): VisitRows {
 }
 
 /** Submitted and approved are different things: approved = Completed, waiting for review = Submitted. Older servers (no recceStatus) keep `fallback`. */
-export const shopStatusLabel = (s: { status: string; recceStatus?: string | null }, fallback: string) =>
-  s.status !== "SUBMITTED" || s.recceStatus === undefined ? fallback : s.recceStatus === "APPROVED" ? "Completed" : "Submitted";
+export const shopStatusLabel = (s: { status: string; recceStatus?: string | null; reworkUnits?: number }, fallback: string) =>
+  s.status !== "SUBMITTED" || s.recceStatus === undefined ? fallback
+    : s.recceStatus === "APPROVED" ? "Completed"
+    : s.reworkUnits && s.reworkUnits > 0 ? `Submitted · Rework on ${s.reworkUnits} unit${s.reworkUnits > 1 ? "s" : ""}` : "Submitted";
+
+/**
+ * Colour of the Time Spent section: green = completed (approved); red = needs the field person's / office attention (rework on any unit, rework
+ * required, pending, not started); light orange = submitted and still waiting for the reviewers. Older servers (no recceStatus) cannot tell approved
+ * from waiting, so a submitted shop is treated as waiting (orange) rather than claimed complete.
+ */
+export type ShopTone = "green" | "orange" | "red";
+export function shopTone(s: { status: string; recceStatus?: string | null; reworkUnits?: number }): ShopTone {
+  if (s.status !== "SUBMITTED") return "red";
+  if (s.reworkUnits && s.reworkUnits > 0) return "red";
+  return s.recceStatus === "APPROVED" ? "green" : "orange";
+}
