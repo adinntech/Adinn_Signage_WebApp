@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/allocation/google-map-view";
 import { routeMarkerPoints, segmentsOf, splitRuns, undrawnPoints } from "@/lib/tracking-playback";
 import { lineIcons } from "@/lib/route-replay";
+import { clusterByPixel, pointLines, type RecordedCluster, type RecordedPoint } from "@/lib/recorded-points";
 
 /**
  * The Project Live Tracking map. One map instance for the whole screen: it is created once, markers and the route line are updated in
@@ -67,6 +68,12 @@ interface Props {
   faded?: boolean;
   stationary?: MapStationary[];
   onPickStationary?: (id: string) => void;
+  /** Every accepted recorded GPS point of the selection (independent of cleaning / gaps / road). Overlapping ones are clustered with a count. */
+  recorded?: RecordedPoint[];
+  /** Changes with the selection (person / session / day); the view is fitted to the recorded points once per key. */
+  recordedKey?: string;
+  /** Receives the clusters drawn at the current zoom (for the summary line). */
+  onClusters?: (c: RecordedCluster[]) => void;
 }
 const NO_STATIONARY: MapStationary[] = [];
 
@@ -80,8 +87,9 @@ function near(a: MapShop, b: MapShop) {
 }
 
 const NO_ROUTES: MapRoute[] = [];
+const NO_RECORDED: RecordedPoint[] = [];
 
-function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, stationary = NO_STATIONARY, onPickStationary }: Props) {
+function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, stationary = NO_STATIONARY, onPickStationary, recorded = NO_RECORDED, recordedKey = "", onClusters }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,12 +101,18 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
   const pickSegRef = useRef(onPickSegment);
   useEffect(() => { pickSegRef.current = onPickSegment; }, [onPickSegment]);
   const multi = useRef(new Map<string, { sig: string; objs: { setMap: (m: google.maps.Map | null) => void }[] }>());
-  const latest = useRef({ persons, shops, route, routes });
+  const latest = useRef({ persons, shops, route, routes, recorded });
+  const recObjs = useRef<google.maps.Marker[]>([]);
+  const info = useRef<google.maps.InfoWindow | null>(null);
+  const recFitKey = useRef<string | null>(null);
+  const [zoom, setZoom] = useState(12);
+  const clustersCb = useRef(onClusters);
+  useEffect(() => { clustersCb.current = onClusters; });
   const pickers = useRef({ onPickPerson, onPickShop, onPickStationary });
   const stayObjs = useRef(new Map<string, { sig: string; objs: { setMap: (m: google.maps.Map | null) => void }[] }>());
   const handled = useRef(-1);
   const fitted = useRef(false);
-  useEffect(() => { latest.current = { persons, shops, route, routes }; pickers.current = { onPickPerson, onPickShop, onPickStationary }; });
+  useEffect(() => { latest.current = { persons, shops, route, routes, recorded }; pickers.current = { onPickPerson, onPickShop, onPickStationary }; });
   useEffect(() => { if (map && onMap) onMap(map); }, [map, onMap]);
 
   // The map is created ONCE.
@@ -191,7 +205,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       seen.add(r.id);
       const sel = r.id === selectedRouteId;
       const last = r.points[r.points.length - 1];
-      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}|${!!r.numbered}|${!!r.arrows}|${r.endTone ?? ""}|${r.startTitle ?? ""}|${r.endTitle ?? ""}`;
+      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}|${!!r.numbered}|${!!r.arrows}|${r.endTone ?? ""}|${r.startTitle ?? ""}|${r.endTitle ?? ""}|${recorded.length > 0}`;
       const cur = multi.current.get(r.id);
       if (cur?.sig === sig) continue;
       cur?.objs.forEach((o) => o.setMap(null));
@@ -227,7 +241,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       const end = (p: { lat: number; lng: number }, text: string) => new google.maps.Marker({ map, position: p, zIndex: 45, clickable: false, title: text === "S" ? (r.startTitle ?? `${r.label} · Start`) : (r.endTitle ?? `${r.label} · End`), icon: text === "S" ? START_ICON() : END_ICON(r.endTone ?? "stop") });
       // A recorded point with no line through it (alone between GPS gaps) still gets a small dot, so no accepted point is invisible.
       // Skipped where the selected route already marks every sample, and where a Start / End marker stands.
-      if (!(sel && r.pointMarkers !== false)) {
+      if (recorded.length === 0 && !(sel && r.pointMarkers !== false)) {
         for (const p of undrawnPoints(r.points as (typeof r.points[number] & { estimated?: boolean; episodeId?: string | null })[], gapMs, !!r.hideSampled)) {
           if ([r.start, r.end].some((m) => m && m.lat === p.lat && m.lng === p.lng)) continue;
           objs.push(new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 18, clickable: true,
@@ -252,7 +266,61 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       multi.current.set(r.id, { sig, objs });
     }
     for (const [id, v] of multi.current) if (!seen.has(id)) { v.objs.forEach((o) => o.setMap(null)); multi.current.delete(id); }
-  }, [map, routes, selectedRouteId, gapMs, faded]);
+  }, [map, routes, selectedRouteId, gapMs, faded, recorded.length]);
+
+  // Recorded GPS layer: every accepted point, clustered by screen distance (presentation only; stored coordinates are never moved).
+  useEffect(() => {
+    if (!map) return;
+    const z = () => setZoom(Math.round(map.getZoom() ?? 12));
+    z();
+    const l = map.addListener("zoom_changed", z);
+    return () => l.remove();
+  }, [map]);
+  useEffect(() => {
+    if (!map) return;
+    recObjs.current.forEach((m) => m.setMap(null));
+    recObjs.current = [];
+    const clusters = clusterByPixel(recorded, zoom, 16);
+    clustersCb.current?.(clusters);
+    const open = (c: RecordedCluster, at: google.maps.Marker) => {
+      info.current?.close();
+      const box = document.createElement("div");
+      box.style.cssText = "max-height:240px;overflow:auto;min-width:240px;font:12px/1.4 system-ui,sans-serif;color:#102449";
+      const head = document.createElement("div");
+      head.style.cssText = "font-weight:700;margin-bottom:4px";
+      head.textContent = c.points.length > 1 ? `${c.points.length} recorded GPS points at this location` : "Recorded GPS point";
+      box.appendChild(head);
+      [...c.points].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()).forEach((p, i) => {
+        const item = document.createElement("div");
+        item.style.cssText = `padding:6px 0;${i ? "border-top:1px solid #E5E7EB;" : ""}`;
+        pointLines(p).forEach((t, k) => { const row = document.createElement("div"); if (k === 1) row.style.fontWeight = "600"; row.textContent = t; item.appendChild(row); });
+        box.appendChild(item);
+      });
+      const w = info.current ?? (info.current = new google.maps.InfoWindow());
+      w.setContent(box);
+      w.open({ map, anchor: at });
+    };
+    for (const c of clusters) {
+      const one = c.points.length === 1 ? c.points[0]! : null;
+      const kindColor = one?.kind === "START" ? "#16A34A" : one?.kind === "END" ? "#DC2626" : one?.color ?? "#102449";
+      const m = new google.maps.Marker({ map, position: { lat: c.lat, lng: c.lng }, zIndex: one ? 30 : 32, clickable: true,
+        title: one ? `${one.person} · ${one.session} · ${new Date(one.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : `${c.points.length} recorded GPS points (click to list them)`,
+        ...(one ? {} : { label: { text: String(c.points.length), color: "#fff", fontSize: "11px", fontWeight: "700" } }),
+        icon: { path: google.maps.SymbolPath.CIRCLE, scale: one ? 6 : 12, fillColor: one ? kindColor : "#102449", fillOpacity: one && one.sync === "DELAYED" ? 0.75 : 1, strokeColor: "#fff", strokeWeight: 2 } });
+      m.addListener("click", () => open(c, m));
+      recObjs.current.push(m);
+    }
+    return () => { recObjs.current.forEach((m) => m.setMap(null)); recObjs.current = []; };
+  }, [map, recorded, zoom]);
+  // The view follows the selection: fit to every recorded point (start / end and isolated points included) once per selection key.
+  useEffect(() => {
+    if (!map || !recorded.length || recFitKey.current === recordedKey) return;
+    recFitKey.current = recordedKey;
+    const b = new google.maps.LatLngBounds();
+    recorded.forEach((p) => b.extend({ lat: p.lat, lng: p.lng }));
+    map.fitBounds(b, 60);
+    google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > 17) map.setZoom(17); });
+  }, [map, recorded, recordedKey]);
 
   // Stationary locations: created once per id; redrawn only when their own data changed.
   useEffect(() => {
@@ -278,7 +346,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     if (!map) return;
     const L = latest.current;
     const fitAll = () => {
-      const pts = [...L.persons.map((p) => p), ...L.shops, ...L.route, ...L.routes.flatMap((r) => [...r.points, ...(r.start ? [r.start] : []), ...(r.end ? [r.end] : [])])];
+      const pts = [...L.persons.map((p) => p), ...L.shops, ...L.route, ...L.recorded, ...L.routes.flatMap((r) => [...r.points, ...(r.start ? [r.start] : []), ...(r.end ? [r.end] : [])])];
       if (!pts.length) return false;
       const b = new google.maps.LatLngBounds();
       pts.forEach((p) => b.extend({ lat: p.lat, lng: p.lng }));
