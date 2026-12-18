@@ -18,7 +18,7 @@ export interface Rates {
   receiptRequiredAbove: number; adminApprovalAbove: number; maxTripKm: number;
   workStart: string; workEnd: string; minutesPerShop: number; avgSpeedKmph: number; localBusPerDay: number; busHomeLocalPerTrip: number; busLocalPerKm?: number; bikeCheckShops?: number;
   /** Bus day trip: earliest leave, latest return and the longest day on duty; and the % added on the travel cost for the suspense. Optional: a version saved before they existed has none (the server then uses 05:00 / 22:00 / 16 / 7). */
-  travelStart?: string; travelEnd?: string; maxDutyHours?: number; suspenseBufferPercent?: number; maxTripDays?: number;
+  travelStart?: string; travelEnd?: string; maxDutyHours?: number; suspenseBufferPercent?: number; maxTripDays?: number; localReturnKm?: number;
   bikeMaxKm: number; bikeKmBasis: "ONE_WAY" | "DAY_TOTAL"; foodMode: "MEAL_WINDOWS" | "DAILY_FLAT"; foodFlatPerDay: number;
 }
 export interface RatePolicy {

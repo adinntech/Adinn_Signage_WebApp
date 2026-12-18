@@ -50,7 +50,7 @@ const MEALS = ["breakfast", "lunch", "dinner"] as const;
 const MODES: [string, string][] = [["OWN_VEHICLE", "Own vehicle"], ["BUS", "Bus"], ["TRAIN", "Train"], ["AUTO", "Auto"], ["CAB", "Cab"], ["RAPIDO", "Rapido"], ["METRO", "Metro"], ["BIKE", "Bike"], ["OTHER", "Other"]];
 const FIELD_LABEL: Record<string, string> = {
   workStart: "Recce day starts", workEnd: "Recce day ends", minutesPerShop: "Minutes per shop", avgSpeedKmph: "Average speed (km/h)", localBusPerDay: "Local travel in the shop city (per field day)", busHomeLocalPerTrip: "Bus stand ↔ office travel (per trip)", busLocalPerKm: "Public transport charges (per km)",
-  travelStart: "Bus day trip: earliest start", travelEnd: "Bus day trip: latest return", maxDutyHours: "Bus day trip: longest day on duty (hours)", suspenseBufferPercent: "Suspense margin on travel (%)", maxTripDays: "Longest shared run (field days)",
+  travelStart: "Bus day trip: earliest start", travelEnd: "Bus day trip: latest return", maxDutyHours: "Bus day trip: longest day on duty (hours)", suspenseBufferPercent: "Suspense margin on travel (%)", maxTripDays: "Longest shared run (field days)", localReturnKm: "Local area: go home every night up to (km)",
   bikeMaxKm: "Bike allowed up to (km)", bikeKmBasis: "Bike limit counted", bikeCheckShops: "Bike limit checked on the nearest shop(s)", foodMode: "Food is worked out", foodFlatPerDay: "Flat food per day", receiptRequiredModes: "Always needs a bill",
   kmRate: "Own vehicle rate per km", maxTripKm: "Flag trips above (km)", longDistanceWarnKm: "Long-distance warning (km)", transportModes: "Transport modes",
   "localAllowance.amount": "Local travel allowance", "localAllowance.unit": "Local allowance unit", dailyFoodMax: "Daily food maximum", mealMinOverlapMinutes: "Minimum overlap (min)",
@@ -73,7 +73,7 @@ const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString("en-
 function toDraft(r: Rates, p: RatePolicy): Draft {
   const d: Draft = {
     workStart: r.workStart, workEnd: r.workEnd, minutesPerShop: String(r.minutesPerShop), avgSpeedKmph: String(r.avgSpeedKmph), localBusPerDay: String(r.localBusPerDay), busHomeLocalPerTrip: String(r.busHomeLocalPerTrip), busLocalPerKm: String(r.busLocalPerKm ?? 1),
-    travelStart: r.travelStart ?? "05:00", travelEnd: r.travelEnd ?? "22:00", maxDutyHours: String(r.maxDutyHours ?? 16), suspenseBufferPercent: String(r.suspenseBufferPercent ?? 7), maxTripDays: String(r.maxTripDays ?? 2),
+    travelStart: r.travelStart ?? "05:00", travelEnd: r.travelEnd ?? "22:00", maxDutyHours: String(r.maxDutyHours ?? 16), suspenseBufferPercent: String(r.suspenseBufferPercent ?? 7), maxTripDays: String(r.maxTripDays ?? 2), localReturnKm: String(r.localReturnKm ?? 50),
     bikeMaxKm: String(r.bikeMaxKm), bikeKmBasis: r.bikeKmBasis, bikeCheckShops: String(r.bikeCheckShops ?? 1), foodMode: "MEAL_WINDOWS", foodFlatPerDay: String(r.foodFlatPerDay), receiptRequiredModes: [...p.receiptRequiredModes].sort(),
     kmRate: String(r.kmRate), maxTripKm: String(r.maxTripKm), longDistanceWarnKm: String(p.longDistanceWarnKm), transportModes: [...p.transportModes].sort(),
     "localAllowance.amount": String(p.localAllowance.amount), "localAllowance.unit": p.localAllowance.unit, dailyFoodMax: String(r.dailyFoodMax), mealMinOverlapMinutes: String(r.mealMinOverlapMinutes),
@@ -91,7 +91,7 @@ function toBody(d: Draft, effectiveFrom: string, reason: string) {
   return {
     effectiveFrom: `${effectiveFrom}:00+05:30`, reason: reason.trim(),
     workStart: d.workStart, workEnd: d.workEnd, minutesPerShop: n("minutesPerShop"), avgSpeedKmph: n("avgSpeedKmph"), localBusPerDay: n("localBusPerDay"), busHomeLocalPerTrip: n("busHomeLocalPerTrip"), busLocalPerKm: n("busLocalPerKm"),
-    travelStart: d.travelStart, travelEnd: d.travelEnd, maxDutyHours: n("maxDutyHours"), suspenseBufferPercent: n("suspenseBufferPercent"), maxTripDays: n("maxTripDays"),
+    travelStart: d.travelStart, travelEnd: d.travelEnd, maxDutyHours: n("maxDutyHours"), suspenseBufferPercent: n("suspenseBufferPercent"), maxTripDays: n("maxTripDays"), localReturnKm: n("localReturnKm"),
     bikeMaxKm: n("bikeMaxKm"), bikeKmBasis: d.bikeKmBasis, bikeCheckShops: n("bikeCheckShops"), foodMode: "MEAL_WINDOWS", foodFlatPerDay: n("foodFlatPerDay"), receiptRequiredModes: d.receiptRequiredModes,
     kmRate: n("kmRate"), maxTripKm: n("maxTripKm"), longDistanceWarnKm: n("longDistanceWarnKm"), transportModes: d.transportModes,
     localAllowance: { amount: n("localAllowance.amount"), unit: d["localAllowance.unit"] },
@@ -111,7 +111,7 @@ const SECTIONS: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "bills", label: "Expense & Bills Policy", icon: ReceiptText },
   { key: "history", label: "Audit & Version Log", icon: HistoryIcon },
 ];
-const TRANSPORT_KEYS = new Set(["workStart", "workEnd", "minutesPerShop", "avgSpeedKmph", "localBusPerDay", "busHomeLocalPerTrip", "busLocalPerKm", "travelStart", "travelEnd", "maxDutyHours", "suspenseBufferPercent", "maxTripDays", "bikeMaxKm", "bikeKmBasis", "bikeCheckShops", "kmRate", "maxTripKm", "longDistanceWarnKm", "transportModes", "localAllowance.amount", "localAllowance.unit"]);
+const TRANSPORT_KEYS = new Set(["workStart", "workEnd", "minutesPerShop", "avgSpeedKmph", "localBusPerDay", "busHomeLocalPerTrip", "busLocalPerKm", "travelStart", "travelEnd", "maxDutyHours", "suspenseBufferPercent", "maxTripDays", "localReturnKm", "bikeMaxKm", "bikeKmBasis", "bikeCheckShops", "kmRate", "maxTripKm", "longDistanceWarnKm", "transportModes", "localAllowance.amount", "localAllowance.unit"]);
 const FOOD_KEYS = /^(foodMode|foodFlatPerDay|dailyFoodMax|mealMinOverlapMinutes|stay|breakfast|lunch|dinner)/;
 const sectionOf = (k: string) => (TRANSPORT_KEYS.has(k) ? "transport" : FOOD_KEYS.test(k) ? "food" : "bills");
 const MEAL_STYLE: Record<string, { icon: LucideIcon; tone: string }> = { breakfast: { icon: Coffee, tone: "bg-amber-100 text-amber-700" }, lunch: { icon: Sun, tone: "bg-orange-100 text-orange-600" }, dinner: { icon: Moon, tone: "bg-indigo-100 text-indigo-700" } };
@@ -324,6 +324,7 @@ export function RateSettings() {
                 <Field label="Latest return" htmlFor="rt-te" error={errors.travelEnd}><TimeInput id="rt-te" value={String(d.travelEnd)} onChange={(v) => set("travelEnd", v)} /></Field>
                 {num("maxDutyHours", "Longest day on duty", "leaving to returning; longer trips become a night away", true, undefined, "hours")}
                 {num("maxTripDays", "Longest shared run", "areas on the same road are done in one run when that costs less than a round trip each; a run lasts at most this long", true, undefined, "days")}
+                {num("localReturnKm", "Local area: home every night", "shops within this many km of the start point are a local area: many shops take several days, the team goes home each night, no stay (0 = off)", true, undefined, "km")}
                 {num("suspenseBufferPercent", "Suspense margin on travel", `the advance is the plan cost + this % of the travel part (a ₹150 fare becomes ₹${(150 * (1 + nn("suspenseBufferPercent") / 100)).toFixed(2).replace(/\.00$/, "")}); the bill settles it`, false, undefined, "%")}
               </Panel>
               </div>
