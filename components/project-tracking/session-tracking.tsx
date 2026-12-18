@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CalendarClock, Clock, Crosshair, LocateFixed, Maximize, OctagonX, Timer, X } from "lucide-react";
+import { ArrowLeft, CalendarClock, Clock, Crosshair, ExternalLink, LocateFixed, Maximize, OctagonX, Timer, X } from "lucide-react";
 import { istTime, shopStatusLabel, sortedVisits, visitRows, type ShopVisitRow, type VisitRows } from "@/lib/shop-visit";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -105,13 +105,16 @@ function VisitBody({ v, r, who, done }: { v: ShopVisitRow; r: VisitRows; who: st
   );
 }
 
-export function ShopCard({ shops, selected, onSelect, onClose }: { shops: LiveShop[]; selected: LiveShop; onSelect: (id: string) => void; onClose: () => void }) {
+export function ShopCard({ shops, selected, onSelect, onClose, onOpenShop }: { shops: LiveShop[]; selected: LiveShop; onSelect: (id: string) => void; onClose: () => void; onOpenShop?: () => void }) {
   return (
     <div className="max-h-[min(536px,70vh)] overflow-y-auto overscroll-contain rounded-xl border border-[#E5E7EB] bg-white p-3 text-sm shadow" role="dialog" aria-label={`Shop ${selected.code}`}>
       {shops.length > 1 ? <div className="mb-2 flex flex-wrap gap-1" aria-label="Shops at this spot">{shops.map((x) => <button key={x.id} type="button" onClick={() => onSelect(x.id)} className={`rounded-full border px-2 py-0.5 text-xs ${x.id === selected.id ? "border-[#2563EB] bg-[#EFF6FF]" : "border-[#E5E7EB]"}`}>{x.code}</button>)}</div> : null}
       <div className="flex items-start justify-between gap-2">
         <div><p className="font-semibold text-[#111827]">{selected.name || selected.code}</p><p className="text-xs text-[#6B7280]">{selected.code}</p></div>
-        <button type="button" onClick={onClose} aria-label="Close shop details" title="Close" className="-mr-1 -mt-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2563EB]"><X className="size-4" aria-hidden /></button>
+        <div className="-mr-1 -mt-1 flex shrink-0 items-center gap-0.5">
+        {onOpenShop ? <button type="button" onClick={onOpenShop} aria-label={`Open ${selected.code} recce details`} title="Open this shop's recce details" className="inline-flex size-7 items-center justify-center rounded-full text-[#2563EB] hover:bg-[#EFF6FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2563EB]"><ExternalLink className="size-4" aria-hidden /></button> : null}
+        <button type="button" onClick={onClose} aria-label="Close shop details" title="Close" className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2563EB]"><X className="size-4" aria-hidden /></button>
+        </div>
       </div>
       <p className="mt-1 text-xs text-[#4B5563]">{selected.address || "No address"}</p>
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">

@@ -55,7 +55,7 @@ const MapBlock = memo(function MapBlock(props: React.ComponentProps<typeof Track
  * Days | Load Estimated Route) narrows what is drawn; each person + session + IST day is one route group with its own stable colour,
  * listed in the Loaded Routes table below the map (with its Start / End route replay) once its estimated road route is loaded.
  */
-export function OverallTracking({ projectId, projectCode, filters, personName, canForceEnd, onBack }: { projectId: string; projectCode: string; filters: SessionFilters; personName: string | null; canForceEnd: boolean; onBack: () => void }) {
+export function OverallTracking({ projectId, projectCode, filters, personName, canForceEnd, onBack, onOpenShop }: { projectId: string; projectCode: string; onOpenShop?: (siteId: string, siteCode: string | null) => void; filters: SessionFilters; personName: string | null; canForceEnd: boolean; onBack: () => void }) {
   // Force End from the Live Track panel (Operations / Coordinator; the server checks the role and the project scope again).
   const force = useForceEnd(projectId);
   const [forceId, setForceId] = useState<string | null>(null);
@@ -440,7 +440,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           ) : null}
           {shop ? (
             <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]">
-              <div className="pointer-events-auto"><ShopCard shops={shopRows?.filter((x) => shopIds.includes(x.id)) ?? [shop]} selected={shop} onSelect={(id) => setShopId(id)} onClose={() => { setShopId(null); setShopIds([]); }} /></div>
+              <div className="pointer-events-auto"><ShopCard shops={shopRows?.filter((x) => shopIds.includes(x.id)) ?? [shop]} selected={shop} onSelect={(id) => setShopId(id)} onClose={() => { setShopId(null); setShopIds([]); }} onOpenShop={onOpenShop ? () => onOpenShop(shop.id, shop.code) : undefined} /></div>
             </div>
           ) : null}
         </div>
