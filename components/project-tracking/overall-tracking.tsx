@@ -5,9 +5,10 @@ import { ArrowLeft, Maximize, OctagonX } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/states";
-import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters, type ShopStatus } from "@/lib/api/recceSessions";
+import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
+import { shopPinColor } from "@/lib/shop-visit";
 import { pickRecorded, recordedPoints } from "@/lib/recorded-points";
 import { TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapShop } from "./tracking-map";
 import { useMapInstance } from "./route-playback";
@@ -32,7 +33,6 @@ function styleOf(id: string) {
   const u = h >>> 0;
   return { color: PALETTE[u % PALETTE.length]!, dashed: Math.floor(u / PALETTE.length) % 2 === 1 };
 }
-const SHOP_COLOR: Record<ShopStatus, string> = { SUBMITTED: "#16A34A", PENDING: "#F59E0B", REWORK: "#DC2626", NOT_STARTED: "#94A3B8" };
 const km = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`);
 const mins = (ms: number) => (ms < 60_000 ? "less than 1 min" : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${Math.floor(ms / 3_600_000)} h ${Math.round((ms % 3_600_000) / 60_000)} min`);
 /** Key of an explicitly loaded answer: one session for one day scope (a day and All days are separate scopes). */
@@ -227,7 +227,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   }, [analysed, stays, pickStay]);
   const persons = useMemo<MapPerson[]>(() => inScope.filter((s) => s.lastLocation && s.status === "ACTIVE").map((s) => ({ id: s.id, name: s.person.name, color: styleOf(s.id).color, lat: s.lastLocation!.lat, lng: s.lastLocation!.lng, accuracy: s.lastLocation!.accuracy, stale: !s.lastLocation!.live, live: s.lastLocation!.live, interrupted: s.tracking.health === "INTERRUPTED" })), [inScope]);
   const shopRows = live.data?.shops;
-  const shops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: SHOP_COLOR[x.status] })), [shopRows]);
+  const shops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: shopPinColor(x) })), [shopRows]);
   const shop: LiveShop | null = shopRows?.find((x) => x.id === shopId) ?? null;
   // A person marker (route id = session id) chooses that person's session; the day stays when it still applies.
   const pickRoute = useCallback((id: string) => { const s = list.find((x) => x.id === id); if (s) choose({ person: personKeyOf(s.person), session: s.id, day: rawSel.day }); }, [list, choose, rawSel.day]);

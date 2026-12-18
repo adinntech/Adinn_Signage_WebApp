@@ -49,3 +49,10 @@ export function shopTone(s: { status: string; recceStatus?: string | null; rewor
   if (s.reworkUnits && s.reworkUnits > 0) return "red";
   return s.recceStatus === "APPROVED" ? "green" : "orange";
 }
+
+const PIN = { green: "#16A34A", orange: "#F97316", red: "#DC2626", pending: "#F59E0B", none: "#94A3B8" } as const;
+/** Map pin / dot colour of a shop, the same rules as the panel: completed green, submitted waiting for review orange, rework red, pending amber, not started grey. */
+export function shopPinColor(s: { status: string; recceStatus?: string | null; reworkUnits?: number }): string {
+  if (s.status === "SUBMITTED") return PIN[shopTone(s)];
+  return s.status === "REWORK" ? PIN.red : s.status === "PENDING" ? PIN.pending : PIN.none;
+}

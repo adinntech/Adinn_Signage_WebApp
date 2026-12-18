@@ -25,3 +25,13 @@ test("section colour: approved green; any rework or not submitted red; submitted
   assert.equal(label({ status: "SUBMITTED", recceStatus: "UNDER_REVIEW", reworkUnits: 2 }, "x"), "Rework Required");
   assert.equal(label({ status: "SUBMITTED", recceStatus: "UNDER_REVIEW", reworkUnits: 1 }, "x"), "Rework Required");
 });
+
+test("map pin colour follows the panel: green completed, orange submitted and waiting, red rework, amber pending, grey not started", async () => {
+  const { shopPinColor } = await import("@/lib/shop-visit");
+  assert.equal(shopPinColor({ status: "SUBMITTED", recceStatus: "APPROVED" }), "#16A34A");
+  assert.equal(shopPinColor({ status: "SUBMITTED", recceStatus: "UNDER_REVIEW", reworkUnits: 0 }), "#F97316");
+  assert.equal(shopPinColor({ status: "SUBMITTED", recceStatus: "UNDER_REVIEW", reworkUnits: 1 }), "#DC2626");
+  assert.equal(shopPinColor({ status: "REWORK" }), "#DC2626");
+  assert.equal(shopPinColor({ status: "PENDING" }), "#F59E0B");
+  assert.equal(shopPinColor({ status: "NOT_STARTED" }), "#94A3B8");
+});

@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CalendarClock, Clock, Crosshair, ExternalLink, LocateFixed, Maximize, OctagonX, Timer, X } from "lucide-react";
-import { istTime, shopStatusLabel, shopTone, sortedVisits, visitRows, type ShopVisitRow, type VisitRows } from "@/lib/shop-visit";
+import { istTime, shopPinColor, shopStatusLabel, shopTone, sortedVisits, visitRows, type ShopVisitRow, type VisitRows } from "@/lib/shop-visit";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/states";
@@ -123,7 +123,7 @@ export function ShopCard({ shops, selected, onSelect, onClose, onOpenShop }: { s
       </div>
       <p className="mt-1 text-xs text-[#4B5563]">{selected.address || "No address"}</p>
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-        <div><dt className="text-[#6B7280]">Status</dt><dd className="inline-flex items-center gap-1 font-medium"><span className="size-2.5 rounded-full" style={{ background: shopTone(selected) === "red" && selected.status === "SUBMITTED" ? SHOP_COLOR.REWORK : SHOP_COLOR[selected.status] }} aria-hidden />{shopStatusLabel(selected, SHOP_LABEL[selected.status])}</dd></div>
+        <div><dt className="text-[#6B7280]">Status</dt><dd className="inline-flex items-center gap-1 font-medium"><span className="size-2.5 rounded-full" style={{ background: shopPinColor(selected) }} aria-hidden />{shopStatusLabel(selected, SHOP_LABEL[selected.status])}</dd></div>
         <div><dt className="text-[#6B7280]">Assigned to</dt><dd>{selected.assignedName ?? "Not assigned"}</dd></div>
         <div className="col-span-2"><dt className="text-[#6B7280]">GPS</dt><dd><a className="text-[#2563EB] hover:underline" href={gmaps(selected.lat, selected.lng)} target="_blank" rel="noopener noreferrer">{selected.lat.toFixed(5)}, {selected.lng.toFixed(5)} · View in Google Maps</a></dd></div>
       </dl>
@@ -215,7 +215,7 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
 
   // Stable arrays for the map: they change only when the DATA changes (not on a timer, not on selecting a card).
   const mapPersons = useMemo<MapPerson[]>(() => (mode === "history" ? persons.filter((p) => p.sessionId === sessionId) : persons).flatMap((p) => (p.lastLocation ? [{ id: p.sessionId, name: p.person.name, color: colorOf(p.person.id), lat: p.lastLocation.lat, lng: p.lastLocation.lng, stale: !p.lastLocation.live, live: p.lastLocation.live }] : [])), [persons, mode, sessionId, colorOf]);
-  const mapShops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: SHOP_COLOR[x.status] })), [shopRows]);
+  const mapShops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: shopPinColor(x) })), [shopRows]);
   // All Days: every segment in the colour of its IST day (END point rule), never joined across a GPS gap. A chosen day: only that day.
   const routePts = useMemo<MapRoutePoint[]>(() => [], []);
   const personName = current?.person.name ?? "Person";
