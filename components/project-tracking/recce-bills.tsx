@@ -300,11 +300,11 @@ const REASON_MAX = 500;
 /** Recce Bills tab of /recce-tracking: in-house daily bills of the selected project, approve (= settle) or reject each one. */
 export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const toast = useToast();
-  // No "all" view: the reviewer starts on the bills waiting for a decision.
-  const [status, setStatus] = useState<BillStatusFilter>("PENDING");
+  // Starts on the bills waiting for a decision; "" = every status (2026-12-18).
+  const [status, setStatus] = useState<BillStatusFilter | "">("PENDING");
   const [userId, setUserId] = useState("");
   const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
-  const q = useRecceBills(projectId, { status, userId: userId || undefined, ...rangeParams(range) });
+  const q = useRecceBills(projectId, { status: status || undefined, userId: userId || undefined, ...rangeParams(range) });
   const approve = useApproveBill();
   const verifyMany = useVerifyBills();
   const unverify = useUnverifyBill();
@@ -363,7 +363,8 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
         <div className="mb-4 grid gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)_auto] md:items-end">
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Status
-            <Select value={status} onChange={(e) => setStatus(e.target.value as BillStatusFilter)} aria-label="Bill status">
+            <Select value={status} onChange={(e) => setStatus(e.target.value as BillStatusFilter | "")} aria-label="Bill status">
+              <option value="">All status</option>
               <option value="PENDING">All pending</option>
               <option value="TO_VERIFY">To verify</option>
               <option value="VERIFIED">Verified · not moved</option>
@@ -390,12 +391,8 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
           </div>
         </div>
 
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-[#EEF0F3] bg-[#F9FAFB] px-3 py-2.5 text-xs">
-          {([["TO_VERIFY", "To verify", d.summary.toVerify], ["VERIFIED", "Verified", d.summary.verified], ["WITH_HEAD", "With Head", d.summary.withHead], ["WITH_CMD", "With CMD", d.summary.withCmd], ["REJECTED_ABOVE", "Rejected by Head / CMD", d.summary.rejectedAbove]] as const).map(([k, label, c]) => (
-            <button key={k} type="button" onClick={() => setStatus(k)} className={cn("rounded-full px-3 py-1 font-semibold ring-1", status === k ? "bg-[#102449] text-white ring-[#102449]" : "bg-white text-[#374151] ring-[#E5E7EB] hover:bg-[#F3F4F6]")}>
-              {label} {c?.count ?? 0} · {inr(c?.amount ?? 0)}
-            </button>
-          ))}
+        {/* 2026-12-18: status chips removed (the Status dropdown covers them); only the actions stay. */}
+        <div className="mb-4 flex flex-wrap items-center gap-2">
           <span className="ml-auto flex flex-wrap gap-2">
             <Button size="sm" variant="outline" disabled={!toVerify.length} loading={verifyMany.isPending} onClick={doVerifyAll}><CheckCircle2 className="size-4" aria-hidden />Verify all shown ({toVerify.length})</Button>
             <Button size="sm" className="bg-[#F97316] text-white hover:bg-[#EA580C]" disabled={!ready?.count} onClick={() => setMoving(true)}>Move to Operation Head ({ready?.count ?? 0} · {inr(ready?.amount ?? 0)})</Button>
