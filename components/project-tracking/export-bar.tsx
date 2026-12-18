@@ -14,14 +14,14 @@ const SCOPES: { scope: ExportScope; label: string; icon: typeof Users }[] = [
 ];
 
 /** Selected project's downloads: Excel estimate and PPT (Adinn / Lisha template), for team-approved boards or client-approved boards. */
-export function ExportBar({ projectId, code }: { projectId: string; code: string }) {
+export function ExportBar({ projectId, code, client }: { projectId: string; code: string; client?: string | null }) {
   const toast = useToast();
   const [busy, setBusy] = useState<TrackExport | null>(null);
   const run = async (kind: TrackExport, scope: ExportScope) => {
     if (busy) return;
     setBusy(kind);
     try {
-      await downloadTrackingExport(projectId, kind, code, scope);
+      await downloadTrackingExport(projectId, kind, code, scope, client);
       toast("Download ready");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not generate the file", "error");

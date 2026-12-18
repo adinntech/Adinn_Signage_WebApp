@@ -152,11 +152,13 @@ export async function downloadUnitReport(projectId: string, projectCode: string,
 export type TrackExport = "pdf" | "excel" | "ppt-adinn" | "ppt-lisha";
 /** team = boards approved by Operations / Client Servicing; client = boards the client approved, at the client's size. */
 export type ExportScope = "team" | "client";
-export async function downloadTrackingExport(projectId: string, kind: TrackExport, code: string, scope: ExportScope = "team") {
+export async function downloadTrackingExport(projectId: string, kind: TrackExport, code: string, scope: ExportScope = "team", client?: string | null) {
   const path = kind.startsWith("ppt") ? `ppt${qs({ template: kind.slice(4), scope })}` : `${kind}${qs({ scope })}`;
   const { blob, fileName } = await apiBlob(`${B}/tracking/projects/${projectId}/export/${path}`);
-  const fallback = kind === "pdf" ? `${code}_Recce_Report.pdf` : kind === "excel" ? `${code}_Approved_Shops.xlsx` : `${code}_${kind === "ppt-adinn" ? "Adinn" : "Lisha"}_Approved_Shops.pptx`;
-  saveBlob(blob, fileName ?? fallback);
+  if (kind === "pdf") return saveBlob(blob, fileName ?? `${code}_Recce_Report.pdf`);
+  // Excel / PPT: always "CompanyName-ProjectCode" (eg "AKASH BAJAJ-84347438.xlsx").
+  const base = [client?.trim(), code].filter(Boolean).join("-").replace(/[\\/:*?"<>|]+/g, "-");
+  saveBlob(blob, `${base}.${kind === "excel" ? "xlsx" : "pptx"}`);
 }
 
 /* ------------------------------------------------ Client approval ------------------------------------------------ */
