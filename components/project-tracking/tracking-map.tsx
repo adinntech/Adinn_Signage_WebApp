@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/allocation/google-map-view";
-import { routeMarkerPoints, segmentsOf, splitRuns } from "@/lib/tracking-playback";
+import { routeMarkerPoints, segmentsOf, splitRuns, undrawnPoints } from "@/lib/tracking-playback";
 import { lineIcons } from "@/lib/route-replay";
 
 /**
@@ -225,6 +225,16 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
         for (const run of splitRuns(seg as (typeof seg[number] & { sampled?: boolean; break?: boolean })[], (at) => (r.colorOf ? r.colorOf(at) : r.color), !!r.hideSampled)) line(run.pts, run.color, run.sampled);
       }
       const end = (p: { lat: number; lng: number }, text: string) => new google.maps.Marker({ map, position: p, zIndex: 45, clickable: false, title: text === "S" ? (r.startTitle ?? `${r.label} · Start`) : (r.endTitle ?? `${r.label} · End`), icon: text === "S" ? START_ICON() : END_ICON(r.endTone ?? "stop") });
+      // A recorded point with no line through it (alone between GPS gaps) still gets a small dot, so no accepted point is invisible.
+      // Skipped where the selected route already marks every sample, and where a Start / End marker stands.
+      if (!(sel && r.pointMarkers !== false)) {
+        for (const p of undrawnPoints(r.points as (typeof r.points[number] & { estimated?: boolean; episodeId?: string | null })[], gapMs, !!r.hideSampled)) {
+          if ([r.start, r.end].some((m) => m && m.lat === p.lat && m.lng === p.lng)) continue;
+          objs.push(new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 18, clickable: true,
+            title: `${r.label} · ${new Date(p.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST · ±${Math.round(p.accuracy)} m · recorded GPS point (no line: GPS gap before and after)`,
+            icon: { path: google.maps.SymbolPath.CIRCLE, scale: 5, fillColor: r.color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } }));
+        }
+      }
       if (r.start) objs.push(end(r.start, "S"));
       if (r.end) objs.push(end(r.end, "E"));
       if (sel) {

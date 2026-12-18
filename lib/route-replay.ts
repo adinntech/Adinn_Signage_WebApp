@@ -161,11 +161,14 @@ export interface RouteEntryInput {
   points: DrawnPoint[];
   /** Recorded (not estimated) first / last point times of the entry. */
   startAt: string | null; endAt: string | null;
+  /** Accepted GPS points of this entry (recorded samples of its day, each counted once). Optional: older callers show "—". */
+  pointCount?: number;
 }
 export interface RouteEntry extends LoadedRow {
   groupKey: string; sessionId: string; dayKey: string; dateLabel: string;
   routeType: RouteEntryInput["routeType"]; color: string; dashed: boolean; mode: RouteMode;
   startAt: string | null; endAt: string | null;
+  pointCount?: number;
 }
 export function routeEntry(i: RouteEntryInput): RouteEntry {
   const model = buildReplayModel([{ color: i.color, points: i.points }]);
@@ -177,7 +180,7 @@ export function routeEntry(i: RouteEntryInput): RouteEntry {
     travelM: i.travelM, travelApproximate: i.travelApproximate, roadNote, partial,
     durationMs: i.durationMs, fullSessionNote: true, status: i.status,
     model, playable: model.totalM > 0, endpoints: endpointsOf(model),
-    routeType: i.routeType, color: i.color, dashed: i.dashed, mode: i.mode, startAt: i.startAt, endAt: i.endAt,
+    routeType: i.routeType, color: i.color, dashed: i.dashed, mode: i.mode, startAt: i.startAt, endAt: i.endAt, ...(i.pointCount != null ? { pointCount: i.pointCount } : {}),
   };
 }
 /** Totals: distance of every listed entry (legs partition their route, so nothing is counted twice); each SESSION's time once. */
