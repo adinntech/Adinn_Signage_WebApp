@@ -4,6 +4,7 @@ import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } f
 import { api, apiBlob, saveBlob } from "@/lib/api";
 import { answersScope, loadRoads, planTotals, ROAD_MAX_SESSIONS, ROAD_READ_OPTIONS, roadKey, type RoadPlan } from "@/lib/road-scope";
 import { qs } from "./common";
+import { isOpen, type CaptureRequestView } from "@/lib/capture-status";
 
 /**
  * Recce Sessions + live GPS tracking of ONE project (Recce Operations / Coordinator / Client Servicing read, Operations / Coordinator
@@ -240,6 +241,23 @@ export interface LiveView { generatedAt: string; staleAfterMinutes: number; pers
 export const useLiveView = (projectId: string | null, shopId?: string | null) =>
   useQuery({ queryKey: [KEY, "live", projectId, shopId ?? null], queryFn: () => api<LiveView>(`${B(projectId!)}/live${qs({ shopId })}`), enabled: !!projectId, refetchInterval: 30_000, placeholderData: keepPreviousData });
 
+export function useLatestCapture(projectId: string | undefined, sessionId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: [KEY, "capture", projectId, sessionId], enabled: enabled && !!projectId && !!sessionId,
+    queryFn: () => api<{ request: CaptureRequestView | null }>(`${B(projectId!)}/sessions/${sessionId}/capture-requests/latest`).then((d) => d.request),
+    // Polled only while a request is open; otherwise it is read once and after an explicit request.
+    refetchInterval: (q) => (isOpen(q.state.data) ? 4_000 : false),
+  });
+}
+
+export function useRequestCapture(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) => api<CaptureRequestView>(`${B(projectId)}/sessions/${sessionId}/capture-requests`, { method: "POST" }),
+    onSettled: (_d, _e, sessionId) => { qc.invalidateQueries({ queryKey: [KEY, "capture", projectId, sessionId] }); qc.invalidateQueries({ queryKey: [KEY] }); },
+  });
+}
+
 export function useForceEnd(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -258,6 +276,8 @@ export interface OverallSession {
   start: { lat: number; lng: number; accuracy: number } | null; end: { lat: number; lng: number; accuracy: number } | null;
   distanceM: number; acceptedPoints: number; skippedPoints: number; skippedBy: { invalid: number; poorAccuracy: number; duplicate: number; jump: number };
   stationaryMs: number; missingIntervals: { from: string; to: string; ms: number }[];
+  /** ON_DEMAND (Operations "Current Location") readings: map and history only, never part of route, distance, travel or stationary figures. */
+  manualPoints?: { id: string; at: string; lat: number; lng: number; accuracy: number; quality: string | null; syncStatus: "ON_TIME" | "DELAYED"; requestId: string | null }[];
   points: { at: string; lat: number; lng: number; accuracy: number; source: string; legM: number; quality: "PREFERRED" | "ACCEPTABLE" | "LOW" | null; sync: "ON_TIME" | "DELAYED" }[];
   lastLocation: { lat: number; lng: number; accuracy: number; at: string | null; stale: boolean; live: boolean } | null;
   tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null };

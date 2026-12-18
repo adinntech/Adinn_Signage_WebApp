@@ -2,6 +2,8 @@
 
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Maximize, OctagonX } from "lucide-react";
+import { CurrentLocationButton } from "./current-location";
+import { manualTitle } from "@/lib/capture-status";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/states";
@@ -55,6 +57,22 @@ const MapBlock = memo(function MapBlock(props: React.ComponentProps<typeof Track
  * Days | Load Estimated Route) narrows what is drawn; each person + session + IST day is one route group with its own stable colour,
  * listed in the Loaded Routes table below the map (with its Start / End route replay) once its estimated road route is loaded.
  */
+/** Manual (ON_DEMAND) readings of the sessions on screen as map markers; separate from every route and figure. */
+function manualMarkers(sessions: OverallSession[]) {
+  return sessions.flatMap((s) => (s.manualPoints ?? []).map((p) => ({ id: p.id, lat: p.lat, lng: p.lng, title: manualTitle(p, s.person.name, fmtAt) })));
+}
+
+/** What the line styles and the manual marker mean (dashed = Live Track only). */
+function MapLegend() {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4B5563]" aria-label="Map legend">
+      <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#2563EB" strokeWidth="3" strokeDasharray="5 4" /></svg>Live Tracking (dashed)</span>
+      <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#2563EB" strokeWidth="3" /></svg>Recorded GPS (solid)</span>
+      <span className="flex items-center gap-1"><svg width="14" height="14" viewBox="-12 -12 24 24" aria-hidden><path d="M 0,-11 11,0 0,11 -11,0 z" fill="#7C3AED" stroke="#fff" strokeWidth="2" /></svg>Manual capture (Current Location)</span>
+    </span>
+  );
+}
+
 export function OverallTracking({ projectId, projectCode, filters, personName, canForceEnd, onBack, onOpenShop }: { projectId: string; projectCode: string; onOpenShop?: (siteId: string, siteCode: string | null) => void; filters: SessionFilters; personName: string | null; canForceEnd: boolean; onBack: () => void }) {
   // Force End from the Live Track panel (Operations / Coordinator; the server checks the role and the project scope again).
   const force = useForceEnd(projectId);
@@ -403,6 +421,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       {hideMain ? null : <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => issue("fit")}><Maximize className="size-4" aria-hidden />Fit all</Button>
+          <MapLegend />
           {viewLabel || liveOn ? <span role="status" className="rounded-full bg-[#F3F6FB] px-3 py-1 text-xs font-semibold text-[#102449]">{liveOn ? "Live Track — recorded GPS only" : viewLabel}</span> : null}
           {single && split?.unsplitReason && modeCount.road > 0 ? <span className="text-[11px] text-[#6B7280]">Shown as one complete route: Outbound / Return not separated ({JOURNEY_REASON_TEXT[split.unsplitReason]}).</span> : null}
         </div>
@@ -412,7 +431,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           </p>
         ) : null}
         <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
+          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
           {segment && (!dayKey || segment.date === dayKey) && !stay && !shop ? (
             <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]"><div className="pointer-events-auto"><SegmentCard d={segment} onClose={() => setSeg(null)} /></div></div>
           ) : null}
@@ -437,7 +456,8 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
                     <p className="font-semibold text-[#111827]"><span className="mr-1.5 inline-block size-2.5 rounded-full align-middle" style={{ background: colorOf(groupKey(personKeyOf(s.person), s.id, last ? dayKeyIST(last.at) : "")).color }} aria-hidden />{labelOf(s)} · {s.person.type === "VENDOR" ? "Vendor" : "In-house"}{s.person.vendorName ? ` (${s.person.vendorName})` : ""} · Active</p>
                     <p>Started {istText(s.startedAt)} IST · Tracking: {s.tracking.health === "TRACKING" && !s.lastLocation?.stale ? "On time" : `Delayed / stale GPS (${s.tracking.health.toLowerCase()})`}</p>
                     {first && last ? <p>{pts.length} GPS point{pts.length === 1 ? "" : "s"} · last update {istText(last.at)} IST ({last.lat.toFixed(5)}, {last.lng.toFixed(5)})</p> : <p>Waiting for first GPS update</p>}</div>
-                    {canForceEnd && s.status === "ACTIVE" ? <Button className="shrink-0 border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2]" variant="outline" size="sm" onClick={() => { force.reset(); setForceId(s.id); }}><OctagonX className="size-4" aria-hidden />Force End</Button> : null}
+                    <div className="flex shrink-0 items-start gap-2">{canForceEnd && s.status === "ACTIVE" ? <CurrentLocationButton projectId={projectId} sessionId={s.id} /> : null}
+                    {canForceEnd && s.status === "ACTIVE" ? <Button className="shrink-0 border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2]" variant="outline" size="sm" onClick={() => { force.reset(); setForceId(s.id); }}><OctagonX className="size-4" aria-hidden />Force End</Button> : null}</div>
                   </div>
                 );
               })}

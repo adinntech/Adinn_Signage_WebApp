@@ -67,6 +67,8 @@ interface Props {
   onMap?: (map: google.maps.Map) => void;
   /** Draws the static routes faint while a playback reveals the travelled path on top (no map recreation, no view change). */
   faded?: boolean;
+  /** Manual (ON_DEMAND) readings: a distinct violet diamond with an "M" and its own title, never part of any line. */
+  manual?: { id: string; lat: number; lng: number; title: string }[];
   stationary?: MapStationary[];
   onPickStationary?: (id: string) => void;
   /** Every accepted recorded GPS point of the selection (independent of cleaning / gaps / road). Overlapping ones are clustered with a count. */
@@ -77,6 +79,7 @@ interface Props {
   onClusters?: (c: RecordedCluster[]) => void;
 }
 const NO_STATIONARY: MapStationary[] = [];
+const NO_MANUAL: { id: string; lat: number; lng: number; title: string }[] = [];
 
 const GROUP_M = 20; // shops closer than this share one marker (a count); clicking it lets the user choose
 const key = (n: number) => n.toFixed(6);
@@ -90,7 +93,7 @@ function near(a: MapShop, b: MapShop) {
 const NO_ROUTES: MapRoute[] = [];
 const NO_RECORDED: RecordedPoint[] = [];
 
-function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, stationary = NO_STATIONARY, onPickStationary, recorded = NO_RECORDED, recordedKey = "", onClusters }: Props) {
+function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, manual = NO_MANUAL, stationary = NO_STATIONARY, onPickStationary, recorded = NO_RECORDED, recordedKey = "", onClusters }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
@@ -111,6 +114,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
   const clustersCb = useRef(onClusters);
   useEffect(() => { clustersCb.current = onClusters; });
   const pickers = useRef({ onPickPerson, onPickShop, onPickStationary });
+  const manualObjs = useRef(new Map<string, { sig: string; marker: google.maps.Marker }>());
   const stayObjs = useRef(new Map<string, { sig: string; objs: { setMap: (m: google.maps.Map | null) => void }[] }>());
   const handled = useRef(-1);
   const fitted = useRef(false);
@@ -356,6 +360,22 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     map.fitBounds(b, 60);
     google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > 17) map.setZoom(17); });
   }, [map, recorded, recordedKey]);
+
+  // Manual readings: one marker per id, redrawn only when its own data changed.
+  useEffect(() => {
+    if (!map) return;
+    const seen = new Set<string>();
+    for (const p of manual) {
+      seen.add(p.id);
+      const sig = `${key(p.lat)}|${key(p.lng)}|${p.title}`;
+      const cur = manualObjs.current.get(p.id);
+      if (cur?.sig === sig) continue;
+      cur?.marker.setMap(null);
+      const marker = new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 50, title: p.title, label: { text: "M", color: "#fff", fontSize: "10px", fontWeight: "700" }, icon: { path: "M 0,-11 11,0 0,11 -11,0 z", scale: 1, fillColor: "#7C3AED", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } });
+      manualObjs.current.set(p.id, { sig, marker });
+    }
+    for (const [id, v] of manualObjs.current) if (!seen.has(id)) { v.marker.setMap(null); manualObjs.current.delete(id); }
+  }, [map, manual]);
 
   // Stationary locations: created once per id; redrawn only when their own data changed.
   useEffect(() => {
