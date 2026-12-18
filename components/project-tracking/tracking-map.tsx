@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
+import { edgeZone } from "@/lib/map-scroll-zones";
 import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/allocation/google-map-view";
 import { routeMarkerPoints, segmentsOf, splitRuns, undrawnPoints } from "@/lib/tracking-playback";
 import { lineIcons } from "@/lib/route-replay";
@@ -91,6 +92,7 @@ const NO_RECORDED: RecordedPoint[] = [];
 
 function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, stationary = NO_STATIONARY, onPickStationary, recorded = NO_RECORDED, recordedKey = "", onClusters }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [error, setError] = useState<string | null>(null);
   const personMarkers = useRef(new Map<string, { m: google.maps.Marker; sig: string }>());
@@ -268,6 +270,39 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     for (const [id, v] of multi.current) if (!seen.has(id)) { v.objs.forEach((o) => o.setMap(null)); multi.current.delete(id); }
   }, [map, routes, selectedRouteId, gapMs, faded, recorded.length]);
 
+  // Scroll zones: the left and right 10% of the map hand wheel / touch scrolling to the PAGE; the middle 80% is the map (greedy: wheel zooms,
+  // drag pans). Capture-phase listeners keep the events away from Google's handlers only in the edge zones; map controls and markers still click.
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const inEdge = (clientX: number) => { const r = el.getBoundingClientRect(); return edgeZone(clientX - r.left, r.width) !== "map"; };
+    const onWheel = (e: WheelEvent) => { if (inEdge(e.clientX)) e.stopPropagation(); }; // not prevented: the browser scrolls the page
+    const onDown = (e: Event) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.("button, [role=button], .gm-control-active, .gmnoprint, .gm-style-mtc")) return; // controls keep working
+      const x = (e as MouseEvent).clientX;
+      if (typeof x === "number" && inEdge(x)) e.stopPropagation();
+    };
+    // Touch: the map ignores a touch that starts in an edge; the page is scrolled by hand (the map element does not allow native panning).
+    let last: number | null = null, scroller: HTMLElement | null = null;
+    const scrollParent = () => { for (let n = el.parentElement; n; n = n.parentElement) { const o = getComputedStyle(n).overflowY; if ((o === "auto" || o === "scroll") && n.scrollHeight > n.clientHeight) return n; } return (document.scrollingElement as HTMLElement | null); };
+    const onTouchStart = (e: TouchEvent) => { const t = e.touches[0]; if (t && inEdge(t.clientX)) { e.stopPropagation(); last = t.clientY; scroller = scrollParent(); } else last = null; };
+    const onTouchMove = (e: TouchEvent) => { const t = e.touches[0]; if (last === null || !t) return; e.stopPropagation(); scroller?.scrollBy({ top: last - t.clientY }); last = t.clientY; };
+    const onTouchEnd = () => { last = null; };
+    el.addEventListener("wheel", onWheel, { capture: true, passive: true });
+    for (const n of ["mousedown", "pointerdown", "dblclick"]) el.addEventListener(n, onDown, { capture: true });
+    el.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
+    el.addEventListener("touchmove", onTouchMove, { capture: true, passive: true });
+    el.addEventListener("touchend", onTouchEnd, { capture: true });
+    return () => {
+      el.removeEventListener("wheel", onWheel, { capture: true });
+      for (const n of ["mousedown", "pointerdown", "dblclick"]) el.removeEventListener(n, onDown, { capture: true });
+      el.removeEventListener("touchstart", onTouchStart, { capture: true });
+      el.removeEventListener("touchmove", onTouchMove, { capture: true });
+      el.removeEventListener("touchend", onTouchEnd, { capture: true });
+    };
+  }, []);
+
   // Recorded GPS layer: every accepted point, clustered by screen distance (presentation only; stored coordinates are never moved).
   useEffect(() => {
     if (!map) return;
@@ -375,7 +410,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
 
   if (!GOOGLE_BROWSER_KEY) return <div role="status" className="flex items-center justify-center rounded-xl border border-border bg-muted/40 p-6 text-sm text-muted-foreground" style={{ height }}>The live map needs the Google Maps browser key (NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY).</div>;
   return (
-    <div className="relative" style={{ height }}>
+    <div ref={wrap} className="relative" style={{ height }}>
       <div ref={box} className="size-full rounded-xl" role="application" aria-label="Live tracking map" />
       {error ? <p className="absolute inset-x-2 top-2 rounded-lg bg-[#FEF2F2] p-2 text-xs text-[#B91C1C]">{error}</p> : null}
     </div>
