@@ -216,7 +216,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
         if (seg.length < 2) continue;
         // A run of segments with the same day colour and the same kind; a pair the road service could not resolve (`sampled`) is dashed.
         const line = (pts: typeof seg, color: string, sampled: boolean) => {
-          const dashed = !!r.dashed || sampled; // the colour-exhausted variant, or an unmatched chord
+          const dashed = !!r.dashed; // dashed ONLY for Live Track (the caller sets it); historical / cleaned / road / unmatched chords are solid
           const icons = lineIcons({ dashed, arrows: !!r.arrows && !sampled, faded, arrowPath: google.maps.SymbolPath.FORWARD_CLOSED_ARROW });
           const pl = new google.maps.Polyline({ map, path: pts.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: color, strokeOpacity: dashed ? 0 : faded ? 0.25 : 0.9, strokeWeight: r.arrows && !sampled ? 5 : sel ? 6 : 4, clickable: true, zIndex: sel ? 8 : 5, ...(icons.length ? { icons: icons as unknown as google.maps.IconSequence[] } : {}) });
           // Click -> the nearer drawn piece (two consecutive vertices): its middle time lies inside exactly one recorded pair.

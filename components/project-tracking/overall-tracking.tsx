@@ -157,7 +157,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     const ends = recordedEnds(l.shown);
     return routeEntry({ id: l.id, groupKey: x.g.key, sessionId: x.g.sessionId, dayKey: x.g.day, personName: x.g.personName, sessionLabel: x.g.sessionLabel, status: x.s.status, durationMs: x.s.durationMs,
       routeType: l.kind === "Outbound" || l.kind === "Return" ? l.kind : single ? "Complete Route" : x.mode === "ROAD" ? "Estimated Road Route" : "Cleaned GPS",
-      color: l.color, dashed: l.dashed, mode: x.mode, travelM: x.split ? runsDistanceM(segmentsOf(l.base, GAP_MS)) : x.serverM, travelApproximate: false, road: x.rs, points: l.shown,
+      color: l.color, dashed: false, mode: x.mode, travelM: x.split ? runsDistanceM(segmentsOf(l.base, GAP_MS)) : x.serverM, travelApproximate: false, road: x.rs, points: l.shown,
       startAt: ends.start?.at ?? null, endAt: ends.end?.at ?? null,
       // Recorded samples of this day only (a run may start with the previous day's last point, which belongs to that day's row).
       pointCount: new Set(l.base.filter((p) => !(p as { estimated?: boolean }).estimated && dayKeyIST(p.at) === x.g.day).map((p) => p.at)).size });
@@ -180,7 +180,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         const ends = recordedEnds(l.shown);
         const isFirst = first.get(x.g.sessionId) === x.g.key && i === 0, isLast = last.get(x.g.sessionId) === x.g.key && i === x.legs.length - 1;
         const alone = focusId === l.id;
-        out.push({ id: l.id, color: l.color, dashed: l.dashed, label: `${who} · ${x.g.dayLabel}${l.kind ? ` · ${l.kind}` : ""}`, points: l.shown, arrows: x.mode === "ROAD" && !liveOn,
+        out.push({ id: l.id, color: l.color, dashed: liveOn, label: `${who} · ${x.g.dayLabel}${l.kind ? ` · ${l.kind}` : ""}`, points: l.shown, arrows: x.mode === "ROAD" && !liveOn,
           // A session whose last day holds a single recorded point still gets its End there (never on another day's point).
           start: alone || isFirst ? ends.start : null, end: alone || isLast ? (ends.end ?? (isFirst ? null : ends.start)) : null,
           startTitle: liveOn && ends.start ? `Start · ${who} · ${istText(ends.start.at)} IST` : `${x.mode === "ROAD" ? "Displayed route" : "Recorded GPS"} start · ${who}`,
