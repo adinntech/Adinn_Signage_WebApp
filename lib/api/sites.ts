@@ -221,6 +221,7 @@ function useSiteMutation<V, R>(pid: string, fn: (v: V) => Promise<R>) {
     mutationFn: fn,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: sitesKey(pid) });
+      qc.invalidateQueries({ queryKey: ["cost", pid] });
       qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
@@ -242,6 +243,8 @@ export function useUpdateSite(pid: string) {
         old ? { ...old, data: old.data.map((s) => (s._id === res.site._id ? { ...s, ...res.site } : s)) } : old,
       );
       qc.invalidateQueries({ queryKey: sitesKey(pid) });
+      // The planner keeps its own copy of every shop's address and map pin; an edited address must reach it too.
+      qc.invalidateQueries({ queryKey: ["cost", pid] });
     },
   });
 }
