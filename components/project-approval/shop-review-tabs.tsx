@@ -39,7 +39,7 @@ export interface ReviewCtx {
 
 const num = (v?: number | null) => (v == null ? "-" : String(Math.round(v * 100) / 100));
 const MEASURE_FIELDS = ["name", "width", "height", "unit", "quantity"] as const;
-const changedFields = (a: Board | undefined, b: Board) => (a ? MEASURE_FIELDS.filter((f) => (a[f] ?? null) !== (b[f] ?? null)) : []);
+const changedFields = (a: Pick<Board, (typeof MEASURE_FIELDS)[number]> | undefined, b: Pick<Board, (typeof MEASURE_FIELDS)[number]>) => (a ? MEASURE_FIELDS.filter((f) => (a[f] ?? null) !== (b[f] ?? null)) : []);
 const rejectedCount = (list: ItemReview[], stage: ReviewStage) => list.filter((i) => i.stage === stage && i.decision === "REJECTED").length;
 
 /* ------------------------------------------------ overview ------------------------------------------------ */

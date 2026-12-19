@@ -414,7 +414,7 @@ function Editor({ data, orderId, withEmail, step }: { data: QuotationState; orde
                 <Field label={step ? "Company Name" : "Client Name"} htmlFor="rc-client" hint={lockedClient ? "From the client details" : "Auto-filled"}>
                   <div className="relative">
                     <Building2 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                    <Input id="rc-client" value={data.clientName} readOnly {...(lockedClient ? LOCKED_PROPS : {})} className={cn("pl-9", lockedClient && LOCKED)} />
+                    <Input id="rc-client" value={data.clientName} {...(lockedClient ? LOCKED_PROPS : { readOnly: true })} className={cn("pl-9", lockedClient && LOCKED)} />
                   </div>
                 </Field>
                 )}

@@ -20,12 +20,13 @@ export function ApproverDashboard({ stage }: { stage: "HEAD" | "CMD" }) {
   const Icon = stage === "HEAD" ? UserCheck : Crown;
   const title = stage === "HEAD" ? "Operation Head" : "CMD";
   const mine: QueueTab = stage === "HEAD" ? "pending" : "cmd";
-  const cards: { tab: QueueTab; icon: LucideIcon; tone: string; lines?: number; amount?: number }[] = [
+  type Card = { tab: QueueTab; icon: LucideIcon; tone: string; lines?: number; amount?: number };
+  const cards = ([
     { tab: "pending", icon: Clock, tone: "text-approval", lines: s.data?.lines.pendingHead, amount: s.data?.amounts.pendingHead },
     { tab: "cmd", icon: Crown, tone: "text-royal", lines: s.data?.lines.pendingCmd, amount: s.data?.amounts.pendingCmd },
     { tab: "approved", icon: CheckCircle2, tone: "text-finance", lines: s.data?.lines.approved, amount: s.data?.amounts.approved },
     { tab: "rejected", icon: XCircle, tone: "text-loss", lines: s.data?.lines.rejected },
-  ].filter((c) => stage === "HEAD" || c.tab !== "pending");
+  ] as Card[]).filter((c) => stage === "HEAD" || c.tab !== "pending");
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <header className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#dbe6fb] bg-gradient-to-r from-[#EEF4FF] to-[#F8FAFF] px-5 py-4 text-navy shadow-soft">

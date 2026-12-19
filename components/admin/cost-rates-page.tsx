@@ -63,7 +63,7 @@ export function CostRatesPage() {
       if (v.trim() === "" || !(Number(v) >= 0)) e[k] = "Enter a number, 0 or more";
       else body[k] = Number(v);
     }
-    const num = (k: keyof CostRates) => body[k] ?? rates[k];
+    const num = (k: keyof CostRates) => body[k] ?? rates?.[k] ?? 0;
     if (num("vendorFarRatePerShop") < num("vendorRatePerShop")) e.vendorFarRatePerShop = "The far price cannot be lower than the standard price";
     if (num("thresholdPerShop") < num("vendorRatePerShop")) e.thresholdPerShop = "The limit cannot be below the vendor price";
     setErrors(e);
