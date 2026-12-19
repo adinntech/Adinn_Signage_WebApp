@@ -111,7 +111,8 @@ export function SalesManagerCard({ w }: { w: Workspace }) {
 
 const sizeOf = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-export function RecceReports({ id }: { id: string }) {
+/** `compact`: small panel version (shop marker card on the map): smaller type, name under the title, no outer card chrome. */
+export function RecceReports({ id, compact = false }: { id: string; compact?: boolean }) {
   const q = useSubmissionReports(id);
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -125,6 +126,42 @@ export function RecceReports({ id }: { id: string }) {
   };
   const closeView = () => { if (view) URL.revokeObjectURL(view.url); setView(null); };
   const list = q.data ?? [];
+  const modal = view ? (
+    <Modal open onOpenChange={(o) => !o && closeView()} className="h-[90dvh] max-w-5xl" title={`V${view.r.versionNo} · ${view.r.scope === "SHOP" ? "Shop report" : view.r.scope}`} description={view.r.name}
+      headerAction={<Button size="sm" variant="outline" loading={busy === `${view.r.id}:true`} onClick={() => run(view.r, true)}><Download className="size-3.5" aria-hidden /> Download</Button>}>
+      <iframe src={view.url} title={view.r.name} className="h-full min-h-[60dvh] w-full rounded-lg border border-[#EEF0F3]" />
+    </Modal>
+  ) : null;
+  if (compact) {
+    return (
+      <section className="rounded-xl border border-[#EEF0F3] p-2.5" aria-label="Recce Report PDF">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#102449]"><FileText className="size-4" style={{ color: RED }} aria-hidden />Recce Report PDF{list.length ? ` (${list.length})` : ""}</h3>
+        {q.isLoading ? <p className="mt-1 text-xs text-[#6B7280]">Loading reports…</p>
+          : q.isError ? <p className="mt-1 text-xs text-[#B91C1C]">{errorMessage(q.error)}</p>
+          : !list.length ? <p className="mt-1 text-xs text-[#6B7280]">No report PDF yet. The phone uploads it after the recce is submitted.</p>
+          : (
+            <ul className="mt-1.5 space-y-1.5">
+              {list.map((r) => (
+                <li key={r.id} className="flex items-center gap-2 rounded-lg border border-[#EEF0F3] bg-white px-2 py-1.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-[#111827]">
+                      <span className="rounded bg-[#111827] px-1 py-px text-[10px] font-bold text-white">V{r.versionNo}</span>
+                      <span className="truncate">{r.scope === "SHOP" ? "Shop report" : r.scope} · {r.lang === "ta" ? "Tamil" : "English"}</span>
+                    </p>
+                    <p className="truncate text-[11px] text-[#6B7280]" title={r.name}>{r.name}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" loading={busy === `${r.id}:false`} onClick={() => run(r, false)}><ExternalLink className="size-3" aria-hidden /> View</Button>
+                    <Button size="sm" variant="outline" className="h-7 px-2" loading={busy === `${r.id}:true`} onClick={() => run(r, true)} aria-label={`Download ${r.name}`}><Download className="size-3" aria-hidden /></Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        {modal}
+      </section>
+    );
+  }
   return (
     <Card icon={FileText} title={`Recce Report PDF${list.length ? ` (${list.length})` : ""}`}>
       {q.isLoading ? <p className="text-xs text-[#6B7280]">Loading reports…</p>

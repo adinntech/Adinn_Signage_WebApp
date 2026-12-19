@@ -1,10 +1,11 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
+import { edgeZone } from "@/lib/map-scroll-zones";
 import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/allocation/google-map-view";
 import { routeMarkerPoints, segmentsOf, splitRuns, undrawnPoints } from "@/lib/tracking-playback";
 import { lineIcons } from "@/lib/route-replay";
-import { clusterByPixel, pointLines, type RecordedCluster, type RecordedPoint } from "@/lib/recorded-points";
+import { clusterWithAreas, pointLines, type RecordedCluster, type RecordedPoint } from "@/lib/recorded-points";
 
 /**
  * The Project Live Tracking map. One map instance for the whole screen: it is created once, markers and the route line are updated in
@@ -66,6 +67,8 @@ interface Props {
   onMap?: (map: google.maps.Map) => void;
   /** Draws the static routes faint while a playback reveals the travelled path on top (no map recreation, no view change). */
   faded?: boolean;
+  /** Manual (ON_DEMAND) readings: a distinct violet diamond with an "M" and its own title, never part of any line. */
+  manual?: { id: string; lat: number; lng: number; title: string }[];
   stationary?: MapStationary[];
   onPickStationary?: (id: string) => void;
   /** Every accepted recorded GPS point of the selection (independent of cleaning / gaps / road). Overlapping ones are clustered with a count. */
@@ -76,6 +79,7 @@ interface Props {
   onClusters?: (c: RecordedCluster[]) => void;
 }
 const NO_STATIONARY: MapStationary[] = [];
+const NO_MANUAL: { id: string; lat: number; lng: number; title: string }[] = [];
 
 const GROUP_M = 20; // shops closer than this share one marker (a count); clicking it lets the user choose
 const key = (n: number) => n.toFixed(6);
@@ -89,8 +93,9 @@ function near(a: MapShop, b: MapShop) {
 const NO_ROUTES: MapRoute[] = [];
 const NO_RECORDED: RecordedPoint[] = [];
 
-function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, stationary = NO_STATIONARY, onPickStationary, recorded = NO_RECORDED, recordedKey = "", onClusters }: Props) {
+function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, manual = NO_MANUAL, stationary = NO_STATIONARY, onPickStationary, recorded = NO_RECORDED, recordedKey = "", onClusters }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [error, setError] = useState<string | null>(null);
   const personMarkers = useRef(new Map<string, { m: google.maps.Marker; sig: string }>());
@@ -109,6 +114,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
   const clustersCb = useRef(onClusters);
   useEffect(() => { clustersCb.current = onClusters; });
   const pickers = useRef({ onPickPerson, onPickShop, onPickStationary });
+  const manualObjs = useRef(new Map<string, { sig: string; marker: google.maps.Marker }>());
   const stayObjs = useRef(new Map<string, { sig: string; objs: { setMap: (m: google.maps.Map | null) => void }[] }>());
   const handled = useRef(-1);
   const fitted = useRef(false);
@@ -214,7 +220,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
         if (seg.length < 2) continue;
         // A run of segments with the same day colour and the same kind; a pair the road service could not resolve (`sampled`) is dashed.
         const line = (pts: typeof seg, color: string, sampled: boolean) => {
-          const dashed = !!r.dashed || sampled; // the colour-exhausted variant, or an unmatched chord
+          const dashed = !!r.dashed; // dashed ONLY for Live Track (the caller sets it); historical / cleaned / road / unmatched chords are solid
           const icons = lineIcons({ dashed, arrows: !!r.arrows && !sampled, faded, arrowPath: google.maps.SymbolPath.FORWARD_CLOSED_ARROW });
           const pl = new google.maps.Polyline({ map, path: pts.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: color, strokeOpacity: dashed ? 0 : faded ? 0.25 : 0.9, strokeWeight: r.arrows && !sampled ? 5 : sel ? 6 : 4, clickable: true, zIndex: sel ? 8 : 5, ...(icons.length ? { icons: icons as unknown as google.maps.IconSequence[] } : {}) });
           // Click -> the nearer drawn piece (two consecutive vertices): its middle time lies inside exactly one recorded pair.
@@ -268,6 +274,39 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     for (const [id, v] of multi.current) if (!seen.has(id)) { v.objs.forEach((o) => o.setMap(null)); multi.current.delete(id); }
   }, [map, routes, selectedRouteId, gapMs, faded, recorded.length]);
 
+  // Scroll zones: the left and right 10% of the map hand wheel / touch scrolling to the PAGE; the middle 80% is the map (greedy: wheel zooms,
+  // drag pans). Capture-phase listeners keep the events away from Google's handlers only in the edge zones; map controls and markers still click.
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const inEdge = (clientX: number) => { const r = el.getBoundingClientRect(); return edgeZone(clientX - r.left, r.width) !== "map"; };
+    const onWheel = (e: WheelEvent) => { if (inEdge(e.clientX)) e.stopPropagation(); }; // not prevented: the browser scrolls the page
+    const onDown = (e: Event) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.("button, [role=button], .gm-control-active, .gmnoprint, .gm-style-mtc")) return; // controls keep working
+      const x = (e as MouseEvent).clientX;
+      if (typeof x === "number" && inEdge(x)) e.stopPropagation();
+    };
+    // Touch: the map ignores a touch that starts in an edge; the page is scrolled by hand (the map element does not allow native panning).
+    let last: number | null = null, scroller: HTMLElement | null = null;
+    const scrollParent = () => { for (let n = el.parentElement; n; n = n.parentElement) { const o = getComputedStyle(n).overflowY; if ((o === "auto" || o === "scroll") && n.scrollHeight > n.clientHeight) return n; } return (document.scrollingElement as HTMLElement | null); };
+    const onTouchStart = (e: TouchEvent) => { const t = e.touches[0]; if (t && inEdge(t.clientX)) { e.stopPropagation(); last = t.clientY; scroller = scrollParent(); } else last = null; };
+    const onTouchMove = (e: TouchEvent) => { const t = e.touches[0]; if (last === null || !t) return; e.stopPropagation(); scroller?.scrollBy({ top: last - t.clientY }); last = t.clientY; };
+    const onTouchEnd = () => { last = null; };
+    el.addEventListener("wheel", onWheel, { capture: true, passive: true });
+    for (const n of ["mousedown", "pointerdown", "dblclick"]) el.addEventListener(n, onDown, { capture: true });
+    el.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
+    el.addEventListener("touchmove", onTouchMove, { capture: true, passive: true });
+    el.addEventListener("touchend", onTouchEnd, { capture: true });
+    return () => {
+      el.removeEventListener("wheel", onWheel, { capture: true });
+      for (const n of ["mousedown", "pointerdown", "dblclick"]) el.removeEventListener(n, onDown, { capture: true });
+      el.removeEventListener("touchstart", onTouchStart, { capture: true });
+      el.removeEventListener("touchmove", onTouchMove, { capture: true });
+      el.removeEventListener("touchend", onTouchEnd, { capture: true });
+    };
+  }, []);
+
   // Recorded GPS layer: every accepted point, clustered by screen distance (presentation only; stored coordinates are never moved).
   useEffect(() => {
     if (!map) return;
@@ -280,7 +319,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     if (!map) return;
     recObjs.current.forEach((m) => m.setMap(null));
     recObjs.current = [];
-    const clusters = clusterByPixel(recorded, zoom, 16);
+    const clusters = clusterWithAreas(recorded, zoom, stationary.map((s) => ({ id: s.id, lat: s.lat, lng: s.lng, radiusM: s.radiusM })), 24);
     clustersCb.current?.(clusters);
     const open = (c: RecordedCluster, at: google.maps.Marker) => {
       info.current?.close();
@@ -311,7 +350,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       recObjs.current.push(m);
     }
     return () => { recObjs.current.forEach((m) => m.setMap(null)); recObjs.current = []; };
-  }, [map, recorded, zoom]);
+  }, [map, recorded, zoom, stationary]);
   // The view follows the selection: fit to every recorded point (start / end and isolated points included) once per selection key.
   useEffect(() => {
     if (!map || !recorded.length || recFitKey.current === recordedKey) return;
@@ -321,6 +360,22 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     map.fitBounds(b, 60);
     google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > 17) map.setZoom(17); });
   }, [map, recorded, recordedKey]);
+
+  // Manual readings: one marker per id, redrawn only when its own data changed.
+  useEffect(() => {
+    if (!map) return;
+    const seen = new Set<string>();
+    for (const p of manual) {
+      seen.add(p.id);
+      const sig = `${key(p.lat)}|${key(p.lng)}|${p.title}`;
+      const cur = manualObjs.current.get(p.id);
+      if (cur?.sig === sig) continue;
+      cur?.marker.setMap(null);
+      const marker = new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 50, title: p.title, label: { text: "M", color: "#fff", fontSize: "10px", fontWeight: "700" }, icon: { path: "M 0,-11 11,0 0,11 -11,0 z", scale: 1, fillColor: "#7C3AED", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } });
+      manualObjs.current.set(p.id, { sig, marker });
+    }
+    for (const [id, v] of manualObjs.current) if (!seen.has(id)) { v.marker.setMap(null); manualObjs.current.delete(id); }
+  }, [map, manual]);
 
   // Stationary locations: created once per id; redrawn only when their own data changed.
   useEffect(() => {
@@ -375,7 +430,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
 
   if (!GOOGLE_BROWSER_KEY) return <div role="status" className="flex items-center justify-center rounded-xl border border-border bg-muted/40 p-6 text-sm text-muted-foreground" style={{ height }}>The live map needs the Google Maps browser key (NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY).</div>;
   return (
-    <div className="relative" style={{ height }}>
+    <div ref={wrap} className="relative" style={{ height }}>
       <div ref={box} className="size-full rounded-xl" role="application" aria-label="Live tracking map" />
       {error ? <p className="absolute inset-x-2 top-2 rounded-lg bg-[#FEF2F2] p-2 text-xs text-[#B91C1C]">{error}</p> : null}
     </div>

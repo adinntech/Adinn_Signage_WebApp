@@ -143,3 +143,19 @@ test("Live Track asks for ACTIVE sessions with the person only: session / date /
   const keys = Object.keys(liveQueryFilters("IN_HOUSE:aaa"));
   for (const bad of ["from", "to", "type", "page", "limit", "session", "day"]) assert.ok(!keys.includes(bad));
 });
+
+import { sessionsOfPerson, EVERYONE as EVERY, ALL as ALLSEL, normalizeSelection as norm, personKeyOf as pk } from "@/lib/session-selection";
+test("Session dropdown options do not shrink when a session is selected; person filter narrows them; stale selection falls back", () => {
+  const mk = (id: string, pid: string, name: string) => ({ id, person: { id: pid, name, type: "VENDOR" as const, vendorName: null } });
+  const list = [mk("s1", "p1", "PRANATHI"), mk("s2", "p2", "Deva"), mk("s3", "p2", "Deva")];
+  const ids = (sel: { person: string }) => sessionsOfPerson(list as never, sel).map((s) => s.id);
+  assert.deepEqual(ids({ person: EVERY }), ["s1", "s2", "s3"]); // independent of which session is selected
+  assert.deepEqual(ids({ person: pk(list[1]!.person) }), ["s2", "s3"]); // two sessions of one person stay separate
+  assert.deepEqual(ids({ person: pk(list[0]!.person) }), ["s1"]);
+  // selecting one session keeps the person at Everyone, so the others stay selectable
+  const sel = norm({ person: EVERY, session: "s1", day: ALLSEL }, list as never, () => []);
+  assert.equal(sel.session, "s1");
+  assert.deepEqual(ids(sel), ["s1", "s2", "s3"]);
+  // a stale session id (gone from the list) falls back to All
+  assert.equal(norm({ person: EVERY, session: "gone", day: ALLSEL }, list as never, () => []).session, ALLSEL);
+});

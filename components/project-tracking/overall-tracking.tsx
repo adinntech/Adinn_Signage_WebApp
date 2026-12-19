@@ -2,21 +2,24 @@
 
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Maximize, OctagonX } from "lucide-react";
+import { CurrentLocationButton } from "./current-location";
+import { manualTitle } from "@/lib/capture-status";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
-import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters, type ShopStatus } from "@/lib/api/recceSessions";
+import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
-import { layerSummary, pickRecorded, sameClusters, recordedPoints, type RecordedCluster } from "@/lib/recorded-points";
+import { shopPinColor } from "@/lib/shop-visit";
+import { pickRecorded, recordedPoints } from "@/lib/recorded-points";
 import { TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapShop } from "./tracking-map";
 import { useMapInstance } from "./route-playback";
 import { QueueStep, SessionToolbar } from "./session-view";
 import { LoadedRoutes } from "./loaded-routes";
 import { routeEntry, type RouteEntry, type RouteMode } from "@/lib/route-replay";
 import { JOURNEY_REASON_TEXT, splitJourneys } from "@/lib/route-journeys";
-import { advanceQueue, liveQueryFilters, ALL, assignColors, cancelQueue, groupKey, groupKeysOldestFirst, dayOptions, EMPTY_SELECTION, EVERYONE, normalizeSelection, peopleOf, personKeyOf, personOptions, queuePerson, queueValid, routeGroups, scopedSessions, sessionName, sessionOfGroup, sessionOptions, startQueue, type LoadQueue, type QueueOutcome, type Selection } from "@/lib/session-selection";
+import { sessionsOfPerson, advanceQueue, liveQueryFilters, ALL, assignColors, cancelQueue, groupKey, groupKeysOldestFirst, dayOptions, EMPTY_SELECTION, EVERYONE, normalizeSelection, peopleOf, personKeyOf, personOptions, queuePerson, queueValid, routeGroups, scopedSessions, sessionName, sessionOfGroup, sessionOptions, startQueue, type LoadQueue, type QueueOutcome, type Selection } from "@/lib/session-selection";
 import { segmentDetails } from "@/lib/tracking-segment";
 import { SegmentCard } from "./segment-card";
 import { CoverageStatus } from "./road-coverage";
@@ -33,7 +36,6 @@ function styleOf(id: string) {
   const u = h >>> 0;
   return { color: PALETTE[u % PALETTE.length]!, dashed: Math.floor(u / PALETTE.length) % 2 === 1 };
 }
-const SHOP_COLOR: Record<ShopStatus, string> = { SUBMITTED: "#16A34A", PENDING: "#F59E0B", REWORK: "#DC2626", NOT_STARTED: "#94A3B8" };
 const km = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`);
 const mins = (ms: number) => (ms < 60_000 ? "less than 1 min" : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${Math.floor(ms / 3_600_000)} h ${Math.round((ms % 3_600_000) / 60_000)} min`);
 /** Key of an explicitly loaded answer: one session for one day scope (a day and All days are separate scopes). */
@@ -56,7 +58,23 @@ const MapBlock = memo(function MapBlock(props: React.ComponentProps<typeof Track
  * Days | Load Estimated Route) narrows what is drawn; each person + session + IST day is one route group with its own stable colour,
  * listed in the Loaded Routes table below the map (with its Start / End route replay) once its estimated road route is loaded.
  */
-export function OverallTracking({ projectId, projectCode, filters, personName, canForceEnd, onBack }: { projectId: string; projectCode: string; filters: SessionFilters; personName: string | null; canForceEnd: boolean; onBack: () => void }) {
+/** Manual (ON_DEMAND) readings of the sessions on screen as map markers; separate from every route and figure. */
+function manualMarkers(sessions: OverallSession[]) {
+  return sessions.flatMap((s) => (s.manualPoints ?? []).map((p) => ({ id: p.id, lat: p.lat, lng: p.lng, title: manualTitle(p, s.person.name, fmtAt) })));
+}
+
+/** What the line styles and the manual marker mean (dashed = Live Track only). */
+function MapLegend() {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4B5563]" aria-label="Map legend">
+      <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#2563EB" strokeWidth="3" strokeDasharray="5 4" /></svg>Live Tracking (dashed)</span>
+      <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#2563EB" strokeWidth="3" /></svg>Recorded GPS (solid)</span>
+      <span className="flex items-center gap-1"><svg width="14" height="14" viewBox="-12 -12 24 24" aria-hidden><path d="M 0,-11 11,0 0,11 -11,0 z" fill="#7C3AED" stroke="#fff" strokeWidth="2" /></svg>Manual capture (Current Location)</span>
+    </span>
+  );
+}
+
+export function OverallTracking({ projectId, projectCode, filters, personName, canForceEnd, onBack, onOpenShop }: { projectId: string; projectCode: string; onOpenShop?: (siteId: string, siteCode: string | null) => void; filters: SessionFilters; personName: string | null; canForceEnd: boolean; onBack: () => void }) {
   // Force End from the Live Track panel (Operations / Coordinator; the server checks the role and the project scope again).
   const force = useForceEnd(projectId);
   const [forceId, setForceId] = useState<string | null>(null);
@@ -158,7 +176,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     const ends = recordedEnds(l.shown);
     return routeEntry({ id: l.id, groupKey: x.g.key, sessionId: x.g.sessionId, dayKey: x.g.day, personName: x.g.personName, sessionLabel: x.g.sessionLabel, status: x.s.status, durationMs: x.s.durationMs,
       routeType: l.kind === "Outbound" || l.kind === "Return" ? l.kind : single ? "Complete Route" : x.mode === "ROAD" ? "Estimated Road Route" : "Cleaned GPS",
-      color: l.color, dashed: l.dashed, mode: x.mode, travelM: x.split ? runsDistanceM(segmentsOf(l.base, GAP_MS)) : x.serverM, travelApproximate: false, road: x.rs, points: l.shown,
+      color: l.color, dashed: false, mode: x.mode, travelM: x.split ? runsDistanceM(segmentsOf(l.base, GAP_MS)) : x.serverM, travelApproximate: false, road: x.rs, points: l.shown,
       startAt: ends.start?.at ?? null, endAt: ends.end?.at ?? null,
       // Recorded samples of this day only (a run may start with the previous day's last point, which belongs to that day's row).
       pointCount: new Set(l.base.filter((p) => !(p as { estimated?: boolean }).estimated && dayKeyIST(p.at) === x.g.day).map((p) => p.at)).size });
@@ -181,7 +199,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         const ends = recordedEnds(l.shown);
         const isFirst = first.get(x.g.sessionId) === x.g.key && i === 0, isLast = last.get(x.g.sessionId) === x.g.key && i === x.legs.length - 1;
         const alone = focusId === l.id;
-        out.push({ id: l.id, color: l.color, dashed: l.dashed, label: `${who} · ${x.g.dayLabel}${l.kind ? ` · ${l.kind}` : ""}`, points: l.shown, arrows: x.mode === "ROAD" && !liveOn,
+        out.push({ id: l.id, color: l.color, dashed: liveOn, label: `${who} · ${x.g.dayLabel}${l.kind ? ` · ${l.kind}` : ""}`, points: l.shown, arrows: x.mode === "ROAD" && !liveOn,
           // A session whose last day holds a single recorded point still gets its End there (never on another day's point).
           start: alone || isFirst ? ends.start : null, end: alone || isLast ? (ends.end ?? (isFirst ? null : ends.start)) : null,
           startTitle: liveOn && ends.start ? `Start · ${who} · ${istText(ends.start.at)} IST` : `${x.mode === "ROAD" ? "Displayed route" : "Recorded GPS"} start · ${who}`,
@@ -228,7 +246,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   }, [analysed, stays, pickStay]);
   const persons = useMemo<MapPerson[]>(() => inScope.filter((s) => s.lastLocation && s.status === "ACTIVE").map((s) => ({ id: s.id, name: s.person.name, color: styleOf(s.id).color, lat: s.lastLocation!.lat, lng: s.lastLocation!.lng, accuracy: s.lastLocation!.accuracy, stale: !s.lastLocation!.live, live: s.lastLocation!.live, interrupted: s.tracking.health === "INTERRUPTED" })), [inScope]);
   const shopRows = live.data?.shops;
-  const shops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: SHOP_COLOR[x.status] })), [shopRows]);
+  const shops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: shopPinColor(x) })), [shopRows]);
   const shop: LiveShop | null = shopRows?.find((x) => x.id === shopId) ?? null;
   // A person marker (route id = session id) chooses that person's session; the day stays when it still applies.
   const pickRoute = useCallback((id: string) => { const s = list.find((x) => x.id === id); if (s) choose({ person: personKeyOf(s.person), session: s.id, day: rawSel.day }); }, [list, choose, rawSel.day]);
@@ -276,8 +294,6 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     scopedList.map((s) => ({ id: s.id, personName: s.person.name, sessionLabel: sessionName(s), points: s.points })), dayKey,
     (sid, day) => { const s = scopedList.find((x) => x.id === sid); return s ? colorOf(groupKey(personKeyOf(s.person), s.id, day)).color : "#2563EB"; }), [scopedList, dayKey, colorOf]);
   const recorded = pickRecorded(recordedAll.points, liveOn, focusSid, focusDay);
-  const [clusters, setClusters] = useState<RecordedCluster[]>([]);
-  const summary = useMemo(() => layerSummary(recorded, clusters), [recorded, clusters]);
   const serverThinned = useMemo(() => scopedList.reduce((n, s) => n + Math.max(0, s.acceptedPoints - s.points.length), 0), [scopedList]);
 
   const toolbarPeople = useMemo(() => personOptions(list), [list]);
@@ -406,33 +422,17 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       {hideMain ? null : <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => issue("fit")}><Maximize className="size-4" aria-hidden />Fit all</Button>
+          <MapLegend />
           {viewLabel || liveOn ? <span role="status" className="rounded-full bg-[#F3F6FB] px-3 py-1 text-xs font-semibold text-[#102449]">{liveOn ? "Live Track — recorded GPS only" : viewLabel}</span> : null}
           {single && split?.unsplitReason && modeCount.road > 0 ? <span className="text-[11px] text-[#6B7280]">Shown as one complete route: Outbound / Return not separated ({JOURNEY_REASON_TEXT[split.unsplitReason]}).</span> : null}
         </div>
-        {!liveOn && recorded.length ? (
-          <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[#EEF0F3] bg-white px-3 py-2 text-xs text-[#374151]" data-testid="recorded-summary">
-            <span>Selected sessions: <b className="text-[#102449]">{summary.sessions}</b></span>
-            <span>Selected dates: <b className="text-[#102449]">{dayKey ? dayText : summary.days > 1 ? `All days (${summary.days})` : "All days"}</b></span>
-            <span>Recorded GPS points: <b className="text-[#102449]">{summary.total}</b></span>
-            <span>Map markers now: <b className="text-[#102449]">{summary.single}</b> single + <b className="text-[#102449]">{summary.clusters}</b> cluster{summary.clusters === 1 ? "" : "s"} (together {summary.represented} points)</span>
-            <span>GPS gaps (&gt; 30 min): <b className="text-[#102449]">{summary.gaps}</b></span>
-            {recordedAll.invalid ? <span className="text-[#B45309]">{recordedAll.invalid} invalid coordinate(s) not plotted</span> : null}
-            {serverThinned ? <span className="text-[#B45309]">Server sent {serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.</span> : null}
-          </div>
-        ) : null}
-        {!liveOn && recorded.length ? (
-          <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#4B5563]" aria-label="Map legend">
-            <li className="flex items-center gap-1"><span className="inline-block size-3 rounded-full bg-[#16A34A] ring-2 ring-white" />START</li>
-            <li className="flex items-center gap-1"><span className="inline-block size-3 rounded-full bg-[#2563EB] ring-2 ring-white" />Recorded GPS point (route colour)</li>
-            <li className="flex items-center gap-1"><span className="inline-block size-3 rounded-full bg-[#DC2626] ring-2 ring-white" />END</li>
-            <li className="flex items-center gap-1"><span className="inline-flex size-4 items-center justify-center rounded-full bg-[#102449] text-[9px] font-bold text-white">3</span>Overlapping points (click to list all)</li>
-            <li className="flex items-center gap-1"><span className="inline-block h-1 w-5 rounded bg-[#2563EB]" />Recorded GPS route (never across a gap)</li>
-            <li className="flex items-center gap-1"><span className="inline-block h-1 w-5 rounded bg-[#9CA3AF]" />Estimated road route (separate, estimate only)</li>
-            <li>No line between two points = GPS gap over 30 min</li>
-          </ul>
+        {!liveOn && (recordedAll.invalid || serverThinned) ? (
+          <p role="status" className="text-xs text-[#B45309]">
+            {recordedAll.invalid ? `${recordedAll.invalid} invalid coordinate(s) not plotted. ` : ""}{serverThinned ? `Server sent ${serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.` : ""}
+          </p>
         ) : null}
         <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} recordedKey={focusScope} onClusters={(c) => setClusters((prev) => (sameClusters(prev, c) ? prev : c))} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
+          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
           {segment && (!dayKey || segment.date === dayKey) && !stay && !shop ? (
             <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]"><div className="pointer-events-auto"><SegmentCard d={segment} onClose={() => setSeg(null)} /></div></div>
           ) : null}
@@ -441,7 +441,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           ) : null}
           {shop ? (
             <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]">
-              <div className="pointer-events-auto"><ShopCard shops={shopRows?.filter((x) => shopIds.includes(x.id)) ?? [shop]} selected={shop} onSelect={(id) => setShopId(id)} onClose={() => { setShopId(null); setShopIds([]); }} /></div>
+              <div className="pointer-events-auto"><ShopCard shops={shopRows?.filter((x) => shopIds.includes(x.id)) ?? [shop]} selected={shop} onSelect={(id) => setShopId(id)} onClose={() => { setShopId(null); setShopIds([]); }} onOpenShop={onOpenShop ? () => onOpenShop(shop.id, shop.code) : undefined} /></div>
             </div>
           ) : null}
         </div>
@@ -457,7 +457,8 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
                     <p className="font-semibold text-[#111827]"><span className="mr-1.5 inline-block size-2.5 rounded-full align-middle" style={{ background: colorOf(groupKey(personKeyOf(s.person), s.id, last ? dayKeyIST(last.at) : "")).color }} aria-hidden />{labelOf(s)} · {s.person.type === "VENDOR" ? "Vendor" : "In-house"}{s.person.vendorName ? ` (${s.person.vendorName})` : ""} · Active</p>
                     <p>Started {istText(s.startedAt)} IST · Tracking: {s.tracking.health === "TRACKING" && !s.lastLocation?.stale ? "On time" : `Delayed / stale GPS (${s.tracking.health.toLowerCase()})`}</p>
                     {first && last ? <p>{pts.length} GPS point{pts.length === 1 ? "" : "s"} · last update {istText(last.at)} IST ({last.lat.toFixed(5)}, {last.lng.toFixed(5)})</p> : <p>Waiting for first GPS update</p>}</div>
-                    {canForceEnd && s.status === "ACTIVE" ? <Button className="shrink-0 border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2]" variant="outline" size="sm" onClick={() => { force.reset(); setForceId(s.id); }}><OctagonX className="size-4" aria-hidden />Force End</Button> : null}
+                    <div className="flex shrink-0 items-start gap-2">{canForceEnd && s.status === "ACTIVE" ? <CurrentLocationButton projectId={projectId} sessionId={s.id} /> : null}
+                    {canForceEnd && s.status === "ACTIVE" ? <Button className="shrink-0 border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2]" variant="outline" size="sm" onClick={() => { force.reset(); setForceId(s.id); }}><OctagonX className="size-4" aria-hidden />Force End</Button> : null}</div>
                   </div>
                 );
               })}
@@ -473,9 +474,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         <div role="tablist" aria-label="Overall tracking views" className="mb-3 flex flex-wrap items-center gap-2">
           {([["details", "Tracking Details"], ["route", "Route & Travel"], ["visits", "Shop Visits"], ["alerts", "Alerts"]] as const).map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={sub === k} onClick={() => setSub(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${sub === k ? "bg-[#111827] text-white" : "bg-[#F3F4F6] text-[#374151]"}`}>{l}</button>)}
           <label className="ml-auto flex items-center gap-1.5 text-xs text-[#4B5563]">Session
-            <Select value={selected ?? ""} onChange={(e) => { const s = list.find((x) => x.id === e.target.value); setRawSel(s ? { person: personKeyOf(s.person), session: s.id, day: rawSel.day } : { ...rawSel, session: ALL }); }} wrapperClassName="w-64" className="h-8" aria-label="Session">
+            <Select value={selected ?? ""} onChange={(e) => { const s = sessionsOfPerson(list, sel).find((x) => x.id === e.target.value); setRawSel(s ? { ...rawSel, session: s.id } : { ...rawSel, session: ALL }); }} wrapperClassName="w-64" className="h-8" aria-label="Session">
               <option value="">All selected sessions</option>
-              {scopedList.map((s) => <option key={s.id} value={s.id}>{labelOf(s)}</option>)}
+              {sessionsOfPerson(list, sel).map((s) => <option key={s.id} value={s.id}>{labelOf(s)}</option>)}
             </Select>
           </label>
         </div>

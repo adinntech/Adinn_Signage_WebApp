@@ -42,7 +42,7 @@ const Card = ({ icon: Icon, label, value, tone }: { icon: typeof Clock3; label: 
 );
 
 /** Recce Sessions tab of /recce-tracking: one row per Start-to-End session of the selected project. */
-export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { projectId: string; projectCode: string; canForceEnd: boolean }) {
+export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpenShop }: { projectId: string; projectCode: string; canForceEnd: boolean; onOpenShop?: (siteId: string, siteCode: string | null) => void }) {
   const [f, setF] = useState<SessionFilters>({ page: 1, limit: 20 });
   const [overall, setOverall] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,7 +52,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd }: { pr
   const d = q.data;
   const th = "bg-[#F9FAFB] px-3 py-2.5 text-left text-xs font-semibold text-[#4B5563]";
 
-  if (overall) return <OverallTracking projectId={projectId} projectCode={projectCode} filters={f} canForceEnd={canForceEnd} personName={f.personId ? (d?.persons.find((p) => p.id === f.personId)?.name ?? null) : null} onBack={() => setOverall(false)} />;
+  if (overall) return <OverallTracking projectId={projectId} projectCode={projectCode} onOpenShop={onOpenShop} filters={f} canForceEnd={canForceEnd} personName={f.personId ? (d?.persons.find((p) => p.id === f.personId)?.name ?? null) : null} onBack={() => setOverall(false)} />;
 
   const drift = d ? Math.max(0, now - new Date(d.generatedAt).getTime()) : 0; // the active sessions kept running since the answer
   const shown = (r: RecceSession) => (r.status === "ACTIVE" ? r.applicableMs + drift : r.applicableMs);

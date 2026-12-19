@@ -1,8 +1,8 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CalendarClock, Clock, Crosshair, LocateFixed, Maximize, OctagonX, Timer, X } from "lucide-react";
-import { istTime, sortedVisits, visitRows, type ShopVisitRow, type VisitRows } from "@/lib/shop-visit";
+import { ArrowLeft, CalendarClock, Clock, Crosshair, ExternalLink, LocateFixed, Maximize, OctagonX, Timer, X } from "lucide-react";
+import { istTime, shopPinColor, shopStatusLabel, shopTone, sortedVisits, visitRows, type ShopVisitRow, type VisitRows } from "@/lib/shop-visit";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/states";
@@ -25,6 +25,11 @@ import { fmtAt } from "./ui";
 
 const COLORS = ["#2563EB", "#9333EA", "#F97316", "#DB2777", "#0D9488", "#CA8A04", "#4F46E5", "#E11D48"];
 const SHOP_COLOR: Record<ShopStatus, string> = { SUBMITTED: "#16A34A", PENDING: "#F59E0B", REWORK: "#DC2626", NOT_STARTED: "#94A3B8" };
+const TONE = {
+  green: { box: "border-[#BBF7D0] bg-[#F0FDF4]", icon: "text-[#16A34A]", pill: "bg-[#BBF7D0] text-[#166534]" },
+  orange: { box: "border-[#FED7AA] bg-[#FFF7ED]", icon: "text-[#EA580C]", pill: "bg-[#FED7AA] text-[#9A3412]" },
+  red: { box: "border-[#FECACA] bg-[#FEF2F2]/60", icon: "text-[#DC2626]", pill: "bg-[#FECACA] text-[#991B1B]" },
+} as const;
 const SHOP_LABEL: Record<ShopStatus, string> = { SUBMITTED: "Submitted / Completed", PENDING: "Pending", REWORK: "Rework Required", NOT_STARTED: "Not started / unknown" };
 type Sub = "details" | "route" | "visits" | "alerts";
 const SUBS: { key: Sub; label: string }[] = [{ key: "details", label: "Tracking Details" }, { key: "route", label: "Route & Travel" }, { key: "visits", label: "Shop Visits" }, { key: "alerts", label: "Alerts" }];
@@ -68,13 +73,13 @@ function PersonCard({ p, projectCode, shop, onClose }: { p: LivePerson; projectC
 }
 
 /** Time spent on the shop = the app interaction times the phone recorded (not a confirmed physical arrival / departure). Keyed by shop: no stale visit. */
-function TimeSpent({ visits }: { visits: ShopVisitRow[] }) {
+function TimeSpent({ visits, tone }: { visits: ShopVisitRow[]; tone: keyof typeof TONE }) {
   const [pick, setPick] = useState(0);
   const v = visits[Math.min(pick, visits.length - 1)];
   const r = v ? visitRows(v) : null;
   return (
-    <section className="mt-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2]/60 p-2.5" aria-label="Time spent on shop">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#102449]"><Clock className="size-4 text-[#DC2626]" aria-hidden />Time Spent on Shop</h3>
+    <section className={`mt-2 rounded-xl border p-2.5 ${TONE[tone].box}`} aria-label="Time spent on shop" data-tone={tone}>
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#102449]"><Clock className={`size-4 ${TONE[tone].icon}`} aria-hidden />Time Spent on Shop</h3>
       {!v || !r ? <p className="mt-1 text-xs text-[#6B7280]">Visit timing not available.</p> : (
         <>
           {visits.length > 1 ? (
@@ -82,13 +87,13 @@ function TimeSpent({ visits }: { visits: ShopVisitRow[] }) {
               {visits.map((x, i) => <button key={`${x.sessionId}-${x.openedAt}`} type="button" onClick={() => setPick(i)} className={`rounded-full border px-2 py-0.5 text-[11px] ${i === pick ? "border-[#2563EB] bg-[#EFF6FF]" : "border-[#E5E7EB] bg-white"}`}>{x.person.name} · {istTime(x.openedAt)}</button>)}
             </div>
           ) : null}
-          <VisitBody v={v} r={r} who={visits.length > 1 ? null : v.person.name} />
+          <VisitBody v={v} r={r} tone={tone} who={visits.length > 1 ? null : v.person.name} />
         </>
       )}
     </section>
   );
 }
-function VisitBody({ v, r, who }: { v: ShopVisitRow; r: VisitRows; who: string | null }) {
+function VisitBody({ v, r, who, tone }: { v: ShopVisitRow; r: VisitRows; who: string | null; tone: keyof typeof TONE }) {
   const active = r.state === "ACTIVE";
   const now = useTick(active ? 30_000 : 3_600_000);
   const rows = active ? visitRows(v, now - new Date(v.openedAt).getTime()) : r;
@@ -98,31 +103,34 @@ function VisitBody({ v, r, who }: { v: ShopVisitRow; r: VisitRows; who: string |
         <dt className="flex items-center gap-1 text-[#6B7280]"><CalendarClock className="size-3.5" aria-hidden />Arrival Time</dt><dd className="font-medium">{rows.arrival}</dd>
         <dt className="flex items-center gap-1 text-[#6B7280]"><CalendarClock className="size-3.5" aria-hidden />Departure Time</dt><dd className="font-medium">{rows.departure}</dd>
         <dt className="flex items-center gap-1 text-[#6B7280]"><Timer className="size-3.5" aria-hidden />Time Spent</dt>
-        <dd><span className={rows.totalHighlight ? "inline-block rounded-full bg-[#FECACA] px-2 py-0.5 font-semibold text-[#991B1B]" : "font-medium"}>{rows.total}</span></dd>
+        <dd><span className={rows.totalHighlight ? `inline-block rounded-full px-2 py-0.5 font-semibold ${TONE[tone].pill}` : "font-medium"}>{rows.total}</span></dd>
       </dl>
       <p className="mt-1.5 text-[11px] leading-snug text-[#6B7280]">In-app interaction (estimated){who ? ` · ${who}` : ""}: from when the shop was opened to when it was closed in the app. It is not a confirmed physical arrival or departure.{rows.note ? ` ${rows.note}` : ""}</p>
     </>
   );
 }
 
-export function ShopCard({ shops, selected, onSelect, onClose }: { shops: LiveShop[]; selected: LiveShop; onSelect: (id: string) => void; onClose: () => void }) {
+export function ShopCard({ shops, selected, onSelect, onClose, onOpenShop }: { shops: LiveShop[]; selected: LiveShop; onSelect: (id: string) => void; onClose: () => void; onOpenShop?: () => void }) {
   return (
-    <div className="rounded-xl border border-[#E5E7EB] bg-white p-3 text-sm shadow" role="dialog" aria-label={`Shop ${selected.code}`}>
+    <div className="max-h-[min(536px,70vh)] overflow-y-auto overscroll-contain rounded-xl border border-[#E5E7EB] bg-white p-3 text-sm shadow" role="dialog" aria-label={`Shop ${selected.code}`}>
       {shops.length > 1 ? <div className="mb-2 flex flex-wrap gap-1" aria-label="Shops at this spot">{shops.map((x) => <button key={x.id} type="button" onClick={() => onSelect(x.id)} className={`rounded-full border px-2 py-0.5 text-xs ${x.id === selected.id ? "border-[#2563EB] bg-[#EFF6FF]" : "border-[#E5E7EB]"}`}>{x.code}</button>)}</div> : null}
       <div className="flex items-start justify-between gap-2">
         <div><p className="font-semibold text-[#111827]">{selected.name || selected.code}</p><p className="text-xs text-[#6B7280]">{selected.code}</p></div>
-        <button type="button" onClick={onClose} aria-label="Close shop details" title="Close" className="-mr-1 -mt-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2563EB]"><X className="size-4" aria-hidden /></button>
+        <div className="-mr-1 -mt-1 flex shrink-0 items-center gap-0.5">
+        {onOpenShop ? <button type="button" onClick={onOpenShop} aria-label={`Open ${selected.code} recce details`} title="Open this shop's recce details" className="inline-flex size-7 items-center justify-center rounded-full text-[#2563EB] hover:bg-[#EFF6FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2563EB]"><ExternalLink className="size-4" aria-hidden /></button> : null}
+        <button type="button" onClick={onClose} aria-label="Close shop details" title="Close" className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2563EB]"><X className="size-4" aria-hidden /></button>
+        </div>
       </div>
       <p className="mt-1 text-xs text-[#4B5563]">{selected.address || "No address"}</p>
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-        <div><dt className="text-[#6B7280]">Status</dt><dd className="inline-flex items-center gap-1 font-medium"><span className="size-2.5 rounded-full" style={{ background: SHOP_COLOR[selected.status] }} aria-hidden />{SHOP_LABEL[selected.status]}</dd></div>
+        <div><dt className="text-[#6B7280]">Status</dt><dd className="inline-flex items-center gap-1 font-medium"><span className="size-2.5 rounded-full" style={{ background: shopPinColor(selected) }} aria-hidden />{shopStatusLabel(selected, SHOP_LABEL[selected.status])}</dd></div>
         <div><dt className="text-[#6B7280]">Assigned to</dt><dd>{selected.assignedName ?? "Not assigned"}</dd></div>
         <div className="col-span-2"><dt className="text-[#6B7280]">GPS</dt><dd><a className="text-[#2563EB] hover:underline" href={gmaps(selected.lat, selected.lng)} target="_blank" rel="noopener noreferrer">{selected.lat.toFixed(5)}, {selected.lng.toFixed(5)} · View in Google Maps</a></dd></div>
       </dl>
-      <TimeSpent key={selected.id} visits={sortedVisits(selected.visits)} />
+      <TimeSpent key={selected.id} visits={sortedVisits(selected.visits)} tone={shopTone(selected)} />
       {/* Existing authorised report API: bytes come through the login as a temporary blob, never a stored public link. */}
-      <div className="mt-2 max-h-56 overflow-auto">
-        {selected.submissionId ? <RecceReports id={selected.submissionId} /> : <p className="rounded-lg bg-[#F9FAFB] p-2 text-xs text-[#6B7280]">Report Not Available — no recce has been submitted for this shop yet.</p>}
+      <div className="mt-2">
+        {selected.submissionId ? <RecceReports id={selected.submissionId} compact /> : <p className="rounded-lg bg-[#F9FAFB] p-2 text-xs text-[#6B7280]">Report Not Available — no recce has been submitted for this shop yet.</p>}
       </div>
       <p className="mt-1 text-[11px] text-[#9CA3AF]">Full recce details: open this shop in the Shop Details tab.</p>
     </div>
@@ -207,7 +215,7 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
 
   // Stable arrays for the map: they change only when the DATA changes (not on a timer, not on selecting a card).
   const mapPersons = useMemo<MapPerson[]>(() => (mode === "history" ? persons.filter((p) => p.sessionId === sessionId) : persons).flatMap((p) => (p.lastLocation ? [{ id: p.sessionId, name: p.person.name, color: colorOf(p.person.id), lat: p.lastLocation.lat, lng: p.lastLocation.lng, stale: !p.lastLocation.live, live: p.lastLocation.live }] : [])), [persons, mode, sessionId, colorOf]);
-  const mapShops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: SHOP_COLOR[x.status] })), [shopRows]);
+  const mapShops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: shopPinColor(x) })), [shopRows]);
   // All Days: every segment in the colour of its IST day (END point rule), never joined across a GPS gap. A chosen day: only that day.
   const routePts = useMemo<MapRoutePoint[]>(() => [], []);
   const personName = current?.person.name ?? "Person";
@@ -328,7 +336,7 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
           </div>
           <ul className="flex flex-wrap gap-3 text-xs text-[#6B7280]" aria-label="Map legend">{(Object.keys(SHOP_COLOR) as ShopStatus[]).map((k) => <li key={k} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: SHOP_COLOR[k] }} aria-hidden />{SHOP_LABEL[k]}</li>)}<li>Grey person circle = location is not recent (not live)</li>{!history ? <li><TotalTravel metres={travel.metres} combined={combined} approximate={travel.approximate} /></li> : null}</ul>
           {history ? <>
-            {histRows.length ? <LoadedRoutes rows={histRows.map((r): RouteEntry => ({ ...r, groupKey: r.id, sessionId: r.id, dayKey: r.dates[0]?.key ?? "", dateLabel: r.dateText, routeType: roadView ? "Estimated Road Route" : "Cleaned GPS", color: r.dates[0]?.color ?? "#2563EB", dashed: !!r.dates[0]?.dashed, mode: roadView ? "ROAD" : "CLEANED", startAt: null, endAt: null }))} map={gmap} resetKey={scopeKey} focusId={null} onFocus={(row) => { if (row) locate(row); }} /> : null}
+            {histRows.length ? <LoadedRoutes rows={histRows.map((r): RouteEntry => ({ ...r, groupKey: r.id, sessionId: r.id, dayKey: r.dates[0]?.key ?? "", dateLabel: r.dateText, routeType: roadView ? "Estimated Road Route" : "Cleaned GPS", color: r.dates[0]?.color ?? "#2563EB", dashed: false, mode: roadView ? "ROAD" : "CLEANED", startAt: null, endAt: null }))} map={gmap} resetKey={scopeKey} focusId={null} onFocus={(row) => { if (row) locate(row); }} /> : null}
             {rd ? <CoverageStatus road={road} cov={cov} scope={`${personName} · ${curLabel} · ${dayInfo ? dayInfo.label : "All days"}`} outdated={outdated} sampledOnly={road.disabled}
               note={roadData && rd.analysis?.thinned ? "This long session is drawn with fewer points than recorded; road coverage counts every matched pair, so the drawn road can be shorter than the matched coverage." : null} /> : null}
           </> : null}
