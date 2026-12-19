@@ -78,8 +78,10 @@ export function LoginForm() {
   // Operation Head / CMD: "Create an account" only until the first account of that role exists.
   const oneTime = ONE_TIME_ROLES.includes(role as Role);
   const regOptions = useQuery({ queryKey: ["register-options"], queryFn: fetchRegisterOptions, staleTime: 30_000, enabled: oneTime });
-  const showRegister = !oneTime || !!regOptions.data?.openRoles?.includes(role as Role);
+  const showRegister = !roleOption?.mpinOnly && (!oneTime || !!regOptions.data?.openRoles?.includes(role as Role));
   const accent = roleOption?.accent ?? "#2563EB";
+  // BOM Studio cards: Employee ID + MPIN only.
+  const mpinOnly = !!roleOption?.mpinOnly;
   const idMeta = ID_TYPES[idType];
 
   function pickIdType(next: IdType) {
@@ -117,6 +119,12 @@ export function LoginForm() {
     clearErrors();
     writeLoginPref({ role, identifier: undefined, lastMethod: getValues("authMethod") });
   }, [role, setValue, clearErrors, getValues]);
+
+  useEffect(() => {
+    if (!mpinOnly) return;
+    setValue("authMethod", "MPIN");
+    setValue("idType", "employeeId");
+  }, [mpinOnly, role, setValue]);
 
   // Already signed in (e.g. opened /login in a second tab): go straight to the role home.
   useEffect(() => {
@@ -183,7 +191,7 @@ export function LoginForm() {
               </motion.div>
             )}
             <div className="space-y-5">
-                <div role="tablist" aria-label="Sign in with" className="grid grid-cols-2 gap-2 rounded-2xl bg-[#eef3fc] p-1.5">
+                {!mpinOnly && <div role="tablist" aria-label="Sign in with" className="grid grid-cols-2 gap-2 rounded-2xl bg-[#eef3fc] p-1.5">
                   {(Object.keys(ID_TYPES) as IdType[]).map((k) => {
                     const { label, icon: Icon } = ID_TYPES[k];
                     const active = idType === k;
@@ -204,7 +212,7 @@ export function LoginForm() {
                       </button>
                     );
                   })}
-                </div>
+                </div>}
 
                 <div className="space-y-1.5">
                   <Label htmlFor="identifier" className="text-sm font-semibold text-[#102449] 2xl:text-base">
@@ -218,7 +226,7 @@ export function LoginForm() {
                       autoComplete="username"
                       autoCapitalize="none"
                       spellCheck={false}
-                      placeholder={idMeta.placeholder}
+                      placeholder={roleOption?.idExample && idType === "employeeId" ? `Employee ID, e.g. ${roleOption.idExample}` : idMeta.placeholder}
                       className="h-11 pl-10 2xl:h-12 2xl:text-base"
                       aria-invalid={!!errors.identifier}
                       aria-describedby={errors.identifier ? "identifier-error" : undefined}
@@ -232,7 +240,7 @@ export function LoginForm() {
                   )}
                 </div>
 
-                <CredentialFields mode="login" switchLabel="Use MPIN" disabled={isSubmitting} lastUsed={lastUsed} />
+                <CredentialFields mode="login" switchLabel="Use MPIN" disabled={isSubmitting} lastUsed={lastUsed} mpinOnly={mpinOnly} />
 
                 <div className="flex items-center justify-between gap-3">
                   <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground 2xl:text-base">
@@ -240,7 +248,7 @@ export function LoginForm() {
                     Remember me
                   </label>
                   {/* Carries the typed ID and whether "Use MPIN" is on, so a password user resets a password and an MPIN user an MPIN. */}
-                  <Link
+                  {mpinOnly ? <span className="text-sm text-muted-foreground 2xl:text-base">Forgot MPIN? Ask the BOM admin.</span> : <Link
                     href="/forgot-password"
                     onClick={(e) => {
                       // Built at click time (not render time) from the current role's values; "t" makes every visit a fresh page.
@@ -250,7 +258,7 @@ export function LoginForm() {
                     }}
                     className="text-sm font-medium text-[var(--accent)] hover:underline 2xl:text-base">
                     Forgot MPIN / password?
-                  </Link>
+                  </Link>}
                 </div>
 
                 <motion.div whileTap={{ scale: 0.98 }}>
