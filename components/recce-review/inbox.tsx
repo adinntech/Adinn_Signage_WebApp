@@ -6,6 +6,7 @@ import { ChevronRight, ExternalLink, Inbox, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
@@ -66,10 +67,10 @@ export function ReviewInbox({ projectId }: { projectId?: string }) {
           <option value="true">Overdue only</option>
         </Select>
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          From <Input type="date" value={f.from ?? ""} onChange={(e) => set({ from: e.target.value })} />
+          From <DateInput allowPast clearable wrapperClassName="w-44" {...(f.to ? { max: f.to } : {})} aria-label="From date" value={f.from ?? ""} onChange={(v) => set({ from: v })} />
         </label>
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          To <Input type="date" value={f.to ?? ""} onChange={(e) => set({ to: e.target.value })} />
+          To <DateInput allowPast clearable wrapperClassName="w-44" {...(f.from ? { min: f.from } : {})} aria-label="To date" value={f.to ?? ""} onChange={(v) => set({ to: v })} />
         </label>
         <div className="flex items-end">
           <Button variant="ghost" size="sm" onClick={() => setF({ view: f.view ?? "pending", page: 1, ...(projectId ? { projectId } : {}) })}>Clear filters</Button>

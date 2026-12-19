@@ -244,6 +244,8 @@ export interface ReviewUnit {
   /** unitId (SS-01 / DS-01). */
   key: string;
   unitId?: string;
+  /** The phone's unit key (client approval key = board key | this). */
+  fieldKey?: string | null;
   unitNo: number;
   installationType?: string | null;
   reworks?: UnitRework[];

@@ -3,11 +3,11 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, IdCard, Info, Mail, Smartphone } from "lucide-react";
+import { ArrowRight, IdCard, Info, Mail } from "lucide-react";
 import { AuthShell, FormAlert } from "@/components/auth/auth-shell";
 import { CredentialFields } from "@/components/auth/credential-fields";
 import { Button } from "@/components/ui/button";
@@ -39,8 +39,6 @@ const schema = z
     ...credentialShape,
   })
   .superRefine((v, ctx) => {
-    // Recce/vendor cards show the "use the mobile app" panel instead of the form.
-    if (LOGIN_ROLES.find((r) => r.key === v.role)?.mobileOnly) return;
     const add = (message: string) => ctx.addIssue({ code: "custom", path: ["identifier"], message });
     if (v.idType === "email") {
       if (!v.identifier) add("Enter your email address");
@@ -77,7 +75,6 @@ export function LoginForm() {
   const role = useWatch({ control, name: "role" });
   const idType = useWatch({ control, name: "idType" }) as IdType;
   const roleOption = LOGIN_ROLES.find((r) => r.key === role);
-  const mobileOnly = roleOption?.mobileOnly ?? false;
   // Operation Head / CMD: "Create an account" only until the first account of that role exists.
   const oneTime = ONE_TIME_ROLES.includes(role as Role);
   const regOptions = useQuery({ queryKey: ["register-options"], queryFn: fetchRegisterOptions, staleTime: 30_000, enabled: oneTime });
@@ -162,7 +159,7 @@ export function LoginForm() {
         </FormAlert>
       )}
       <FormProvider {...form}>
-        <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate style={{ "--accent": accent } as CSSProperties} className="mt-6 grid gap-6 xl:mt-8 xl:grid-cols-[minmax(15rem,0.82fr)_minmax(0,1.18fr)] xl:gap-8 2xl:gap-10">
+        <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate style={{ "--accent": accent } as CSSProperties} className="mt-6 grid gap-6 min-[80rem]:mt-8 min-[80rem]:grid-cols-[minmax(15rem,0.82fr)_minmax(0,1.18fr)] min-[80rem]:gap-8 2xl:gap-10">
           <div className="min-w-0">
             <RoleCards registration={register("role")} invalid={!!errors.role} />
             {errors.role && (
@@ -185,108 +182,96 @@ export function LoginForm() {
                 </p>
               </motion.div>
             )}
-            <AnimatePresence mode="wait" initial={false}>
-              {mobileOnly ? (
-                <motion.div key="mobile" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }} className="flex h-full flex-col items-center justify-center rounded-2xl border border-[#2563EB]/25 bg-[#2563EB]/5 p-6 text-center">
-                  <span className="flex size-14 items-center justify-center rounded-full bg-[#2563EB] text-white">
-                    <Smartphone className="size-7" aria-hidden />
-                  </span>
-                  <p className="mt-4 text-base font-semibold text-[#102449] 2xl:text-lg">Recce and vendor teams use the mobile app</p>
-                  <p className="mt-1.5 text-sm text-muted-foreground 2xl:text-base">Open the ADINN Recce app on your phone and sign in with your email or employee ID and your password or MPIN. New here? Register in the app.</p>
-                </motion.div>
-              ) : (
-                <motion.div key="web" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }} className="space-y-5">
-                  <div role="tablist" aria-label="Sign in with" className="grid grid-cols-2 gap-2 rounded-2xl bg-[#eef3fc] p-1.5">
-                    {(Object.keys(ID_TYPES) as IdType[]).map((k) => {
-                      const { label, icon: Icon } = ID_TYPES[k];
-                      const active = idType === k;
-                      return (
-                        <button
-                          key={k}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => pickIdType(k)}
-                          className={cn(
-                            "flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-colors duration-300 2xl:h-12 2xl:text-base",
-                            active ? "bg-[var(--accent)] text-white shadow-soft" : "text-[#102449]/80 hover:bg-white",
-                          )}
-                        >
-                          <Icon className="size-4 2xl:size-5" aria-hidden />
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
+            <div className="space-y-5">
+                <div role="tablist" aria-label="Sign in with" className="grid grid-cols-2 gap-2 rounded-2xl bg-[#eef3fc] p-1.5">
+                  {(Object.keys(ID_TYPES) as IdType[]).map((k) => {
+                    const { label, icon: Icon } = ID_TYPES[k];
+                    const active = idType === k;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => pickIdType(k)}
+                        className={cn(
+                          "flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-colors duration-300 2xl:h-12 2xl:text-base",
+                          active ? "bg-[var(--accent)] text-white shadow-soft" : "text-[#102449]/80 hover:bg-white",
+                        )}
+                      >
+                        <Icon className="size-4 2xl:size-5" aria-hidden />
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="identifier" className="text-sm font-semibold text-[#102449] 2xl:text-base">
-                      {idMeta.field}
-                    </Label>
-                    <div className="relative">
-                      <idMeta.icon className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground 2xl:size-5" aria-hidden />
-                      <Input
-                        id="identifier"
-                        type={idMeta.type}
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        placeholder={idMeta.placeholder}
-                        className="h-11 pl-10 2xl:h-12 2xl:text-base"
-                        aria-invalid={!!errors.identifier}
-                        aria-describedby={errors.identifier ? "identifier-error" : undefined}
-                        {...register("identifier")}
-                      />
-                    </div>
-                    {errors.identifier && (
-                      <p id="identifier-error" role="alert" className="text-sm text-danger">
-                        {errors.identifier.message}
-                      </p>
+                <div className="space-y-1.5">
+                  <Label htmlFor="identifier" className="text-sm font-semibold text-[#102449] 2xl:text-base">
+                    {idMeta.field}
+                  </Label>
+                  <div className="relative">
+                    <idMeta.icon className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground 2xl:size-5" aria-hidden />
+                    <Input
+                      id="identifier"
+                      type={idMeta.type}
+                      autoComplete="username"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      placeholder={idMeta.placeholder}
+                      className="h-11 pl-10 2xl:h-12 2xl:text-base"
+                      aria-invalid={!!errors.identifier}
+                      aria-describedby={errors.identifier ? "identifier-error" : undefined}
+                      {...register("identifier")}
+                    />
+                  </div>
+                  {errors.identifier && (
+                    <p id="identifier-error" role="alert" className="text-sm text-danger">
+                      {errors.identifier.message}
+                    </p>
+                  )}
+                </div>
+
+                <CredentialFields mode="login" switchLabel="Use MPIN" disabled={isSubmitting} lastUsed={lastUsed} />
+
+                <div className="flex items-center justify-between gap-3">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground 2xl:text-base">
+                    <input type="checkbox" className="size-4 rounded border-border accent-[var(--accent)] 2xl:size-5" {...register("remember")} />
+                    Remember me
+                  </label>
+                  {/* Carries the typed ID and whether "Use MPIN" is on, so a password user resets a password and an MPIN user an MPIN. */}
+                  <Link
+                    href="/forgot-password"
+                    onClick={(e) => {
+                      // Built at click time (not render time) from the current role's values; "t" makes every visit a fresh page.
+                      e.preventDefault();
+                      const id = getValues("identifier").trim();
+                      router.push(`/forgot-password?method=${getValues("authMethod") === "MPIN" ? "mpin" : "password"}${id ? `&id=${encodeURIComponent(id)}` : ""}&t=${Date.now()}`);
+                    }}
+                    className="text-sm font-medium text-[var(--accent)] hover:underline 2xl:text-base">
+                    Forgot MPIN / password?
+                  </Link>
+                </div>
+
+                <motion.div whileTap={{ scale: 0.98 }}>
+                  <Button type="submit" size="lg" className="h-12 w-full rounded-2xl bg-linear-to-r from-[var(--accent)] to-[color-mix(in_srgb,var(--accent),white_22%)] text-base font-semibold transition-all duration-300 hover:brightness-110 2xl:h-14 2xl:text-lg" loading={isSubmitting}>
+                    {isSubmitting ? "Signing in..." : (
+                      <>
+                        Login
+                        <ArrowRight className="size-5" aria-hidden />
+                      </>
                     )}
-                  </div>
-
-                  <CredentialFields mode="login" switchLabel="Use MPIN" disabled={isSubmitting} lastUsed={lastUsed} />
-
-                  <div className="flex items-center justify-between gap-3">
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground 2xl:text-base">
-                      <input type="checkbox" className="size-4 rounded border-border accent-[var(--accent)] 2xl:size-5" {...register("remember")} />
-                      Remember me
-                    </label>
-                    {/* Carries the typed ID and whether "Use MPIN" is on, so a password user resets a password and an MPIN user an MPIN. */}
-                    <Link
-                      href="/forgot-password"
-                      onClick={(e) => {
-                        // Built at click time (not render time) from the current role's values; "t" makes every visit a fresh page.
-                        e.preventDefault();
-                        const id = getValues("identifier").trim();
-                        router.push(`/forgot-password?method=${getValues("authMethod") === "MPIN" ? "mpin" : "password"}${id ? `&id=${encodeURIComponent(id)}` : ""}&t=${Date.now()}`);
-                      }}
-                      className="text-sm font-medium text-[var(--accent)] hover:underline 2xl:text-base">
-                      Forgot MPIN / password?
-                    </Link>
-                  </div>
-
-                  <motion.div whileTap={{ scale: 0.98 }}>
-                    <Button type="submit" size="lg" className="h-12 w-full rounded-2xl bg-linear-to-r from-[var(--accent)] to-[color-mix(in_srgb,var(--accent),white_22%)] text-base font-semibold transition-all duration-300 hover:brightness-110 2xl:h-14 2xl:text-lg" loading={isSubmitting}>
-                      {isSubmitting ? "Signing in..." : (
-                        <>
-                          Login
-                          <ArrowRight className="size-5" aria-hidden />
-                        </>
-                      )}
-                    </Button>
-                  </motion.div>
-
-                  {showRegister && <p className="border-t border-[#e6edf9] pt-4 text-center text-sm text-muted-foreground 2xl:text-base">
-                    New to ADINN?{" "}
-                    <Link href="/register" className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline">
-                      Create an account
-                      <ArrowRight className="size-4" aria-hidden />
-                    </Link>
-                  </p>}
+                  </Button>
                 </motion.div>
-              )}
-            </AnimatePresence>
+
+                {showRegister && <p className="border-t border-[#e6edf9] pt-4 text-center text-sm text-muted-foreground 2xl:text-base">
+                  New to ADINN?{" "}
+                  <Link href="/register" className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline">
+                    Create an account
+                    <ArrowRight className="size-4" aria-hidden />
+                  </Link>
+                </p>}
+            </div>
           </div>
         </form>
       </FormProvider>

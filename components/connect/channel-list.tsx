@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronsLeft, ChevronsRight, Compass, FolderKanban, Hash, Lock, Plus, Search, X } from "lucide-react";
+import { ChevronDown, ChevronsLeft, ChevronsRight, Compass, FolderKanban, Hash, Lock, Plus, Search } from "lucide-react";
 import { Avatar, roleLabel, timeOf } from "@/components/connect/format";
 import { Input } from "@/components/ui/input";
 import { useDebounced } from "@/hooks/use-debounced";
@@ -99,11 +99,6 @@ export function ChannelList({ selected, onSelect, onNew, canBrowse, collapsed, o
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input aria-label="Search messages" placeholder="Search messages" maxLength={60} value={q} onChange={(e) => setQ(e.target.value)} className="h-9 bg-background pl-8 shadow-none" />
-          {q && (
-            <button type="button" aria-label="Clear search" onClick={() => setQ("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground">
-              <X className="size-4" aria-hidden />
-            </button>
-          )}
         </div>
       </div>
 
@@ -192,7 +187,10 @@ export function ChannelList({ selected, onSelect, onNew, canBrowse, collapsed, o
           </button>
           {browse && (
             <div className="mt-1 space-y-1">
-              <Input aria-label="Find a channel" placeholder="Find a channel" maxLength={60} value={bq} onChange={(e) => setBq(e.target.value)} className="h-8 text-sm" />
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input aria-label="Find a channel" placeholder="Find a channel" maxLength={60} value={bq} onChange={(e) => setBq(e.target.value)} className="h-8 pl-8 text-sm" />
+              </div>
               <ul className="max-h-40 overflow-y-auto">
                 {(found.data ?? []).map((c) => (
                   <li key={c.id}>

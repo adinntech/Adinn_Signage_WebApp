@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
-import { Briefcase, Crown, ScanSearch, ShieldCheck, Handshake, Store, UserCheck, Workflow, type LucideIcon } from "lucide-react";
+import { Briefcase, Crown, ShieldCheck, Handshake, UserCheck, Workflow, type LucideIcon } from "lucide-react";
 import type { Role } from "@/lib/api";
 
 /**
- * Role cards on the login screen. This is a navigation preference only: the backend
- * decides the real role/permissions, and the selection is never sent to the API.
+ * Role cards on the web login screen. The backend still checks the selected card against the real role, so
+ * this is a navigation choice only. Recce and Vendor (field) logins are mobile-app only and have no card here.
  */
-export type LoginRoleKey = "BD" | "RECCE" | "VENDOR" | "OPERATIONS" | "CLIENT_SERVICING" | "ADMIN" | "OPERATION_HEAD" | "CMD";
+export type LoginRoleKey = "BD" | "OPERATIONS" | "CLIENT_SERVICING" | "ADMIN" | "OPERATION_HEAD" | "CMD";
 
 export interface LoginRoleOption {
   key: LoginRoleKey;
@@ -17,18 +17,14 @@ export interface LoginRoleOption {
   roles: Role[];
   /** Accent colour the sign-in form takes on when this role is selected. */
   accent: string;
-  /** Field roles sign in on the Recce mobile app only; the web form shows a hint instead. */
-  mobileOnly?: boolean;
 }
 
 export const LOGIN_ROLES: LoginRoleOption[] = [
   { key: "BD", label: "BD", hint: "Clients & projects", icon: Briefcase, roles: ["BD"], accent: "#2563EB" },
-  { key: "RECCE", label: "Recce", hint: "Field execution", icon: ScanSearch, roles: ["RECCE_EXECUTIVE"], accent: "#0D9488", mobileOnly: true },
-  { key: "VENDOR", label: "Vendor", hint: "Field vendors", icon: Store, roles: ["VENDOR"], accent: "#9333EA", mobileOnly: true },
+  { key: "OPERATION_HEAD", label: "Operation Head", hint: "Recce allocation approvals", icon: UserCheck, roles: ["OPERATION_HEAD"], accent: "#9333EA" },
   { key: "OPERATIONS", label: "Operations", hint: "Recce tasks & handover", icon: Workflow, roles: ["OPERATIONS", "RECCE_COORDINATOR"], accent: "#EA580C" },
   { key: "CLIENT_SERVICING", label: "Client Servicing", hint: "Client communication & approvals", icon: Handshake, roles: ["CLIENT_SERVICING"], accent: "#059669" },
   { key: "ADMIN", label: "Admin", hint: "Admin & management", icon: ShieldCheck, roles: ["SUPER_ADMIN", "MANAGEMENT"], accent: "#102449" },
-  { key: "OPERATION_HEAD", label: "Operation Head", hint: "Recce allocation approvals", icon: UserCheck, roles: ["OPERATION_HEAD"], accent: "#F97316" },
   { key: "CMD", label: "CMD", hint: "High-amount approvals", icon: Crown, roles: ["CMD"], accent: "#B45309" },
 ];
 

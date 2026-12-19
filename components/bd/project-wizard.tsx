@@ -11,6 +11,7 @@ import { ArrowLeft, ArrowRight, FileSpreadsheet, MapPinned, Plus, Ruler, Save, S
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { GradientHeader } from "@/components/ui/gradient-header";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/ui/states";
@@ -346,10 +347,10 @@ function WizardForm({ existing, onCreated, paths }: { existing?: Project; onCrea
                       <Input id="district" {...register("district")} aria-invalid={!!errors.district} placeholder="e.g. Dindigul" />
                     </Field>
                     <Field label="Start Date" htmlFor="startDate" required error={errors.startDate?.message}>
-                      <Input id="startDate" type="date" {...register("startDate")} aria-invalid={!!errors.startDate} />
+                      <Controller control={control} name="startDate" render={({ field }) => <DateInput id="startDate" allowPast value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} aria-invalid={!!errors.startDate} />} />
                     </Field>
                     <Field label="Expected End Date" htmlFor="endDate" required error={errors.endDate?.message}>
-                      <Input id="endDate" type="date" {...register("endDate")} aria-invalid={!!errors.endDate} />
+                      <Controller control={control} name="endDate" render={({ field }) => <DateInput id="endDate" allowPast value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} aria-invalid={!!errors.endDate} />} />
                     </Field>
                     <Field label="Priority" htmlFor="priority" className="sm:col-span-2">
                       <Controller

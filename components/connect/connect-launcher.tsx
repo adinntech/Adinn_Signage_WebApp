@@ -225,7 +225,7 @@ export function ConnectLauncher() {
 
   return (
     <>
-      <div ref={box} style={pos ? { left: pos.x, top: pos.y } : { right: 20, bottom: 20 }} className="fixed z-40 size-14 print:hidden">
+      <div ref={box} style={pos ? { left: pos.x, top: pos.y } : { right: 20, bottom: 20 }} className="fixed z-[45] size-14 print:hidden">
         <div className={cn("absolute flex flex-col gap-3", above ? "bottom-full mb-3" : "top-full mt-3", right ? "right-0 items-end" : "left-0 items-start")}>
         <AnimatePresence>
           {voice && (

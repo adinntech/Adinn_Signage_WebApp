@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Eye, Image as ImageIcon, Ruler } from "lucid
 import { MEASUREMENT_REASONS, PHOTO_REASONS } from "@/components/project-approval/review-parts";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { VoiceNote } from "@/components/unit-review/unit-modals";
@@ -153,10 +154,10 @@ export function ShopRejectModal({ w, board, title, photos, change, onClose }: { 
 
   const reasonInputs = (c: Choice, set: (c: Choice) => void, reasons: string[], label: string) => (
     <div className="mt-2 grid gap-2 sm:grid-cols-2">
-      <select aria-label={`Reason for ${label}`} value={c.reason} onChange={(e) => set({ ...c, reason: e.target.value })} className={cn("h-9 rounded-md border bg-white px-2 text-sm", touched && !c.reason ? "border-danger" : "border-[#E5E7EB]")}>
+      <Select aria-label={`Reason for ${label}`} value={c.reason} onChange={(e) => set({ ...c, reason: e.target.value })} aria-invalid={touched && !c.reason} className="h-9 rounded-md">
         <option value="">Choose reason…</option>
         {[...reasons, "Other"].map((r) => <option key={r} value={r}>{r}</option>)}
-      </select>
+      </Select>
       <input aria-label={`Details for ${label}`} value={c.other} onChange={(e) => set({ ...c, other: e.target.value })} maxLength={300} placeholder={c.reason === "Other" ? "Type the reason *" : "Details (optional)"} className={cn("h-9 rounded-md border bg-white px-2 text-sm", touched && c.reason === "Other" && c.other.trim().length < 3 ? "border-danger" : "border-[#E5E7EB]")} />
     </div>
   );

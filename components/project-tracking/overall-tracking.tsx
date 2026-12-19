@@ -6,6 +6,7 @@ import { CurrentLocationButton } from "./current-location";
 import { manualTitle } from "@/lib/capture-status";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
 import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
@@ -472,11 +473,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       <div className={hideMain ? "hidden" : "rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"}>
         <div role="tablist" aria-label="Overall tracking views" className="mb-3 flex flex-wrap items-center gap-2">
           {([["details", "Tracking Details"], ["route", "Route & Travel"], ["visits", "Shop Visits"], ["alerts", "Alerts"]] as const).map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={sub === k} onClick={() => setSub(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${sub === k ? "bg-[#111827] text-white" : "bg-[#F3F4F6] text-[#374151]"}`}>{l}</button>)}
-          <label className="ml-auto text-xs text-[#4B5563]">Session&nbsp;
-            <select value={selected ?? ""} onChange={(e) => { const s = sessionsOfPerson(list, sel).find((x) => x.id === e.target.value); setRawSel(s ? { ...rawSel, session: s.id } : { ...rawSel, session: ALL }); }} className="h-8 rounded-lg border border-[#E5E7EB] px-2 text-sm" aria-label="Session">
+          <label className="ml-auto flex items-center gap-1.5 text-xs text-[#4B5563]">Session
+            <Select value={selected ?? ""} onChange={(e) => { const s = sessionsOfPerson(list, sel).find((x) => x.id === e.target.value); setRawSel(s ? { ...rawSel, session: s.id } : { ...rawSel, session: ALL }); }} wrapperClassName="w-64" className="h-8" aria-label="Session">
               <option value="">All selected sessions</option>
               {sessionsOfPerson(list, sel).map((s) => <option key={s.id} value={s.id}>{labelOf(s)}</option>)}
-            </select>
+            </Select>
           </label>
         </div>
         {!d ? null : sub === "details" ? (

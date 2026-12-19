@@ -6,6 +6,7 @@ import { AttachmentInput } from "@/components/communication/attachment-meta";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { DateTimeInput } from "@/components/ui/date-time-input";
 import { Modal } from "@/components/ui/modal";
 import { EmailTagInput } from "@/components/mail/email-tag-input";
 import { Textarea } from "@/components/ui/textarea";
@@ -196,7 +197,7 @@ export function ComposeDialog({
         )}
         {mode === "log" && (
           <Field label="Received at" htmlFor="cm-sent" error={errors.sentAt}>
-            <Input id="cm-sent" type="datetime-local" value={sentAt} onChange={(e) => setSentAt(e.target.value)} />
+            <DateTimeInput id="cm-sent" value={sentAt} onChange={setSentAt} />
           </Field>
         )}
       </form>

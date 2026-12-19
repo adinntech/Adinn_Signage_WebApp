@@ -5,15 +5,18 @@ import { X } from "lucide-react";
 import { FORMATS, PHONE_PREFIX_CLASS, type InputFormat } from "@/lib/input-format";
 import { cn } from "@/lib/utils";
 
-/** A search box is a controlled input with room for an icon (pl-9) and a label or placeholder that starts with "Search". */
+/**
+ * A search / filter box is a controlled input with room for the search icon (left padding pl-8 to pl-12) and a label or placeholder that starts
+ * with "Search", "Find" or "Filter". Its parent is `relative` and holds the icon (see skill section 36).
+ */
 const isSearchBox = (p: React.ComponentProps<"input">) =>
-  !p.readOnly && !p.disabled && /(^|\s)pl-9(\s|$)/.test(p.className ?? "") && /^(search|find)/i.test(String(p["aria-label"] ?? p.placeholder ?? ""));
+  !p.readOnly && !p.disabled && /(^|\s)pl-(?:8|9|1[0-2])(\s|$)/.test(p.className ?? "") && /^(search|find|filter)/i.test(String(p["aria-label"] ?? p.placeholder ?? ""));
 
 /**
  * Text field. Give it a `format` (phone, pincode, digits, decimal, coord, gst, pan, ifsc, account, email) and only
  * characters that belong there can be typed or pasted, up to the right length. Works with react-hook-form's register()
  * and with plain value / onChange, because the cleaned text is what the change handler sees.
- * A search box (see isSearchBox) shows a cross at its right corner while it holds text; it clears the box.
+ * A search box (see isSearchBox) shows a cross at its right corner while it holds text; it clears the box. Never hand-roll that cross.
  */
 export function Input({ className, type = "text", format, onChange, ...props }: React.ComponentProps<"input"> & { format?: InputFormat }) {
   const spec = format ? FORMATS[format] : undefined;

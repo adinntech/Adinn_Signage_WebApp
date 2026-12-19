@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiBlob, apiPage, saveBlob, type PageMeta } from "@/lib/api";
 import { qs } from "./common";
 import type { Decision, RecceStatus } from "./recceReview";
@@ -154,9 +154,41 @@ export async function downloadUnitReport(projectId: string, projectCode: string,
 
 /** Recce Tracking export: PDF (every shop), Excel / PPT (fully approved shops). Downloads the file the server builds. */
 export type TrackExport = "pdf" | "excel" | "ppt-adinn" | "ppt-lisha";
-export async function downloadTrackingExport(projectId: string, kind: TrackExport, code: string) {
-  const path = kind.startsWith("ppt") ? `ppt${qs({ template: kind.slice(4) })}` : kind;
+/** team = boards approved by Operations / Client Servicing; client = boards the client approved, at the client's size. */
+export type ExportScope = "team" | "client";
+export async function downloadTrackingExport(projectId: string, kind: TrackExport, code: string, scope: ExportScope = "team", client?: string | null) {
+  const path = kind.startsWith("ppt") ? `ppt${qs({ template: kind.slice(4), scope })}` : `${kind}${qs({ scope })}`;
   const { blob, fileName } = await apiBlob(`${B}/tracking/projects/${projectId}/export/${path}`);
-  const fallback = kind === "pdf" ? `${code}_Recce_Report.pdf` : kind === "excel" ? `${code}_Approved_Shops.xlsx` : `${code}_${kind === "ppt-adinn" ? "Adinn" : "Lisha"}_Approved_Shops.pptx`;
-  saveBlob(blob, fileName ?? fallback);
+  if (kind === "pdf") return saveBlob(blob, fileName ?? `${code}_Recce_Report.pdf`);
+  // Excel / PPT: always "CompanyName-ProjectCode" (eg "AKASH BAJAJ-84347438.xlsx").
+  const base = [client?.trim(), code].filter(Boolean).join("-").replace(/[\\/:*?"<>|]+/g, "-");
+  saveBlob(blob, `${base}.${kind === "excel" ? "xlsx" : "pptx"}`);
+}
+
+/* ------------------------------------------------ Client approval ------------------------------------------------ */
+
+export type ClientStatus = "PENDING" | "APPROVED" | "REJECTED";
+export interface BoardSize { width: number; height: number; unit: string }
+export interface ClientEntry {
+  no: number; action: "APPROVED" | "REJECTED" | "RESIZED" | "REVERTED"; status: ClientStatus;
+  measurement?: BoardSize | null; sqft?: number | null; teamMeasurement?: BoardSize | null; reason?: string | null; reverted?: boolean;
+  byName?: string | null; byRole?: string | null; at: string;
+}
+export interface ClientUnit {
+  key: string; label: string; mediaType: string; boardName: string; side: string;
+  team: BoardSize | null; teamSqft: number | null; status: ClientStatus; measurement: BoardSize | null; sqft: number | null; resized: boolean; history: ClientEntry[];
+}
+export interface ClientShop { siteId: string; code: string; name: string; district: string; team: string; channel: string; clientStatus: "PENDING" | "APPROVED" | "PARTLY" | "REJECTED"; units: ClientUnit[] }
+export interface ClientBoards { counts: { boards: number; pending: number; approved: number; rejected: number; resized: number }; shops: ClientShop[] }
+export interface ClientDecideBody { items: { siteId: string; key: string }[]; action: "APPROVE" | "REJECT" | "RESIZE"; reason?: string; width?: number; height?: number; unit?: string; sqft?: number }
+
+export const useClientBoards = (projectId: string | null) =>
+  useQuery({ queryKey: [KEY, "tracking", "client", projectId], queryFn: () => api<ClientBoards>(`${B}/tracking/projects/${projectId}/client`), enabled: !!projectId });
+export function useClientDecide(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (b: ClientDecideBody) => api(`${B}/tracking/projects/${projectId}/client/decide`, { method: "POST", body: JSON.stringify(b) }), onSuccess: () => qc.invalidateQueries({ queryKey: [KEY, "tracking", "client", projectId] }) });
+}
+export function useClientRevert(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (b: { siteId: string; key: string; reason: string }) => api(`${B}/tracking/projects/${projectId}/client/revert`, { method: "POST", body: JSON.stringify(b) }), onSuccess: () => qc.invalidateQueries({ queryKey: [KEY, "tracking", "client", projectId] }) });
 }

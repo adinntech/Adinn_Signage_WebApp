@@ -5,6 +5,7 @@ import { Check, Paperclip, Plus, Receipt, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
@@ -37,6 +38,7 @@ export function ExpenseClaims({ projectId, canAdd, estimateByCategory }: { proje
   const review = useReviewExpense(projectId);
   const del = useDeleteExpense(projectId);
   const [open, setOpen] = useState(false);
+  const [claimDate, setClaimDate] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<StoredFile | null>(null);
   const [rejecting, setRejecting] = useState<ExpenseClaim | null>(null);
@@ -90,7 +92,7 @@ export function ExpenseClaims({ projectId, canAdd, estimateByCategory }: { proje
       <div className="rounded-xl border border-border bg-surface shadow-soft">
         <div className="flex items-center justify-between border-b border-border p-3">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-navy"><Receipt className="size-4 text-recce" aria-hidden /> Claims &amp; bills from the recce team</h3>
-          {canAdd && <Button size="sm" className="bg-royal hover:bg-royal/90" onClick={() => { setErrors({}); setOpen(true); }}><Plus className="size-4" aria-hidden /> Add claim</Button>}
+          {canAdd && <Button size="sm" className="bg-royal hover:bg-royal/90" onClick={() => { setErrors({}); setClaimDate(today()); setOpen(true); }}><Plus className="size-4" aria-hidden /> Add claim</Button>}
         </div>
         {list.isPending ? (
           <RowsSkeleton rows={3} className="p-4" />
@@ -155,7 +157,7 @@ export function ExpenseClaims({ projectId, canAdd, estimateByCategory }: { proje
             <Field label="Type" htmlFor="category"><Select id="category" name="category" defaultValue="TRAVEL">{Object.entries(EXPENSE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
             <Field label="Amount (₹)" htmlFor="amount" required error={errors.amount}><Input id="amount" name="amount" format="decimal" aria-invalid={!!errors.amount} /></Field>
           </div>
-          <Field label="Date" htmlFor="date" required error={errors.date}><Input id="date" name="date" type="date" defaultValue={today()} /></Field>
+          <Field label="Date" htmlFor="date" required error={errors.date}><DateInput id="date" name="date" allowPast value={claimDate} onChange={setClaimDate} aria-invalid={!!errors.date} /></Field>
           <Field label="Bill / ticket / receipt" htmlFor="receipt" error={errors.receiptFileId} hint="Photo or PDF"><Input id="receipt" name="receipt" type="file" accept="image/*,application/pdf" /></Field>
           <Field label="Note" htmlFor="note"><Textarea id="note" name="note" rows={2} placeholder="e.g. Bus Madurai → Theni" /></Field>
         </form>

@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Controller, useFieldArray, useForm, useWatch, type FieldPath } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BarChart3, Building2, CalendarDays, ClipboardList, Copy, Download, Eye, History, ListChecks, Lock, Mail, MailCheck, MapPin, Plus, Save, ScrollText, Send, SkipForward, Trash2, UserRound } from "lucide-react";
+import { BarChart3, Building2, ClipboardList, Copy, Download, Eye, History, ListChecks, Lock, Mail, MailCheck, MapPin, Plus, Save, ScrollText, Send, SkipForward, Trash2, UserRound } from "lucide-react";
 import { z } from "zod";
 import { normalizeMobile } from "@/components/clients/company-form";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { PhoneInput, toMobile10 } from "@/components/ui/phone-input";
 import { SectionTitle } from "@/components/ui/page-header";
@@ -477,10 +478,7 @@ function Editor({ data, orderId, withEmail, step }: { data: QuotationState; orde
                 {/* Rate Card step: no date input; each new version is dated today (IST) when it is saved. */}
                 {!step && (
                 <Field label="Quotation Date" htmlFor="rc-date" required error={e("quotationDate")}>
-                  <div className="relative">
-                    <CalendarDays className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                    <Input id="rc-date" type="date" className="pl-9" aria-invalid={!!e("quotationDate")} {...register("quotationDate")} />
-                  </div>
+                  <Controller control={control} name="quotationDate" render={({ field }) => <DateInput id="rc-date" allowPast value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} aria-invalid={!!e("quotationDate")} />} />
                 </Field>
                 )}
                 <Field label="Bill To (City / Address)" htmlFor="rc-address" hint={lockedClient ? "From the client details" : undefined} error={e("clientAddress")} className={step ? "md:col-span-2" : undefined}>

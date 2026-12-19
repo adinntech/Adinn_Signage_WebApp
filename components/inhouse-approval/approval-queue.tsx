@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Eye, Pencil, RotateCcw, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
@@ -65,9 +66,8 @@ export function ApprovalQueue({ tab, detailHref, compact }: { tab: QueueTab; det
   const pg = Math.min(page, pages);
   // The dashboard's short list is not filtered.
   const rows = compact ? all.slice(0, 5) : all.slice((pg - 1) * size, pg * size);
-  const pick = (e: React.MouseEvent<HTMLInputElement>) => { try { e.currentTarget.showPicker?.(); } catch { /* not supported */ } };
   const dateBox = (k: keyof Filter, label: string) => (
-    <label className="text-xs font-medium text-muted-foreground">{label}<Input aria-label={label} type="date" className="mt-1 w-40 cursor-pointer" value={f[k] ?? ""} onClick={pick} onChange={(e) => set(k, e.target.value)} /></label>
+    <label className="text-xs font-medium text-muted-foreground">{label}<DateInput aria-label={label} allowPast clearable wrapperClassName="mt-1 w-40" value={f[k] ?? ""} onChange={(v) => set(k, v)} /></label>
   );
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">

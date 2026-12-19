@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login, logout } from "./helpers";
+import { login, logout, pickOption } from "./helpers";
 
 /**
  * Admin > Email reply test lab, in a real browser against the real API. The Lab is read-only: it never saves a vendor,
@@ -8,9 +8,9 @@ import { login, logout } from "./helpers";
 test.describe.configure({ mode: "serial" });
 
 async function runOne(page: import("@playwright/test").Page, workflow: string, body: string, expectStatus?: string, expectValue?: string) {
-  await page.locator("#lab-workflow").selectOption(workflow);
+  await pickOption(page, "lab-workflow", workflow);
   await page.locator("#lab-body").fill(body);
-  await page.locator("#lab-exp-status").selectOption(expectStatus ?? "");
+  await pickOption(page, "lab-exp-status", expectStatus ?? "");
   await page.locator("#lab-exp-val").fill(expectValue ?? "");
   await page.getByTestId("lab-run").click();
   await expect(page.getByTestId("lab-value")).toBeVisible();
@@ -59,7 +59,7 @@ test("rate approval: approved / not approved / request / question", async ({ pag
     await expect(page.getByTestId("lab-pass"), text).toBeVisible();
   }
   // a different amount than requested is never applied by itself
-  await page.locator("#lab-workflow").selectOption("RATE_APPROVAL");
+  await pickOption(page, "lab-workflow", "RATE_APPROVAL");
   await page.getByText("Original request (optional)").click();
   await page.locator("#lab-amt").fill("18500");
   await runOne(page, "RATE_APPROVAL", "Approved for ₹19,000, requested ₹18,500", "REVIEW_REQUIRED", "");
@@ -81,7 +81,7 @@ test("project code: 8+ digits and the separate EST pattern, a failing expectatio
 test("request matching: wrong request and wrong sender need a person, nothing is saved", async ({ page }) => {
   await login(page, "admin");
   await page.goto("/admin/reply-test-lab");
-  await page.locator("#lab-workflow").selectOption("VENDOR_ID");
+  await pickOption(page, "lab-workflow", "VENDOR_ID");
   await page.locator("#lab-subject").fill("Re: ADN-Signage-vnd-99999999");
   await page.locator("#lab-sender").fill("accounts@adinn.co.in");
   await page.getByText("Original request (optional)").click();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { PNG, login, logout, nextStep, pickDate, storedFiles, xlsxLike } from "./helpers";
+import { PNG, login, logout, nextStep, pickDate, pickOption, storedFiles, xlsxLike } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -100,7 +100,7 @@ test("the wizard validates every step before moving on", async () => {
 });
 
 test("assigning stores the project, saves the files under BD/Client_Details and notifies Operations", async () => {
-  await page.locator("#assigneeId").selectOption({ label: "Devi Ops (Operations)" });
+  await pickOption(page, "assigneeId", { label: "Devi Ops (Operations)" });
   await page.locator("#instructions").fill("Please find the attached excel, brief and requirements.");
   await page.getByRole("button", { name: "Assign to Operations" }).click();
 
@@ -214,7 +214,7 @@ test("duplicate project code, duplicate campaign and a duplicate file are refuse
   // same client + same campaign (different spacing/case)
   await page.goto("/bd/projects/new");
   await page.getByRole("button", { name: "New" }).waitFor();
-  await page.locator("#clientId").selectOption({ label: CLIENT });
+  await pickOption(page, "clientId", { label: CLIENT });
   await page.locator("#campaign").fill("madurai   CAMPAIGN");
   await page.getByRole("button", { name: "Save as Draft" }).click();
   await expect(page.getByText(/already has a project for campaign "Madurai Campaign"/).first()).toBeVisible();
