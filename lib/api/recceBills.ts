@@ -68,6 +68,22 @@ export interface RecceBill {
   settlementRef: string | null;
   versions: BillVersion[];
   events: BillEvent[];
+  /**
+   * 2026-12-19: the part above the released cash (null = none). adjust: inside the allocation, taken off the pending release;
+   * pay: above the allocation, paid to the person at CMD's approval. predicted = open bill (what it would be now).
+   */
+  overflow?: { adjust: number; pay: number; adjustedAt: string | null; paidAt: string | null; predicted: boolean } | null;
+}
+/** 2026-12-19: one in-house suspense with a balance still to release ("Release pending amount"). */
+export interface PendingRelease {
+  id: string; userId: string; name: string | null; area: string;
+  allocation: number; firstRelease: number; approvedUsed: number; balance: number;
+  /** Approved overflow taken off the balance; net = what the person gets now. */
+  adjust: number; net: number; openBills: number; ready: boolean; needMore: number;
+}
+export interface OverflowMoney {
+  allocation: number; released: number; pendingRelease: number;
+  overflow: { count: number; waiting: number; adjustPending: number; adjusted: number; paid: number };
 }
 export interface CountAmount {
   count: number;
@@ -107,6 +123,8 @@ export interface RecceBillList {
   suspense?: { issued: number; outstanding: number; scope: "PROJECT" | "PERSON"; excess?: ProjectExcess };
   people: { id: string; name: string }[];
   bills: RecceBill[];
+  money?: OverflowMoney;
+  releases?: PendingRelease[];
 }
 export interface BillFilter {
   status?: BillStatusFilter | "";
@@ -211,7 +229,11 @@ export function useApproverBills(stage: ApproverStage, tab: ApproverTab, project
 export type ApproverCounts = Record<ApproverTab, CountAmount>;
 export const useApproverCounts = (stage: ApproverStage, projectId?: string) =>
   useQuery({ queryKey: [KEY, "approver-counts", stage, projectId ?? ""], queryFn: () => api<ApproverCounts>(`/cost/recce-bills/approvals/counts${qs({ stage, projectId })}`), refetchInterval: 60_000 });
-export interface ApproverPerson { id: string; name: string | null; employeeId: string | null; approved: number; issued: number; settled: number; returned: number; outstanding: number }
+export interface ApproverPerson {
+  id: string; name: string | null; employeeId: string | null; approved: number; issued: number; settled: number; returned: number; outstanding: number;
+  /** 2026-12-19 (newer servers): allocation not released yet and the person's overflow. */
+  pendingRelease?: number; overflow?: OverflowMoney["overflow"] | null;
+}
 export interface ApproverProject { id: string; code: string; name: string | null; client: string | null; people: ApproverPerson[] }
 export const useApproverProject = (projectId: string) =>
   useQuery({ queryKey: [KEY, "approver-project", projectId], queryFn: () => api<ApproverProject>(`/cost/recce-bills/approvals/projects/${projectId}`), enabled: !!projectId });

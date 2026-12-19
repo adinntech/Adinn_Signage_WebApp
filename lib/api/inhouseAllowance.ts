@@ -56,7 +56,8 @@ export const useBalanceReleases = () => useQuery({ queryKey: [...KEY, "balance-r
 export function useReleaseBalance() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api<{ released: number; mail: { sent: number; error?: string } }>(`${P}/balance-releases/${id}/release`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    mutationFn: (id: string) => api<{ released: number; balance?: number; adjusted?: number; mail: { sent: number; error?: string } }>(`${P}/balance-releases/${id}/release`, { method: "POST" }),
+    // 2026-12-19: the Recce Bills page shows the release too.
+    onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); qc.invalidateQueries({ queryKey: ["recce-bills"] }); },
   });
 }

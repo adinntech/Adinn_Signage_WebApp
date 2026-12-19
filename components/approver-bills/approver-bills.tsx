@@ -20,7 +20,7 @@ import {
   type ApproverBill, type ApproverPerson, type ApproverStage, type ApproverTab, type BillFile,
 } from "@/lib/api/recceBills";
 import { cn } from "@/lib/utils";
-import { BillHistory, BillStatus, FileChips, FileViewer, inr } from "@/components/project-tracking/recce-bills";
+import { BillHistory, BillStatus, BillsViewTabs, ClaimBreakdown, FileChips, FileViewer, inr, OverflowTag } from "@/components/project-tracking/recce-bills";
 import { fmtAt } from "@/components/project-tracking/ui";
 
 /**
@@ -179,6 +179,8 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
   const [viewing, setViewing] = useState<{ billId: string; file: BillFile } | null>(null);
   // 2026-12-16: one person open at a time (the first by default); opening another closes it.
   const [openId, setOpenId] = useState<string | null | undefined>(undefined);
+  // 2026-12-19: per person Bills / Breakdown tab.
+  const [views, setViews] = useState<Record<string, "bills" | "breakdown">>({});
   const who = whoOf(stage);
   const canAct = tab === "pending";
 
@@ -230,6 +232,7 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
               const isOpen = openId === undefined ? gi === 0 : openId === uid;
               const mine = bills.filter((b) => ticked[b.id]);
               const allMine = canAct && mine.length === bills.length;
+              const view = views[uid] ?? "bills";
               return (
                 <section key={uid} className="overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
                   <div className={cn("flex flex-wrap items-center gap-3 bg-[#F8FAFC] px-4 py-3", isOpen && "border-b border-[#EEF0F3]")}>
@@ -255,13 +258,24 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
                     )}
                   </div>
                   {isOpen && p && (
-                    <div className="grid grid-cols-2 gap-2 border-b border-[#EEF0F3] px-4 py-3 text-xs sm:grid-cols-5">
-                      {([["Approved allowance", p.approved, "#102449"], ["Released (issued)", p.issued, "#2563EB"], ["Cleared by bills", p.settled, "#059669"], ["Returned", p.returned, "#6B7280"], ["Balance to clear", p.outstanding, "#DC2626"]] as const).map(([k, v, c]) => (
+                    <div className="grid grid-cols-2 gap-2 border-b border-[#EEF0F3] px-4 py-3 text-xs sm:grid-cols-4 xl:grid-cols-8">
+                      {/* 2026-12-19: pending release and overflow (waiting approval / approved from the pending release / paid). */}
+                      {([["Approved allowance", p.approved, "#102449"], ["Released (issued)", p.issued, "#2563EB"], ["Pending release", p.pendingRelease ?? 0, "#0D9488"], ["Cleared by bills", p.settled, "#059669"], ["Returned", p.returned, "#6B7280"], ["Balance to clear", p.outstanding, "#DC2626"], ["Overflow waiting", (p.overflow?.waiting ?? 0) + (p.overflow?.adjustPending ?? 0), "#B45309"], ["Paid overflow", p.overflow?.paid ?? 0, "#047857"]] as const).map(([k, v, c]) => (
                         <div key={k} className="rounded-xl bg-[#F4F7FC] px-3 py-2"><p className="text-[#6B7280]">{k}</p><p className="text-sm font-bold tabular-nums" style={{ color: c }}>{inr(v)}</p></div>
                       ))}
                     </div>
                   )}
-                  {isOpen && <ul className="divide-y divide-[#EEF0F3]">
+                  {isOpen && (
+                    <div className="border-b border-[#EEF0F3] px-4 py-3">
+                      <BillsViewTabs view={view} onChange={(v) => setViews((m) => ({ ...m, [uid]: v }))} count={bills.length} />
+                    </div>
+                  )}
+                  {isOpen && view === "breakdown" && (
+                    <div className="px-4 py-3">
+                      {p ? <ClaimBreakdown allocation={p.approved} issued={p.issued} bills={bills} /> : <p className="text-sm text-[#6B7280]">Allowance details not loaded.</p>}
+                    </div>
+                  )}
+                  {isOpen && view === "bills" && <ul className="divide-y divide-[#EEF0F3]">
                     {bills.map((b) => (
                       <BillRow key={b.id} bill={b} canAct={canAct} ticked={!!ticked[b.id]}
                         onTick={(v) => setTicked((t) => ({ ...t, [b.id]: v }))}
@@ -340,6 +354,7 @@ function BillRow({ bill, canAct, ticked, onTick, onApprove, onReject, onOpen }: 
           </div>
           {bill.description ? <p className="whitespace-pre-wrap text-sm text-[#111827]">{bill.description}</p> : <p className="text-sm italic text-[#9CA3AF]">No description</p>}
           <FileChips bill={bill} files={[...bill.files, ...bill.voice]} onOpen={onOpen} />
+          {bill.overflow && <OverflowTag o={bill.overflow} />}
           <p className="text-xs text-[#6B7280]">
             {bill.opsApproval && <>Operations: {bill.opsApproval.by ?? "-"} ({fmtAt(bill.opsApproval.at)})</>}
             {bill.headApproval && <> · Operation Head: {bill.headApproval.by ?? "-"} ({fmtAt(bill.headApproval.at)})</>}
