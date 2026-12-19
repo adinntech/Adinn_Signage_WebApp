@@ -126,11 +126,44 @@ const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
 type OrderShop = { name: string; lat: number | null; lng: number | null; location?: string; pincode?: string; address?: string };
 const low = (s?: string) => (s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 /**
- * Shop ids in visiting order. Shops at the same map point form one stop (they are the same area), stops are visited nearest
- * first from the start point, and inside a stop shops with the same pincode / street text sit together. A shop without a point
+ * Stops in the order that makes the whole trip shortest: nearest-next first, then 2-opt (reverse any stretch that shortens the trip)
+ * until nothing improves. `closed` = the team comes back to the start point (a round trip); otherwise the last stop is free.
+ * The backend (`nearestOrder`) runs the same steps, so the list, pins, arrows and km agree.
+ */
+function tourOrder<T extends { lat: number; lng: number }>(origin: { lat: number; lng: number }, points: T[], closed: boolean): T[] {
+  const left = [...points];
+  const out: T[] = [];
+  let here: { lat: number; lng: number } = origin;
+  while (left.length) {
+    let best = 0;
+    for (let i = 1; i < left.length; i++) if (km(here, left[i]!) < km(here, left[best]!)) best = i;
+    const [stop] = left.splice(best, 1);
+    out.push(stop!);
+    here = stop!;
+  }
+  const n = out.length;
+  if (n < 3) return out;
+  for (let pass = 0; pass < 50; pass++) {
+    let better = false;
+    for (let i = 0; i < n - 1; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const before = i === 0 ? origin : out[i - 1]!;
+        const after = j === n - 1 ? (closed ? origin : null) : out[j + 1]!;
+        const now = km(before, out[i]!) + (after ? km(out[j]!, after) : 0);
+        const swapped = km(before, out[j]!) + (after ? km(out[i]!, after) : 0);
+        if (swapped < now - 1e-9) { out.splice(i, j - i + 1, ...out.slice(i, j + 1).reverse()); better = true; }
+      }
+    }
+    if (!better) break;
+  }
+  return out;
+}
+/**
+ * Shop ids in visiting order. Shops at the same map point form one stop (they are the same area), stops are visited in the shortest round trip
+ * from the start point (nearest-next improved by 2-opt), and inside a stop shops with the same pincode / street text sit together. A shop without a point
  * is placed next to the shops of its pincode (else its town); the rest go last, grouped the same way.
  */
-export function routeOrder(ids: string[], byId: Map<string, OrderShop>, origin: { lat: number; lng: number } | null): string[] {
+export function routeOrder(ids: string[], byId: Map<string, OrderShop>, origin: { lat: number; lng: number } | null, closed = true): string[] {
   const get = (id: string) => byId.get(id);
   const sortKey = (id: string) => `${get(id)?.pincode ?? ""}|${low(get(id)?.address)}|${low(get(id)?.name)}`;
   const byKey = (a: string, b: string) => sortKey(a).localeCompare(sortKey(b));
@@ -144,16 +177,9 @@ export function routeOrder(ids: string[], byId: Map<string, OrderShop>, origin: 
     stop.ids.push(id);
     stops.set(k, stop);
   }
-  const left = [...stops.values()];
   const out: string[] = [];
-  let here = origin ?? (left[0] ? { lat: left[0].lat, lng: left[0].lng } : null);
-  while (left.length && here) {
-    let best = 0;
-    for (let i = 1; i < left.length; i++) if (km(here, left[i]!) < km(here, left[best]!)) best = i;
-    const [stop] = left.splice(best, 1);
-    out.push(...stop!.ids.sort(byKey));
-    here = stop!;
-  }
+  const first = origin ?? (stops.size ? { lat: [...stops.values()][0]!.lat, lng: [...stops.values()][0]!.lng } : null);
+  if (first) for (const stop of tourOrder(first, [...stops.values()], closed)) out.push(...stop.ids.sort(byKey));
   // Shops with no point: after the last shop with the same pincode, else the same town; otherwise at the end.
   const rest: string[] = [];
   for (const id of loose.sort(byKey)) {
@@ -164,6 +190,33 @@ export function routeOrder(ids: string[], byId: Map<string, OrderShop>, origin: 
     if (at >= 0) out.splice(at + 1, 0, id); else rest.push(id);
   }
   return [...out, ...rest];
+}
+/**
+ * Short pieces of the road line that carry a direction arrow, so the order the team drives (start point, shop 1, shop 2, ... and back)
+ * can be followed on the road itself. Each leg between two stops gets one to three arrows, placed along its own part of the line.
+ */
+function roadArrows(path: [number, number][], stopRoads: { lat: number; lng: number }[]): [number, number][][] {
+  if (path.length < 2) return [];
+  const idx: number[] = [];
+  let from = 0;
+  for (const p of stopRoads) {
+    let best = from, bestD = Infinity;
+    for (let i = from; i < path.length; i++) { const d = (path[i]![0] - p.lat) ** 2 + (path[i]![1] - p.lng) ** 2; if (d < bestD) { bestD = d; best = i; } }
+    idx.push(best);
+    from = best;
+  }
+  const cuts = [0, ...idx, path.length - 1];
+  const out: [number, number][][] = [];
+  for (let k = 1; k < cuts.length; k++) {
+    const a = cuts[k - 1]!, b = cuts[k]!;
+    if (b - a < 1) continue;
+    const n = Math.max(1, Math.min(3, Math.floor((b - a) / 40)));
+    for (let t = 1; t <= n; t++) {
+      const m = Math.min(path.length - 2, a + Math.floor(((b - a) * t) / (n + 1)));
+      out.push([path[m]!, path[m + 1]!]);
+    }
+  }
+  return out;
 }
 const PALETTE = ["#1e3a8a", "#b45309", "#047857", "#6d28d9", "#be123c", "#0e7490", "#4d7c0f", "#9a3412", "#4338ca", "#475569"];
 const IN_COLOR = "#1e3a8a";
@@ -831,7 +884,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
       let at: { lat: number; lng: number } | null = origin;
       const ids: string[] = [];
       for (const k of keys) {
-        const part = routeOrder(cardOf.get(k)!.shops, byId, at);
+        const part = routeOrder(cardOf.get(k)!.shops, byId, at, false);
         ids.push(...part);
         const last = [...part].reverse().map((id) => byId.get(id)).find((s) => s?.lat != null && s.lng != null);
         if (last) at = { lat: last.lat as number, lng: last.lng as number };
@@ -920,7 +973,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
       // The road line, plus a short dashed line from where the road ends to the exact pin (as in Google Maps).
       const gap = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => Math.abs(a.lat - b.lat) + Math.abs(a.lng - b.lng) > 0.00004;
       const links = [...roadOk.stopsAt.filter((p) => gap(p.road, p.pin)).map((p) => ({ from: p.road, to: p.pin })), ...(origin && roadOk.originRoad && gap(roadOk.originRoad, origin) ? [{ from: roadOk.originRoad, to: origin }] : [])];
-      return [{ color, coords: roadOk.path }, ...links.map((l) => ({ color, dashed: true, coords: [[l.from.lat, l.from.lng], [l.to.lat, l.to.lng]] as [number, number][] }))];
+      return [{ color, coords: roadOk.path }, ...roadArrows(roadOk.path, roadOk.stopsAt.map((p) => p.road)).map((coords) => ({ color, arrows: true, coords })), ...links.map((l) => ({ color, dashed: true, coords: [[l.from.lat, l.from.lng], [l.to.lat, l.to.lng]] as [number, number][] }))];
     }
     if (!path.length) return [];
     const home: [number, number] | null = origin ? [origin.lat, origin.lng] : null;

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2, Pencil } from "lucide-react";
 import { ApiError, errorMessage, fieldErrorsOf } from "@/lib/api";
 import { SCENARIOS, SCENARIO_LABEL, UNITS } from "@/lib/api/sites";
 import { FORMATS, cleanInput, type InputFormat } from "@/lib/input-format";
@@ -24,6 +24,8 @@ function saveError(err: unknown, key: string): string {
   }
   return errorMessage(err);
 }
+
+const isAddress = (fieldKey: string) => ["shopName", "dealerName", "location", "district", "address1", "address2", "address3", "pincode"].includes(fieldKey);
 
 /** Which characters a table cell accepts, by the field it edits. */
 const cellFormat = (fieldKey: string, kind: CellKind): InputFormat | undefined =>
@@ -73,14 +75,15 @@ export function EditableCell({
           <button
             type="button"
             onClick={onStart}
-            title={issue ? `${issue.message} - click to edit` : `Edit ${label}`}
+            title={issue ? `${issue.message} - click to edit` : isAddress(fieldKey) ? `Edit ${label} (the map pin is found again when you save)` : `Edit ${label}`}
             aria-label={`Edit ${label}: ${value || "empty"}`}
             className={cn(
-              "min-h-6 min-w-0 flex-1 truncate rounded px-1 text-left hover:bg-secondary focus-visible:bg-secondary",
-              align === "right" && "text-right",
+              "group/edit flex min-h-6 min-w-0 flex-1 items-center gap-1 rounded px-1 text-left hover:bg-secondary focus-visible:bg-secondary",
+              align === "right" && "flex-row-reverse text-right",
             )}
           >
-            {display || <span className="text-muted-foreground/50">-</span>}
+            <span className="min-w-0 flex-1 truncate">{display || <span className="text-muted-foreground/50">-</span>}</span>
+            <Pencil className="size-3 shrink-0 text-muted-foreground/40 group-hover/edit:text-primary group-focus-visible/edit:text-primary" aria-hidden />
           </button>
         ) : (
           <span className={cn("min-w-0 flex-1 truncate px-1", align === "right" && "text-right")} title={issue?.message}>

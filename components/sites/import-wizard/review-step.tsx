@@ -175,8 +175,9 @@ export function ReviewStep({
       </div>
 
       <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm">
-        <strong>Rows with errors are not imported</strong> unless you fix them here (click a cell to edit) or skip them. Warnings are
-        imported. Duplicates follow your policy ({POLICY_TEXT[policy]}).
+        <strong>Rows with errors are not imported</strong> unless you fix them here (click a cell with the pencil icon to edit) or skip them. Warnings are
+        imported. Duplicates follow your policy ({POLICY_TEXT[policy]}). The map pin of every shop is found from its address after the import,
+        and found again whenever the address is edited later in Validate shops.
       </p>
 
       <p className="rounded-lg bg-[#eef4ff] px-4 py-3 text-sm text-navy">
