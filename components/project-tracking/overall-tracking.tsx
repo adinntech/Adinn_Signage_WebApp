@@ -27,6 +27,8 @@ import { roadOutdated } from "@/lib/road-scope";
 import { buildDays, dayKeyIST, dayLabel, GAP_MS, roadScope, runsDistanceM, scopeCoverage, scopeRuns, segmentsOf, timelineTotals, withRoadPath, type Track } from "@/lib/tracking-playback";
 import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
 import { fmtAt } from "./ui";
+import { ACCURACY_TEXT, actualFix, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, manualIsRecent, newestPerPerson, pickLocation, RAW_STATE_TEXT, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
+import { LocationStatusPanel, type LocationRow } from "./location-status";
 
 /** Twelve distinguishable colours; with the dashed variant that makes 24 styles. Picked from the session id: never changes on refresh. */
 const PALETTE = ["#2563EB", "#16A34A", "#F97316", "#9333EA", "#DB2777", "#0D9488", "#CA8A04", "#4F46E5", "#DC2626", "#0891B2", "#65A30D", "#7C2D12"];
@@ -58,18 +60,28 @@ const MapBlock = memo(function MapBlock(props: React.ComponentProps<typeof Track
  * Days | Load Estimated Route) narrows what is drawn; each person + session + IST day is one route group with its own stable colour,
  * listed in the Loaded Routes table below the map (with its Start / End route replay) once its estimated road route is loaded.
  */
-/** Manual (ON_DEMAND) readings of the sessions on screen as map markers; separate from every route and figure. */
-function manualMarkers(sessions: OverallSession[]) {
-  return sessions.flatMap((s) => (s.manualPoints ?? []).map((p) => ({ id: p.id, lat: p.lat, lng: p.lng, title: manualTitle(p, s.person.name, fmtAt) })));
+/**
+ * Manual (ON_DEMAND) readings of the sessions on screen as map markers; separate from every route and figure. A reading older than
+ * MANUAL_RECENT_MS (by capture time, against the server time) is history: drawn faded with "(history)", and left out of Live Track.
+ */
+function manualMarkers(sessions: OverallSession[], refIso: string | null, recentOnly: boolean) {
+  return sessions.flatMap((s) => (s.manualPoints ?? []).flatMap((p) => {
+    const recent = manualIsRecent(p.at, refIso);
+    if (recentOnly && !recent) return [];
+    return [{ id: p.id, lat: p.lat, lng: p.lng, recent, title: `${manualTitle(p, s.person.name, fmtAt)}${recent ? "" : " · (history: not a current location)"}` }];
+  }));
 }
 
-/** What the line styles and the manual marker mean (dashed = Live Track only). */
+/** What the line styles, markers and the two different circles mean (dashed = Live Track only). */
 function MapLegend() {
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4B5563]" aria-label="Map legend">
       <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#2563EB" strokeWidth="3" strokeDasharray="5 4" /></svg>Live Tracking (dashed)</span>
       <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#2563EB" strokeWidth="3" /></svg>Recorded GPS (solid)</span>
-      <span className="flex items-center gap-1"><svg width="14" height="14" viewBox="-12 -12 24 24" aria-hidden><path d="M 0,-11 11,0 0,11 -11,0 z" fill="#7C3AED" stroke="#fff" strokeWidth="2" /></svg>Manual capture (Current Location)</span>
+      <span className="flex items-center gap-1"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="8" r="7" fill="#2563EB" fillOpacity="0.16" stroke="#2563EB" strokeWidth="2" /><circle cx="8" cy="8" r="3" fill="#2563EB" /></svg>Last validated location + GPS accuracy circle (reported metres)</span>
+      <span className="flex items-center gap-1"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="8" r="7" fill={UNVERIFIED_COLOR} fillOpacity="0.16" stroke={UNVERIFIED_COLOR} strokeWidth="2" /><text x="8" y="11.5" textAnchor="middle" fontSize="9" fontWeight="700" fill={UNVERIFIED_COLOR}>!</text></svg>Newer reading, not trusted (low accuracy / unverified)</span>
+      <span className="flex items-center gap-1"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="8" r="7" fill="none" stroke={STATIONARY_CIRCLE_STYLE.color} strokeWidth="1" /><rect x="5" y="5" width="6" height="6" fill={STATIONARY_CIRCLE_STYLE.color} /></svg>Stationary place (detection radius, not GPS accuracy)</span>
+      <span className="flex items-center gap-1"><svg width="14" height="14" viewBox="-12 -12 24 24" aria-hidden><path d="M 0,-11 11,0 0,11 -11,0 z" fill="#7C3AED" stroke="#fff" strokeWidth="2" /></svg>Manual capture (Current Location; faded = history)</span>
     </span>
   );
 }
@@ -88,7 +100,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const drawn = useCallback((s: OverallSession): MapRoute["points"] => (liveOn ? livePath(s) : drawnOf(s)), [liveOn]);
   const liveFilters = useMemo<SessionFilters>(() => ({ status: "ACTIVE", ...(livePerson ? { personId: livePerson } : {}) }), [livePerson]);
   const liveQ = useOverallRoute(projectId, liveFilters, { poll: liveOn ? 30_000 : false, enabled: liveOn, keep: false });
-  const q = useOverallRoute(projectId, filters, { enabled: !liveOn, poll: liveOn ? false : undefined });
+  // keep:false: after a person / date / type / status filter change the previous answer is NOT shown while the new one loads ("Loading…"),
+  // so one person's markers can never appear under another person's filter. A refresh of the same filters keeps its data (no flicker).
+  const q = useOverallRoute(projectId, filters, { enabled: !liveOn, poll: liveOn ? false : undefined, keep: false });
   const src = liveOn ? liveQ : q;
   const [shopId, setShopId] = useState<string | null>(null);
   const [shopIds, setShopIds] = useState<string[]>([]);
@@ -196,7 +210,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       const who = `${x.g.personName} · ${x.g.sessionLabel}`;
       const running = x.s.status === "ACTIVE";
       x.legs.forEach((l, i) => {
-        const ends = recordedEnds(l.shown);
+        // Markers stand on the ACTUAL recorded fix of that time, never on a stationary episode's averaged centre (the line is unchanged).
+        const drawnEnds = recordedEnds(l.shown);
+        const ends = { start: actualFix(drawnEnds.start, x.s.points), end: actualFix(drawnEnds.end, x.s.points) };
         const isFirst = first.get(x.g.sessionId) === x.g.key && i === 0, isLast = last.get(x.g.sessionId) === x.g.key && i === x.legs.length - 1;
         const alone = focusId === l.id;
         out.push({ id: l.id, color: l.color, dashed: liveOn, label: `${who} · ${x.g.dayLabel}${l.kind ? ` · ${l.kind}` : ""}`, points: l.shown, arrows: x.mode === "ROAD" && !liveOn,
@@ -244,12 +260,34 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     const pts = intervalPoints(s.analysis, p.iv);
     if (pts.length) setCommand((c) => ({ kind: "area", points: pts.map((x) => ({ lat: x.lat, lng: x.lng })), token: c.token + 1 }));
   }, [analysed, stays, pickStay]);
-  const persons = useMemo<MapPerson[]>(() => inScope.filter((s) => s.lastLocation && s.status === "ACTIVE").map((s) => ({ id: s.id, name: s.person.name, color: styleOf(s.id).color, lat: s.lastLocation!.lat, lng: s.lastLocation!.lng, accuracy: s.lastLocation!.accuracy, stale: !s.lastLocation!.live, live: s.lastLocation!.live, interrupted: s.tracking.health === "INTERRUPTED" })), [inScope]);
+  // Current-location markers: one per person (newest of that person's active sessions in scope), on the latest VALIDATED point. A newer
+  // reading that is not trusted gets its own amber marker; with no validated point the raw reading is shown as unverified, never as valid.
+  const refIso = d?.generatedAt ?? null;
+  const locRows = useMemo<LocationRow[]>(() => newestPerPerson(inScope.filter((s) => s.status === "ACTIVE").map((s) => ({ s, personKey: personKeyOf(s.person), pick: pickLocation(s) }))).filter((r) => r.pick.raw || r.pick.trusted)
+    .map(({ s, pick }) => ({ sessionId: s.id, label: labelOf(s), personName: s.person.name, pick, health: s.tracking.health, failure: s.tracking.failure?.reason ?? null, lastInterval: s.analysis?.intervals.length ? s.analysis.intervals[s.analysis.intervals.length - 1]!.kind : null })), [inScope]);
+  const persons = useMemo<MapPerson[]>(() => locRows.flatMap((r) => {
+    const out: MapPerson[] = [];
+    const interrupted = r.health === "INTERRUPTED";
+    const shown = r.pick.trusted ?? r.pick.raw!;
+    const f = gpsFreshness(shown.at, refIso);
+    const when = shown.at ? `${fmtAt(shown.at)} IST (${ageText(f.ageMs)})` : "capture time unavailable";
+    if (r.pick.trusted) {
+      out.push({ id: r.sessionId, name: r.personName, color: styleOf(r.sessionId).color, lat: shown.lat, lng: shown.lng, accuracy: shown.accuracy, accuracyCircle: true, tone: "trusted", stale: f.status !== "FRESH", live: f.status === "FRESH", interrupted,
+        title: `${r.personName} · Last validated location · ±${Math.round(shown.accuracy)} m · ${when} · ${FRESHNESS_TEXT[f.status]}` });
+    }
+    const raw = r.pick.raw;
+    if (raw && (!r.pick.trusted || RAW_STATE_TEXT[r.pick.rawState])) {
+      const rf = gpsFreshness(raw.at, refIso);
+      out.push({ id: r.pick.trusted ? `${r.sessionId}#raw` : r.sessionId, name: r.personName, color: UNVERIFIED_COLOR, lat: raw.lat, lng: raw.lng, accuracy: raw.accuracy, accuracyCircle: true, tone: "unverified", stale: rf.status !== "FRESH", live: false, interrupted,
+        title: `${r.personName} · ${r.pick.trusted ? "Newer reading, not trusted" : "Unverified reading (no validated location)"} · ${ACCURACY_TEXT[classifyAccuracy(raw.accuracy)]}${classifyAccuracy(raw.accuracy) === "UNKNOWN" ? "" : ` ±${Math.round(raw.accuracy)} m`} · ${raw.at ? `${fmtAt(raw.at)} IST (${ageText(rf.ageMs)})` : "capture time unavailable"}` });
+    }
+    return out;
+  }), [locRows, refIso]);
   const shopRows = live.data?.shops;
   const shops = useMemo<MapShop[]>(() => (shopRows ?? []).map((x) => ({ id: x.id, code: x.code, name: x.name, lat: x.lat, lng: x.lng, color: shopPinColor(x) })), [shopRows]);
   const shop: LiveShop | null = shopRows?.find((x) => x.id === shopId) ?? null;
   // A person marker (route id = session id) chooses that person's session; the day stays when it still applies.
-  const pickRoute = useCallback((id: string) => { const s = list.find((x) => x.id === id); if (s) choose({ person: personKeyOf(s.person), session: s.id, day: rawSel.day }); }, [list, choose, rawSel.day]);
+  const pickRoute = useCallback((id: string) => { const sid = id.split("#")[0]; const s = list.find((x) => x.id === sid); if (s) choose({ person: personKeyOf(s.person), session: s.id, day: rawSel.day }); }, [list, choose, rawSel.day]);
   const pickShop = useCallback((ids: string[]) => { setShopIds(ids); setShopId(ids[0] ?? null); }, []);
 
   // Fit to the routes of the selection (explicit actions only: Load, a Loaded Routes click, All Routes). Never on a timer.
@@ -406,7 +444,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           <EmptyState title="No Active Sessions" description="There are currently no active recce sessions available for live tracking." />
           <div className="flex flex-wrap justify-center gap-2"><Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" aria-hidden />Back to Recce Sessions</Button><Button size="sm" onClick={() => void liveQ.refetch()} disabled={liveQ.isFetching}>Refresh</Button></div>
         </div>
-      ) : !liveOn && q.isLoading ? <p className="text-sm text-[#6B7280]">Loading…</p> : !liveOn && !list.length ? <EmptyState title="No sessions" description="No session matches these filters." /> : hideMain ? null : (
+      ) : !liveOn && q.isLoading ? <p role="status" className="text-sm text-[#6B7280]">Loading the selected person / filters… (the previous selection is not shown meanwhile)</p> : !liveOn && q.isError && !d ? null : !liveOn && !list.length ? <EmptyState title="No sessions" description="No session matches these filters." /> : hideMain ? null : (
         <SessionToolbar people={toolbarPeople} sessions={toolbarSessions} days={toolbarDays} value={sel} onChange={choose} onClear={clear} load={load} live={{ onClick: onLive, active: liveOn }} />
       )}
       {activeQueue && qPerson ? (
@@ -431,8 +469,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
             {recordedAll.invalid ? `${recordedAll.invalid} invalid coordinate(s) not plotted. ` : ""}{serverThinned ? `Server sent ${serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.` : ""}
           </p>
         ) : null}
+        {locRows.length ? <LocationStatusPanel rows={locRows} refIso={refIso} /> : null}
         <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
+          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope, refIso, liveOn)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
           {segment && (!dayKey || segment.date === dayKey) && !stay && !shop ? (
             <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]"><div className="pointer-events-auto"><SegmentCard d={segment} onClose={() => setSeg(null)} /></div></div>
           ) : null}
@@ -491,7 +530,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
                   <td className="px-2 py-1">{hms(s.durationMs)}</td><td className="px-2 py-1">{hms(s.applicableMs)}</td>
                   <td className="px-2 py-1">{s.acceptedPoints ? km(s.distanceM) : "No route data"}</td><td className="px-2 py-1">{mins(s.stationaryMs)}</td>
                   <td className="px-2 py-1">{s.lastLocation ? `${s.lastLocation.lat.toFixed(5)}, ${s.lastLocation.lng.toFixed(5)}${s.lastLocation.at ? ` · ${fmtAt(s.lastLocation.at)}` : ""}${s.lastLocation.live ? "" : " (not recent)"}` : "Not available"}</td>
-                  <td className="px-2 py-1">{s.lastLocation ? `±${Math.round(s.lastLocation.accuracy)} m` : "-"}</td>
+                  <td className="px-2 py-1">{s.lastLocation ? `±${Math.round(s.lastLocation.accuracy)} m · ${ACCURACY_TEXT[classifyAccuracy(s.lastLocation.accuracy)]}` : "-"}</td>
                   <td className="px-2 py-1">{s.status === "ACTIVE" ? s.tracking.health : "STOPPED"}{s.tracking.failure ? ` · ${s.tracking.failure.reason}` : ""}</td>
                 </tr>
               ))}</tbody>
