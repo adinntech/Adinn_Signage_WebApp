@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type CSSProperties } from "react";
 import Link from "next/link";
+import { markBomAutoLaunch } from "@/lib/api/bomLink";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
@@ -141,6 +142,7 @@ export function LoginForm() {
     try {
       const me = await login(values.identifier, toCredential(values), values.remember, values.role);
       writeLoginPref({ role: values.role, identifier: values.remember ? values.identifier : undefined, lastMethod: values.authMethod });
+      if (me.home?.startsWith("/bom")) markBomAutoLaunch(); // BOM logins open BOM Studio by themselves right after signing in
       router.replace(next || me.home || "/dashboard");
     } catch (err) {
       if (err instanceof ApiError) {
