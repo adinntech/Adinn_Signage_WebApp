@@ -443,6 +443,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         </div>
       ) : null}
       {!liveOn && d && d.totals.persons > 1 ? <p className="text-xs text-[#6B7280]">Combined session time adds every person&apos;s session time together (two people working one hour = 2 h); it is not the elapsed project time. {d.totals.combinedApplicableMs !== d.totals.combinedFullMs ? `Full length of these sessions: ${hms(d.totals.combinedFullMs)}.` : ""}</p> : null}
+      {list.some((s) => s.ownershipReview) ? (
+        <p role="alert" className="rounded-lg bg-[#FEF2F2] p-2 text-xs text-[#991B1B]">
+          Device ownership needs review: {list.filter((s) => s.ownershipReview).map(labelOf).join(", ")}. More than one phone sent GPS for {list.filter((s) => s.ownershipReview).length === 1 ? "this session" : "these sessions"} and the phone that started it is not recorded, so the route below may mix phones. Nothing was excluded or guessed.
+        </p>
+      ) : null}
       {d?.truncated ? <p className="rounded-lg bg-[#FFFBEB] p-2 text-xs text-[#92400E]">Only the latest {d.maxSessions} sessions (or a bounded number of GPS points) are drawn. Narrow the dates to see the rest.</p> : null}
 
       {liveLoading ? <p className="text-sm text-[#6B7280]">Loading active sessions…</p> : null}
@@ -556,8 +561,8 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
                 )))}</tbody>
               </table>
             </div>
-            {(selSession ? [selSession] : scopedList).filter((s) => s.skippedPoints || s.missingIntervals.length).map((s) => (
-              <p key={s.id} className="rounded-lg bg-[#FFFBEB] p-2 text-[#92400E]">{labelOf(s)}: {s.skippedPoints} point(s) not used ({s.skippedBy.poorAccuracy} low accuracy, {s.skippedBy.jump} impossible jump, {s.skippedBy.duplicate} repeated, {s.skippedBy.invalid} invalid){s.missingIntervals.length ? `; ${s.missingIntervals.length} gap(s) without GPS: ${s.missingIntervals.slice(-3).map((g) => `${fmtAt(g.from)} → ${fmtAt(g.to)}`).join("; ")}` : ""}.</p>
+            {(selSession ? [selSession] : scopedList).filter((s) => s.skippedPoints || s.missingIntervals.length || s.otherDevicePoints).map((s) => (
+              <p key={s.id} className="rounded-lg bg-[#FFFBEB] p-2 text-[#92400E]">{labelOf(s)}: {s.otherDevicePoints ? `${s.otherDevicePoints} reading(s) from another phone kept as raw history only (not part of the route); ` : ""}{s.skippedPoints} point(s) not used ({s.skippedBy.poorAccuracy} low accuracy, {s.skippedBy.jump} impossible jump, {s.skippedBy.duplicate} repeated, {s.skippedBy.invalid} invalid){s.missingIntervals.length ? `; ${s.missingIntervals.length} gap(s) without GPS: ${s.missingIntervals.slice(-3).map((g) => `${fmtAt(g.from)} → ${fmtAt(g.to)}`).join("; ")}` : ""}.</p>
             ))}
           </div>
         ) : sub === "visits" ? (

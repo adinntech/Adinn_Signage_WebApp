@@ -283,6 +283,10 @@ export interface OverallSession {
   tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null };
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];
   analysis?: TrackAnalysis;
+  /** Readings of ANOTHER phone of the same login kept as raw history only (never route, distance, stationary or live location). Older servers: absent. */
+  otherDevicePoints?: number;
+  /** true = the phone that owns this session could not be established (older session, several phones): nothing was excluded; review needed. */
+  ownershipReview?: boolean;
 }
 export interface OverallRoute {
   project: { id: string; code: string; name: string };
