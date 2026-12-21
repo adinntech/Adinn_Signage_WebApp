@@ -293,6 +293,8 @@ export interface OverallRoute {
   sessions: OverallSession[];
   note: string;
 }
+/** Prefix of every overall-route query of a project (used by the tracking socket to reload after a reconnect). */
+export const overallRouteKey = (projectId: string) => [KEY, "overall", projectId] as const;
 /** Every session matching the filters (all pages), one route each. Keeps the previous answer while refreshing (no map flicker). */
 /** `poll`: undefined = refresh once a minute while a session is active, a number = that many ms, false = never. `enabled:false` sends nothing. `keep:false` never shows another query's data meanwhile (Live Track). */
 export const useOverallRoute = (projectId: string, f: SessionFilters, opts: { poll?: number | false; enabled?: boolean; keep?: boolean } = {}) => {

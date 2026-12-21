@@ -29,6 +29,8 @@ import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type
 import { fmtAt } from "./ui";
 import { ACCURACY_TEXT, actualFix, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, manualIsRecent, newestPerPerson, pickLocation, RAW_STATE_TEXT, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
 import { LocationStatusPanel, type LocationRow } from "./location-status";
+import { liveMetaOf, mergeLive, referenceTime } from "@/lib/tracking-live";
+import { useTrackingSocket } from "@/lib/use-tracking-socket";
 
 /** Twelve distinguishable colours; with the dashed variant that makes 24 styles. Picked from the session id: never changes on refresh. */
 const PALETTE = ["#2563EB", "#16A34A", "#F97316", "#9333EA", "#DB2777", "#0D9488", "#CA8A04", "#4F46E5", "#DC2626", "#0891B2", "#65A30D", "#7C2D12"];
@@ -111,7 +113,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const [command, setCommand] = useState<MapCommand>({ kind: "fit", token: 0 });
   const issue = useCallback((kind: MapCommand["kind"], id?: string) => setCommand((c) => ({ kind, ...(id ? { id } : {}), token: c.token + 1 })), []);
   const d = src.data;
-  const sessions = d?.sessions;
+  // Real-time GPS (Socket.IO `/tracking`): readings the server stored after this REST answer are laid over it until REST holds them.
+  // Opened only while a session on screen is active; REST + the existing polling stay the source of truth and the fallback.
+  const restSessions = d?.sessions;
+  const sock = useTrackingSocket(projectId, restSessions, !!restSessions?.some((s) => s.status === "ACTIVE"));
+  const sessions = useMemo(() => (restSessions ? mergeLive(restSessions, sock.state) : restSessions), [restSessions, sock.state]);
   // Live: only what the server says is active right now (a stale cached row of an ended session is dropped).
   const list = useMemo(() => (liveOn ? (sessions ?? []).filter((s) => s.status === "ACTIVE" && !s.endedAt) : sessions ?? []), [sessions, liveOn]);
 
@@ -262,9 +268,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   }, [analysed, stays, pickStay]);
   // Current-location markers: one per person (newest of that person's active sessions in scope), on the latest VALIDATED point. A newer
   // reading that is not trusted gets its own amber marker; with no validated point the raw reading is shown as unverified, never as valid.
-  const refIso = d?.generatedAt ?? null;
+  // Server time of the REST answer, moved forward to the server receive time of a newer socket reading (never the browser clock).
+  const refIso = referenceTime(d?.generatedAt ?? null, sock.state);
   const locRows = useMemo<LocationRow[]>(() => newestPerPerson(inScope.filter((s) => s.status === "ACTIVE").map((s) => ({ s, personKey: personKeyOf(s.person), pick: pickLocation(s) }))).filter((r) => r.pick.raw || r.pick.trusted)
-    .map(({ s, pick }) => ({ sessionId: s.id, label: labelOf(s), personName: s.person.name, pick, health: s.tracking.health, failure: s.tracking.failure?.reason ?? null, lastInterval: s.analysis?.intervals.length ? s.analysis.intervals[s.analysis.intervals.length - 1]!.kind : null })), [inScope]);
+    .map(({ s, pick }) => ({ sessionId: s.id, label: labelOf(s), personName: s.person.name, pick, health: s.tracking.health, failure: s.tracking.failure?.reason ?? null, lastInterval: s.analysis?.intervals.length ? s.analysis.intervals[s.analysis.intervals.length - 1]!.kind : null,
+      live: liveMetaOf(sock.state, s.id), manualAt: (s.manualPoints ?? []).reduce<string | null>((m, p) => (m === null || Date.parse(p.at) > Date.parse(m) ? p.at : m), null) })), [inScope, sock.state]);
   const persons = useMemo<MapPerson[]>(() => locRows.flatMap((r) => {
     const out: MapPerson[] = [];
     const interrupted = r.health === "INTERRUPTED";
@@ -469,7 +477,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
             {recordedAll.invalid ? `${recordedAll.invalid} invalid coordinate(s) not plotted. ` : ""}{serverThinned ? `Server sent ${serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.` : ""}
           </p>
         ) : null}
-        {locRows.length ? <LocationStatusPanel rows={locRows} refIso={refIso} /> : null}
+        {locRows.length ? <LocationStatusPanel rows={locRows} refIso={refIso} socket={{ status: sock.connection.status, error: sock.connection.error, lastEventAt: sock.lastEventAt }} /> : null}
         <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
           <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope, refIso, liveOn)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
           {segment && (!dayKey || segment.date === dayKey) && !stay && !shop ? (
