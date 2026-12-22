@@ -639,6 +639,9 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   /** Routes Operations wants on their own round trip, never in a run shared with another route (area key -> true); sent with every analysis. */
   const [separate, setSeparate] = useState<Record<string, boolean>>({});
   const [sch, setSch] = useState<Sched>({ sd: "", st: "07:00", ed: "", et: "18:00" });
+  // 2026-12-20: the engine works on one shop Slot at a time; the areas of the other slots stay in the plan.
+  const [slot, setSlot] = useState(1);
+  const slotList = useMemo(() => [...new Set((shops.data ?? []).map((s) => s.slot ?? 1))].sort((a, b) => a - b), [shops.data]);
   const hist = usePlanHistory(projectId);
   const rateInfo = useRates();
   const dayText = rateInfo.data ? `Each day ${rateInfo.data.rates.workStart} – ${rateInfo.data.rates.workEnd}` : null;
@@ -663,7 +666,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   }, [savedSchedule]);
   const byId = useMemo(() => new Map((shops.data ?? []).map((s) => [s.id, s])), [shops.data]);
 
-  type RunOver = { mode?: PlannerMode; skills?: string[]; require?: boolean; stays?: Record<string, boolean>; fars?: Record<string, boolean>; separate?: Record<string, boolean>; picks?: Record<string, string>; /** The first run on a saved plan: its accommodation / travelling-cost switches become the page's own once the answer is in. */ seed?: boolean };
+  type RunOver = { slot?: number; mode?: PlannerMode; skills?: string[]; require?: boolean; stays?: Record<string, boolean>; fars?: Record<string, boolean>; separate?: Record<string, boolean>; picks?: Record<string, string>; /** The first run on a saved plan: its accommodation / travelling-cost switches become the page's own once the answer is in. */ seed?: boolean };
   /**
    * Who does each route as far as this page knows: the person's own picks, and (until the setup is changed) what the saved plan has for the routes
    * not picked again. The saved choice is matched to the engine's offered vendor by id or name, because a saved route stores only its own vendor.
@@ -680,7 +683,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   }, [saved, result]);
   const effective = useMemo(() => (changed ? picks : { ...savedPick, ...picks }), [changed, picks, savedPick]);
   const payload = (apply: boolean, over?: RunOver) =>
-    ({ skills: over?.skills ?? picked, requireSkills: over?.require ?? require, apply, groupBy: "area" as const, mode: over?.mode ?? mode, ...(schedule ? { schedule } : {}), ...(Object.keys(over?.stays ?? stays).length ? { stayAreas: over?.stays ?? stays } : {}), ...(Object.keys(over?.fars ?? fars).length ? { farAreas: over?.fars ?? fars } : {}), ...(Object.keys(over?.separate ?? separate).length ? { separateAreas: over?.separate ?? separate } : {}), ...(Object.keys(over?.picks ?? effective).length ? { overrides: over?.picks ?? effective } : {}) });
+    ({ skills: over?.skills ?? picked, requireSkills: over?.require ?? require, apply, groupBy: "area" as const, mode: over?.mode ?? mode, slot: over?.slot ?? slot, ...(schedule ? { schedule } : {}), ...(Object.keys(over?.stays ?? stays).length ? { stayAreas: over?.stays ?? stays } : {}), ...(Object.keys(over?.fars ?? fars).length ? { farAreas: over?.fars ?? fars } : {}), ...(Object.keys(over?.separate ?? separate).length ? { separateAreas: over?.separate ?? separate } : {}), ...(Object.keys(over?.picks ?? effective).length ? { overrides: over?.picks ?? effective } : {}) });
   const run = (apply: boolean, over?: RunOver) =>
     suggest.mutate(payload(apply, over), {
       // Picks are sent with every analysis (a route given to a vendor is not put in a shared run); the ones that still make sense stay.
@@ -773,7 +776,8 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
     }
     // The engine is on its way (or failed): nothing is drawn yet while it is expected, so no half-informed card flashes.
     if (engineExpected) return [];
-    return saved.map((l): AreaCard => {
+    // 2026-12-21: only the areas of the chosen slot (the other slots' areas are never shown under this slot).
+    return saved.filter((l) => (l.slot ?? 1) === slot).map((l): AreaCard => {
       // Read-only view of the saved plan, used only while the engine cannot be asked (no verified shops yet, or a read-only person).
       const shopIds = (shops.data ?? []).filter((s) => s.planArea === l.key).map((s) => s.id);
       const card: AreaCard = {
@@ -788,7 +792,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
       return card;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, saved, shops.data, rates, effective, savedPick, cost.data?.trips, engineExpected]);
+  }, [result, saved, shops.data, rates, effective, savedPick, cost.data?.trips, engineExpected, slot]);
   // Routes of one shared trip sit next to each other (in the order the team visits them); the colours follow the list.
   const cards: AreaCard[] = useMemo(() => {
     const byKey = new Map(cardsBase.map((c) => [c.key, c]));
@@ -1017,8 +1021,29 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
 
   const mapBusyText = suggest.isPending ? "Working out the plan…" : loc.busy && unlocated > 0 ? `Placing shops on the map… ${loc.n} done` : sameRun(watched, roadFor) && road.isFetching ? "Finding the road route…" : null;
 
+  /** 2026-12-20: another slot starts a fresh analysis of its own shops (no picks carried over). */
+  const pickSlot = (n: number) => {
+    if (n === slot) return;
+    setSlot(n); setPicks({}); setStays({}); setFars({}); setSeparate({}); setResult(null); setSelected(null); setChanged(true);
+    if (ready?.verified) run(false, { slot: n, picks: {}, stays: {}, fars: {}, separate: {} });
+  };
+
   return (
     <div className="space-y-4">
+      {slotList.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface px-4 py-3 shadow-soft">
+          <span className="text-sm font-semibold text-navy">Shop slot</span>
+          <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="Shop slot">
+            {slotList.map((n) => (
+              <button key={n} type="button" role="tab" aria-selected={slot === n} onClick={() => pickSlot(n)}
+                className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold", slot === n ? "bg-navy text-white" : "text-muted-foreground hover:bg-background")}>
+                Slot {n} ({(shops.data ?? []).filter((s) => (s.slot ?? 1) === n).length})
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-muted-foreground">The engine and &quot;Use this plan&quot; work on this slot only; the areas of the other slots are kept.</span>
+        </div>
+      )}
       {/*
         One setup card with four columns, each a soft icon + title (as in the plan reference): who does the recce, skills, start point, dates.
         The columns follow the CARD width (container query), not the window, because the sidebar takes room: one under another when narrow,

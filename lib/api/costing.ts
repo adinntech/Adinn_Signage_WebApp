@@ -47,6 +47,8 @@ export interface PlanLeg {
   autoSelected?: boolean;
   /** A group of nearby shops made by the smart plan (its shops can be added or removed). */
   clustered?: boolean;
+  /** 2026-12-20: shop slot of this area (unset = Slot 1). */
+  slot?: number | null;
   /** Split off: the rejected in-house line (IN_HOUSE:<area>:<user>) whose shops became this vendor area. */
   splitFrom?: string | null;
   name: string;
@@ -101,6 +103,8 @@ export interface CostView {
     assignedAt?: string;
     /** HEAD: sent through the Operation Head approval (versions). */
     approvalFlow?: "HEAD" | null;
+    /** 2026-12-21: areas of a new shop slot are ready to send; the sent lines stay with the Head. */
+    newSlotPending?: boolean;
     clientDecision: ClientDecision;
     clientRemark?: string;
     legs: PlanLeg[];
@@ -314,7 +318,7 @@ export interface ZohoNearby { zohoContactId: string; vendorNo?: string | null; n
 export const useReadiness = (pid: string) => useQuery({ queryKey: [...key(pid), "readiness"], queryFn: () => api<Verification>(`/projects/${pid}/cost/readiness`), enabled: !!pid, refetchInterval: 30_000 });
 export interface SuggestResult { schedule?: { start: string; end: string } | null; unlocated?: number; base?: { name: string; lat: number; lng: number; isDefault: boolean }; applied: boolean; verification?: Verification; groupBy: "area" | "district"; proposals: SuggestProposal[]; totals: { shops: number; areas: number; suggested: number; allInHouse: number; allVendor: number; inHouseShops: number; vendorShops: number; trips?: number; tripSaving?: number } }
 export type PlannerMode = "BOTH" | "VENDOR" | "IN_HOUSE";
-export interface PlanShop { id: string; name: string; location: string; district: string; planArea: string | null; lat: number | null; lng: number | null; pincode?: string; address?: string }
+export interface PlanShop { id: string; name: string; location: string; district: string; planArea: string | null; lat: number | null; lng: number | null; pincode?: string; address?: string; /** 2026-12-20: shop Slot (1 = first list). */ slot?: number }
 export interface PlanHistoryRow { _id: string; action: string; reason?: string; at: string; user?: { name?: string; role?: string } | null; changes: { field: string; oldValue: unknown; newValue: unknown }[] }
 export const usePlanShops = (pid: string, enabled = true) => useQuery({ queryKey: [...key(pid), "shops"], queryFn: () => api<PlanShop[]>(`/projects/${pid}/cost/shops`), enabled: enabled && !!pid });
 
@@ -349,4 +353,4 @@ export const useChoosePlan =(pid: string) => usePlanMutation(pid, (b: { areaKey:
 export const useSplitToVendor = (pid: string) => usePlanMutation(pid, (b: { lineKey: string; vendorId: string }) => post(`/projects/${pid}/cost/split-to-vendor`, b));
 export const useEditPlanShops = (pid: string) => usePlanMutation(pid, (b: { areaKey: string; add: string[]; remove: string[]; reason: string }) => post(`/projects/${pid}/cost/edit-shops`, b));
 export const useSuggestPlan = (pid: string) =>
-  usePlanMutation(pid, (b: { skills: string[]; requireSkills: boolean; apply: boolean; groupBy: "area" | "district"; mode?: PlannerMode; overrides?: Record<string, string>; stayAreas?: Record<string, boolean>; farAreas?: Record<string, boolean>; separateAreas?: Record<string, boolean>; schedule?: { start: string; end: string } }) => post<SuggestResult>(`/projects/${pid}/cost/suggest`, b));
+  usePlanMutation(pid, (b: { skills: string[]; requireSkills: boolean; apply: boolean; groupBy: "area" | "district"; mode?: PlannerMode; overrides?: Record<string, string>; stayAreas?: Record<string, boolean>; farAreas?: Record<string, boolean>; separateAreas?: Record<string, boolean>; schedule?: { start: string; end: string }; slot?: number }) => post<SuggestResult>(`/projects/${pid}/cost/suggest`, b));

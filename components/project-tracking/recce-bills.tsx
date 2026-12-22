@@ -12,7 +12,7 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type PendingRelease, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
+import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useReleaseOverflow, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type OverflowPayout, type PendingRelease, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
 import { useReleaseBalance } from "@/lib/api/inhouseAllowance";
 import { cn } from "@/lib/utils";
 import { fmtAt } from "./ui";
@@ -39,6 +39,7 @@ const ACTION_LABEL: Record<string, string> = {
   VERIFIED: "Verified by Operations",
   UNVERIFIED: "Verification undone by Operations",
   OVERFLOW_ADJUSTED: "Overflow taken off the pending release",
+  OVERFLOW_PAID: "Overflow above the allocation released",
 };
 
 /**
@@ -52,7 +53,7 @@ export function OverflowTag({ o }: { o: NonNullable<RecceBill["overflow"]> }) {
     : { text: `Overflow ${inr(o.adjust)} · ${o.predicted ? "from the pending release" : "approved, take off the pending release"}`, color: "#B45309", bg: "#FFFBEB" });
   if (o.pay > 0) parts.push(o.paidAt
     ? { text: `Paid overflow ${inr(o.pay)} · above the allocation, paid to the person`, color: "#B42318", bg: "#FEF3F2" }
-    : { text: `Overflow ${inr(o.pay)} · above the allocation, pay to the person`, color: "#B42318", bg: "#FEF3F2" });
+    : { text: `Overflow ${inr(o.pay)} · above the allocation, ${o.predicted ? "needs CMD approval" : "approved, waiting release"}`, color: "#B42318", bg: "#FEF3F2" });
   return (
     <div className="flex flex-wrap gap-1.5">
       {parts.map((p) => <span key={p.text} className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ color: p.color, background: p.bg }}>{p.text}</span>)}
@@ -403,10 +404,79 @@ const REASON_MAX = 500;
  * 2026-12-19: "Release pending amount": each person's balance, less the overflow already approved above the first release.
  * Ready only when the first release is covered by approved bills and no bill of the person is waiting (the backend checks again).
  */
+/** 2026-12-20: "Release overflow amount": CMD-approved overflow above the allocation, person by person; Approve marks it paid. CMD page only (2026-12-21). */
+export function OverflowReleaseModal({ projectId, rows, onClose }: { projectId: string; rows: OverflowPayout[]; onClose: () => void }) {
+  const toast = useToast();
+  const release = useReleaseOverflow();
+  const [confirm, setConfirm] = useState<OverflowPayout | null>(null);
+  const go = () => confirm && release.mutate({ projectId, userId: confirm.userId }, {
+    onSuccess: (r) => { toast(`Overflow ${inr(r.released)} released to ${confirm.name ?? "the person"} (${r.bills.join(", ")}).`); setConfirm(null); if (rows.length <= 1) onClose(); },
+    onError: (e) => { toast(errorMessage(e), "error"); setConfirm(null); },
+  });
+  const line = (label: string, v: number, strong?: boolean, color?: string) => (
+    <div className="flex justify-between gap-3 text-sm"><span className="text-[#4B5563]">{label}</span><span className={cn("tabular-nums", strong && "font-bold")} style={color ? { color } : undefined}>{inr(v)}</span></div>
+  );
+  return (
+    <Modal open onOpenChange={(o) => !o && !release.isPending && onClose()} title="Release overflow amount" description="Overflow above each person's allocation, approved by CMD. Approve releases it to the person." className="max-w-2xl"
+      footer={<Button variant="outline" onClick={onClose} disabled={release.isPending}>Cancel</Button>}>
+      <ul className="space-y-3">
+        {rows.map((r) => (
+          <li key={r.userId} className="rounded-xl border border-[#EEF0F3] p-3">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <b className="text-[#111827]">{r.name ?? "In-house staff"}</b>
+              <span className="text-xs text-[#6B7280]">{r.bills.length} bill{r.bills.length === 1 ? "" : "s"} with overflow</span>
+            </div>
+            <div className="grid gap-1 sm:grid-cols-2 sm:gap-x-6">
+              {line("Total allocation", r.allocation)}
+              {line("Issued", r.issued)}
+              {line(`Approved bills (${r.approvedCount})`, r.approvedBills, false, "#047857")}
+              {line("Overflow approved by CMD", r.overflow, true, "#B42318")}
+            </div>
+            <ul className="mt-2 divide-y divide-[#F3F4F6] rounded-lg bg-[#F8FAFC] px-3 text-xs">
+              {r.bills.map((b) => (
+                <li key={b.id} className="flex justify-between py-1.5"><span className="font-medium text-navy">{b.billNo} · bill {inr(b.amount)}</span><span className="font-semibold tabular-nums text-[#B42318]">{inr(b.overflow)}</span></li>
+              ))}
+            </ul>
+            <div className="mt-2 flex justify-end">
+              <Button size="sm" className="bg-[#DC2626] text-white hover:bg-[#B91C1C]" onClick={() => setConfirm(r)}>
+                <CheckCircle2 className="size-4" aria-hidden />Approve & release {inr(r.overflow)}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={!!confirm}
+        onOpenChange={(o) => !o && !release.isPending && setConfirm(null)}
+        title={`Release overflow ${inr(confirm?.overflow ?? 0)} to ${confirm?.name ?? "this person"}?`}
+        description={confirm ? `Above the allocation ${inr(confirm.allocation)}, approved by CMD on ${confirm.bills.length} bill(s). It is marked paid (Paid overflow).` : undefined}
+        confirmLabel="Approve & release"
+        loading={release.isPending}
+        onConfirm={go}
+      />
+    </Modal>
+  );
+}
+
 function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () => void }) {
   const toast = useToast();
   const release = useReleaseBalance();
   const [confirm, setConfirm] = useState<PendingRelease | null>(null);
+  // 2026-12-21: each location is released on its own; Operations may release one, or every ready location at once.
+  const readyRows = rows.filter((r) => r.ready);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [allBusy, setAllBusy] = useState(false);
+  const goAll = async () => {
+    setAllBusy(true);
+    let done = 0; let paid = 0; const failed: string[] = [];
+    for (const r of readyRows) {
+      try { const out = await release.mutateAsync(r.id); done += 1; paid += out.released; }
+      catch (e) { failed.push(`${r.name ?? "Person"} (${r.area}): ${errorMessage(e)}`); }
+    }
+    setAllBusy(false); setConfirmAll(false);
+    if (done) toast(`${done} location(s) released · ${inr(paid)}.`);
+    if (failed.length) toast(`Not released: ${failed.join("; ")}`, "error");
+  };
   const go = () => confirm && release.mutate(confirm.id, {
     onSuccess: (r) => { toast(`${inr(r.released)} released to ${confirm.name ?? "the person"}${r.adjusted ? ` (overflow ${inr(r.adjusted)} taken off)` : ""}.${r.mail.error ? ` Mail: ${r.mail.error}` : ""}`, r.mail.error ? "error" : undefined); setConfirm(null); },
     onError: (e) => { toast(errorMessage(e), "error"); setConfirm(null); },
@@ -416,6 +486,14 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
   );
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title="Release pending amount" description="The balance of each person's allocation, less the overflow CMD already approved above the first release." className="max-w-2xl">
+      {readyRows.length > 1 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2">
+          <span className="text-sm text-[#065F46]">{readyRows.length} locations are ready. Release one by one below, or all of them now.</span>
+          <Button size="sm" className="bg-[#0D9488] text-white hover:bg-[#0F766E]" loading={allBusy} onClick={() => setConfirmAll(true)}>
+            <CheckCircle2 className="size-4" aria-hidden />Release all ready ({readyRows.length} · {inr(readyRows.reduce((a, r) => a + r.net, 0))})
+          </Button>
+        </div>
+      )}
       <ul className="space-y-3">
         {rows.map((r) => (
           <li key={r.id} className="rounded-xl border border-[#EEF0F3] p-3">
@@ -423,7 +501,7 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
               <b className="text-[#111827]">{r.name ?? "In-house staff"}</b>
               <span className="text-xs text-[#6B7280]">{r.area}</span>
               <span className={cn("ml-auto rounded-full px-2.5 py-0.5 text-xs font-semibold", r.ready ? "bg-[#ECFDF5] text-[#047857]" : "bg-[#FFFBEB] text-[#B45309]")}>
-                {r.ready ? "Ready to release" : r.openBills ? `${r.openBills} bill(s) still waiting approval` : `${inr(r.needMore)} more approved bills needed`}
+                {r.ready ? "Ready to release" : r.openBills ? `${r.openBills} bill(s) still waiting approval` : `${inr(r.needMore)} more approved bills needed for this location`}
               </span>
             </div>
             <div className="grid gap-1 sm:grid-cols-2 sm:gap-x-6">
@@ -451,6 +529,15 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
         loading={release.isPending}
         onConfirm={go}
       />
+      <ConfirmDialog
+        open={confirmAll}
+        onOpenChange={(o) => !o && !allBusy && setConfirmAll(false)}
+        title={`Release ${readyRows.length} locations · ${inr(readyRows.reduce((a, r) => a + r.net, 0))}?`}
+        description={readyRows.map((r) => `${r.name ?? "Person"} · ${r.area}: ${inr(r.net)}`).join("; ") + ". Each location is released with its own Accounts mail."}
+        confirmLabel="Release all"
+        loading={allBusy}
+        onConfirm={() => void goAll()}
+      />
     </Modal>
   );
 }
@@ -459,7 +546,7 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
 export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const toast = useToast();
   // Starts on the bills waiting for a decision; "" = every status (2026-12-18).
-  const [status, setStatus] = useState<BillStatusFilter | "">("PENDING");
+  const [status, setStatus] = useState<BillStatusFilter | "">(""); // 2026-12-21: default All status
   const [userId, setUserId] = useState("");
   const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
   const q = useRecceBills(projectId, { status: status || undefined, userId: userId || undefined, ...rangeParams(range) });
@@ -521,7 +608,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
         <Tile icon={ReceiptIndianRupee} color="#F59E0B" label="Submitted Bills & Amount" count={d.summary.submittedBillsCount} amount={d.summary.submittedBillsAmount} highlight={d.summary.submittedBillsCount > 0} />
         <Tile icon={CheckCircle2} color="#16A34A" label="Approved Amount" count={(d.summary.approved ?? d.summary.settled).count} amount={(d.summary.approved ?? d.summary.settled).amount} />
         <Tile icon={AlertTriangle} color="#DC2626" label="Overflow Amount" amount={d.suspense?.excess?.excessAmount} sub={d.suspense?.excess ? money : "Not available"} alert={(d.suspense?.excess?.excessAmount ?? 0) > 0} onClick={d.suspense?.excess ? () => setExcessOpen(true) : undefined} />
-        <Tile icon={Send} color="#059669" label="Paid Overflow" amount={d.money?.overflow.paid} sub={d.money?.overflow.waiting ? `Waiting approval ${inr(d.money.overflow.waiting)}` : "Above the allocation · paid to the person"} />
+        <Tile icon={Send} color="#059669" label="Paid Overflow" amount={d.money?.overflow.paid} sub={d.money?.overflow.payApproved ? `Approved, waiting release ${inr(d.money.overflow.payApproved)}` : d.money?.overflow.waiting ? `Waiting approval ${inr(d.money.overflow.waiting)}` : "Above the allocation · released to the person"} />
         <Tile icon={XCircle} color="#DC2626" label="Rejected Amount" count={d.summary.rejected.count} amount={d.summary.rejected.amount} />
       </div>
       {releaseOpen && d.releases && <ReleaseModal rows={d.releases} onClose={() => setReleaseOpen(false)} />}
@@ -553,7 +640,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
           <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
           {/* 2026-12-16: one click back to every bill waiting (all people, any date). */}
           <div>
-            <Button variant="outline" disabled={status === "PENDING" && !userId && !range.from && !range.to} onClick={() => { setStatus("PENDING"); setUserId(""); setRange(EMPTY_RANGE); }}>
+            <Button variant="outline" disabled={status === "" && !userId && !range.from && !range.to} onClick={() => { setStatus(""); setUserId(""); setRange(EMPTY_RANGE); }}>
               <RotateCcw className="size-4" aria-hidden />Reset filters
             </Button>
           </div>
@@ -568,6 +655,12 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
                 <Hourglass className="size-4" aria-hidden />Release pending amount ({d.releases.filter((r) => r.ready).length}/{d.releases.length} ready)
               </Button>
             )}
+            {!!d.payouts?.length && (
+              // 2026-12-21: CMD releases the overflow from the CMD page; Operations only see that it is waiting.
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-sm font-semibold text-[#B45309]" title={d.payouts.map((p) => `${p.name ?? "In-house staff"}: ${inr(p.overflow)}`).join(", ")}>
+                <Clock3 className="size-4" aria-hidden />Overflow {inr(d.payouts.reduce((n, p) => n + p.overflow, 0))} · waiting for CMD release ({d.payouts.length})
+              </span>
+            )}
             <Button size="sm" variant="outline" disabled={!toVerify.length} loading={verifyMany.isPending} onClick={doVerifyAll}><CheckCircle2 className="size-4" aria-hidden />Verify all shown ({toVerify.length})</Button>
             <Button size="sm" className="bg-[#F97316] text-white hover:bg-[#EA580C]" disabled={!ready?.count} onClick={() => setMoving(true)}>Move to Operation Head ({ready?.count ?? 0} · {inr(ready?.amount ?? 0)})</Button>
           </span>
@@ -576,7 +669,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
         {view === "breakdown" ? (
           <ClaimBreakdown allocation={d.money?.allocation ?? 0} issued={d.suspense?.issued ?? 0} bills={shownBills} />
         ) : shownBills.length === 0 ? (
-          <EmptyState icon={ReceiptIndianRupee} title="No bills" description={userId || range.from || range.to || status !== "PENDING" ? "No bill matches these filters." : "Bills submitted by the in-house recce team appear here."} />
+          <EmptyState icon={ReceiptIndianRupee} title="No bills" description={userId || range.from || range.to || status !== "" ? "No bill matches these filters." : "Bills submitted by the in-house recce team appear here."} />
         ) : (
           <ul className="space-y-3">
             {shownBills.map((b) => (

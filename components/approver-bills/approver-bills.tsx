@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2, ChevronDown, Eye, History, ReceiptIndianRupee, RotateCcw, Search, UserRound, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Eye, History, ReceiptIndianRupee, RotateCcw, Search, UserRound, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,7 @@ import {
   type ApproverBill, type ApproverPerson, type ApproverStage, type ApproverTab, type BillFile,
 } from "@/lib/api/recceBills";
 import { cn } from "@/lib/utils";
-import { BillHistory, BillStatus, BillsViewTabs, ClaimBreakdown, FileChips, FileViewer, inr, OverflowTag } from "@/components/project-tracking/recce-bills";
+import { BillHistory, BillStatus, BillsViewTabs, ClaimBreakdown, FileChips, FileViewer, inr, OverflowReleaseModal, OverflowTag } from "@/components/project-tracking/recce-bills";
 import { fmtAt } from "@/components/project-tracking/ui";
 
 /**
@@ -183,6 +183,9 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
   const [views, setViews] = useState<Record<string, "bills" | "breakdown">>({});
   const who = whoOf(stage);
   const canAct = tab === "pending";
+  // 2026-12-21: CMD releases the CMD-approved overflow above the allocation (moved from Operations).
+  const [payoutOpen, setPayoutOpen] = useState(false);
+  const payouts = stage === "CMD" ? (project.data?.payouts ?? []) : [];
 
   const groups = useMemo(() => {
     const m = new Map<string, ApproverBill[]>();
@@ -219,6 +222,12 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
           <h1 className="text-xl font-bold text-navy">{project.data ? `${project.data.code}${project.data.name ? ` · ${project.data.name}` : ""}` : "Recce Bills"}</h1>
           <p className="text-sm text-[#4B5563]">{project.data?.client ?? ""}{project.data?.client ? " · " : ""}Recce bills, person by person</p>
         </div>
+        {!!payouts.length && (
+          <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318]" onClick={() => setPayoutOpen(true)}>
+            <AlertTriangle className="size-4" aria-hidden />Release overflow amount ({payouts.length} · {inr(payouts.reduce((n, p) => n + p.overflow, 0))})
+          </Button>
+        )}
+        {payoutOpen && !!payouts.length && <OverflowReleaseModal projectId={projectId} rows={payouts} onClose={() => setPayoutOpen(false)} />}
       </div>
       <Tabs stage={stage} tab={tab} setTab={(t) => { setTab(t); setTicked({}); }} projectId={projectId} />
 
@@ -258,10 +267,12 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
                     )}
                   </div>
                   {isOpen && p && (
-                    <div className="grid grid-cols-2 gap-2 border-b border-[#EEF0F3] px-4 py-3 text-xs sm:grid-cols-4 xl:grid-cols-8">
+                    <div className="grid grid-cols-2 gap-2 border-b border-[#EEF0F3] px-4 py-3 text-xs sm:grid-cols-4">
                       {/* 2026-12-19: pending release and overflow (waiting approval / approved from the pending release / paid). */}
-                      {([["Approved allowance", p.approved, "#102449"], ["Released (issued)", p.issued, "#2563EB"], ["Pending release", p.pendingRelease ?? 0, "#0D9488"], ["Cleared by bills", p.settled, "#059669"], ["Returned", p.returned, "#6B7280"], ["Balance to clear", p.outstanding, "#DC2626"], ["Overflow waiting", (p.overflow?.waiting ?? 0) + (p.overflow?.adjustPending ?? 0), "#B45309"], ["Paid overflow", p.overflow?.paid ?? 0, "#047857"]] as const).map(([k, v, c]) => (
-                        <div key={k} className="rounded-xl bg-[#F4F7FC] px-3 py-2"><p className="text-[#6B7280]">{k}</p><p className="text-sm font-bold tabular-nums" style={{ color: c }}>{inr(v)}</p></div>
+                      {/* 2026-12-21: plus the Operations page figures (submitted / approved / overflow / rejected), same small boxes. */}
+                      {([["Approved allowance", p.approved, "#102449"], ["Released (issued)", p.issued, "#2563EB"], ["Pending release", p.pendingRelease ?? 0, "#0D9488"], ["Cleared by bills", p.settled, "#059669"], ["Returned", p.returned, "#6B7280"], ["Balance to clear", p.outstanding, "#DC2626"], ["Overflow waiting", (p.overflow?.waiting ?? 0) + (p.overflow?.adjustPending ?? 0), "#B45309"], ["Paid overflow", p.overflow?.paid ?? 0, "#047857", p.overflow?.payApproved ? `Approved, waiting release ${inr(p.overflow.payApproved)}` : undefined],
+                        ...(p.summary ? [["Submitted bills", p.summary.submittedBillsAmount, "#B45309", `${p.summary.submittedBillsCount} bill${p.summary.submittedBillsCount === 1 ? "" : "s"}`], ["Approved amount", p.summary.approved.amount, "#16A34A", `${p.summary.approved.count} bill${p.summary.approved.count === 1 ? "" : "s"}`], ["Overflow amount", p.excessAmount ?? 0, "#DC2626", p.excessAmount == null ? "Not available" : undefined], ["Rejected amount", p.summary.rejected.amount, "#DC2626", `${p.summary.rejected.count} bill${p.summary.rejected.count === 1 ? "" : "s"}`]] : [])] as [string, number, string, string?][]).map(([k, v, c, sub]) => (
+                        <div key={k} className="rounded-xl bg-[#F4F7FC] px-3 py-2"><p className="text-[#6B7280]">{k}</p><p className="text-sm font-bold tabular-nums" style={{ color: c }}>{inr(v)}</p>{sub && <p className="text-[11px] text-[#6B7280]">{sub}</p>}</div>
                       ))}
                     </div>
                   )}

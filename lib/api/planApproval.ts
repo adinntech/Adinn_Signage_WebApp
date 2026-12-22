@@ -75,7 +75,7 @@ export interface PlanVersionView {
   items: PlanItem[];
 }
 export interface ApprovalView {
-  plan: { status: string; approvalFlow: "HEAD" | null; assignedAt: string | null } | null;
+  plan: { status: string; approvalFlow: "HEAD" | null; assignedAt: string | null; /** 2026-12-21: new shop slots Operations is adding (not sent yet). */ newSlots?: { slot: number; areas: number; shops: number }[] } | null;
   policy: ApprovalPolicy;
   versions: PlanVersionView[];
 }

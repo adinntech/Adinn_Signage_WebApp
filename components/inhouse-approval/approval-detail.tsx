@@ -75,6 +75,12 @@ export function ApprovalDetail({ stage, backHref }: { stage: "HEAD" | "CMD"; bac
         </div>
       </header>
 
+      {!editing && (view.plan?.newSlots?.length ?? 0) > 0 && (
+        <p role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-planning/40 bg-planning/10 p-3 text-sm text-navy">
+          <Pencil className="size-4 text-planning" aria-hidden />
+          Operations is adding {view.plan!.newSlots!.map((s) => `Slot ${s.slot} (${s.shops} shops)`).join(", ")}. They will come as a new version; you can decide the current lines now.
+        </p>
+      )}
       {editing && <p role="status" className="flex items-center gap-2 rounded-xl border border-border bg-[#F8FAFC] p-3 text-sm text-muted-foreground"><Pencil className="size-4" aria-hidden /> Operations is changing this plan. Decisions open again when the new version is sent.</p>}
       {!latest || !shown ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">This project has no plan sent for approval yet.</p> : (
         <>

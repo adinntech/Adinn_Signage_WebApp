@@ -83,7 +83,13 @@ export interface PendingRelease {
 }
 export interface OverflowMoney {
   allocation: number; released: number; pendingRelease: number;
-  overflow: { count: number; waiting: number; adjustPending: number; adjusted: number; paid: number };
+  /** payApproved (2026-12-20): CMD-approved overflow above the allocation, waiting for CMD to release it (2026-12-21). */
+  overflow: { count: number; waiting: number; adjustPending: number; adjusted: number; paid: number; payApproved?: number };
+}
+/** 2026-12-20: one person's CMD-approved overflow above the allocation, for "Release overflow amount". */
+export interface OverflowPayout {
+  userId: string; name: string | null; allocation: number; issued: number; approvedBills: number; approvedCount: number; overflow: number;
+  bills: { id: string; billNo: string; amount: number; overflow: number; approvedAt: string | null }[];
 }
 export interface CountAmount {
   count: number;
@@ -125,6 +131,7 @@ export interface RecceBillList {
   bills: RecceBill[];
   money?: OverflowMoney;
   releases?: PendingRelease[];
+  payouts?: OverflowPayout[];
 }
 export interface BillFilter {
   status?: BillStatusFilter | "";
@@ -175,6 +182,14 @@ export function useVerifyBills() {
 export function useUnverifyBill() {
   return useBillAction((b: { id: string }) => api<RecceBill>(`/cost/recce-bills/${b.id}/unverify`, { method: "POST" }));
 }
+export function useReleaseOverflow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { projectId: string; userId: string }) => api<{ released: number; bills: string[]; mail: { sent: number; pending?: boolean } }>("/cost/recce-bills/overflow/release", { method: "POST", body: JSON.stringify(b) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: [KEY] }),
+  });
+}
+
 export function useMoveToHead() {
   const qc = useQueryClient();
   return useMutation({
@@ -233,8 +248,12 @@ export interface ApproverPerson {
   id: string; name: string | null; employeeId: string | null; approved: number; issued: number; settled: number; returned: number; outstanding: number;
   /** 2026-12-19 (newer servers): allocation not released yet and the person's overflow. */
   pendingRelease?: number; overflow?: OverflowMoney["overflow"] | null;
+  /** 2026-12-21 (newer servers): the Operations page figures for this person. */
+  summary?: { submittedBillsCount: number; submittedBillsAmount: number; approved: { count: number; amount: number }; rejected: { count: number; amount: number } };
+  excessAmount?: number | null;
 }
-export interface ApproverProject { id: string; code: string; name: string | null; client: string | null; people: ApproverPerson[] }
+/** payouts (2026-12-21): CMD-approved overflow waiting for CMD to release it. */
+export interface ApproverProject { id: string; code: string; name: string | null; client: string | null; people: ApproverPerson[]; payouts?: OverflowPayout[] }
 export const useApproverProject = (projectId: string) =>
   useQuery({ queryKey: [KEY, "approver-project", projectId], queryFn: () => api<ApproverProject>(`/cost/recce-bills/approvals/projects/${projectId}`), enabled: !!projectId });
 

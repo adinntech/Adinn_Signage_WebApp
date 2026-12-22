@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
 import { useSetAdditionalShops } from "@/lib/api/pipeline";
+import { useProjectHandover } from "@/lib/api/recce";
 import type { Project } from "@/lib/api/projects";
 import { cn } from "@/lib/utils";
 
@@ -16,7 +17,9 @@ import { cn } from "@/lib/utils";
 export function AdditionalShops({ project, canEdit }: { project: Project; canEdit: boolean }) {
   const toast = useToast();
   const save = useSetAdditionalShops(project._id);
-  const base = project.expectedShops ?? 0;
+  // 2026-12-21: with extra shop slots the client's list is every slot's shops (older projects kept only the first count).
+  const slotTotal = (useProjectHandover(project._id).data?.slotCounts ?? []).reduce((a, c) => a + c.shops, 0);
+  const base = Math.max(project.expectedShops ?? 0, slotTotal);
   const saved = project.additionalShops ?? 0;
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState(String(saved));
