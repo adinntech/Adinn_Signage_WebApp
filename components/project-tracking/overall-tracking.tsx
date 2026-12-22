@@ -315,7 +315,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       persistedAt: liveMetaOf(sock.state, s.id)?.receivedAt ? { at: liveMetaOf(sock.state, s.id)!.receivedAt!, via: "socket" as const } : genAt ? { at: genAt, via: "refresh" as const } : null,
       ownership: { review: !!s.ownershipReview, otherPoints: s.otherDevicePoints ?? 0 },
       details: { type: s.person.type, vendorName: s.person.vendorName, projectLabel, startedAt: s.startedAt, endedAt: s.endedAt,
-        captureMode: captureModeOf(s).mode, captureSource: captureModeOf(s).source, health: serverHealthOf(s), lastHeartbeatAt: s.tracking.lastHeartbeatAt ?? null, acceptedPoints: s.acceptedPoints,
+        captureMode: captureModeOf(s).mode, captureSource: captureModeOf(s).source, health: serverHealthOf(s), lastHeartbeatAt: s.tracking.lastHeartbeatAt ?? null, lastGpsAt: s.tracking.lastGpsAt, acceptedPoints: s.acceptedPoints,
         jobs: jobsOn ? jobsOf(s, fresher(s.id)) : null, fromAcceptedM: distanceFromLastAccepted(pick), stationaryMs: stationaryNow(s) } })), [inScope, sock.state, road.enabled, routeGen, genAt, projectLabel, jobsOn, fresher]);
   const persons = useMemo<MapPerson[]>(() => locRows.flatMap((r) => {
     const out: MapPerson[] = [];

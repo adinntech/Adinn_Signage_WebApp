@@ -124,3 +124,13 @@ test("server health: only facts the server holds; a fault older than the newest 
   assert.equal(h({ motionState: "STATIONARY", lastHeartbeatAt: earlier, lastSyncAt: at }), "SERVER_SYNCED"); // a newer point beats an old heartbeat
   assert.equal(h({}), "MONITORING_ACTIVE");
 });
+
+test("server health: a GPS monitoring stall is shown even with a fresh heartbeat; an older server (no flag) is unchanged", () => {
+  const h = (tr: Record<string, unknown>) => serverHealthOf(sess({ id: "st", tracking: { health: "INTERRUPTED", lastFixAt: at, failure: null, ...tr } as OverallSession["tracking"] }));
+  const fresh = "2026-12-22T05:10:00.000Z";
+  assert.equal(h({ monitoringStalled: true, motionState: "STATIONARY", lastHeartbeatAt: fresh }), "MONITORING_STALLED");
+  assert.equal(h({ monitoringStalled: false }), "MONITORING_INTERRUPTED");
+  assert.equal(h({}), "MONITORING_INTERRUPTED"); // older server: field absent
+  // A real device fault still explains the gap first.
+  assert.equal(h({ monitoringStalled: true, failure: { reason: "PERMISSION_DENIED", at: fresh } }), "LOCATION_PERMISSION_REQUIRED");
+});

@@ -26,6 +26,8 @@ export interface LocationRow {
   details?: {
     type: "VENDOR" | "IN_HOUSE"; vendorName: string | null; projectLabel: string | null; startedAt: string; endedAt: string | null;
     captureMode: "INTERVAL" | "MOTION" | null; lastHeartbeatAt: string | null; acceptedPoints: number;
+    /** GPS recovery: last usable GPS reading the phone reported (time only); undefined = older server / phone. */
+    lastGpsAt?: string | null;
     /** Phase 3e: where the mode came from (phone report or stored grant) and the server-side tracking health. */
     captureSource?: "DEVICE" | "GRANT" | null; health?: ServerHealth | null;
     jobs: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
@@ -106,7 +108,8 @@ export function LocationStatusPanel({ rows, refIso, socket }: { rows: LocationRo
                   <p>Session: started {fmtAt(r.details.startedAt)} IST{r.details.endedAt ? ` · ended ${fmtAt(r.details.endedAt)} IST` : " · running"}</p>
                   <p>Capture mode: {r.details.captureMode ? `${MODE[r.details.captureMode]}${r.details.captureSource === "GRANT" ? " (from the tracking grant)" : ""}` : CAPTURE_LABEL.LEGACY}</p>
                   {r.details.health ? <p>Tracking health: {SERVER_HEALTH_TEXT[r.details.health]}</p> : null}
-                  <p>Last heartbeat: {r.details.lastHeartbeatAt ? `${fmtAt(r.details.lastHeartbeatAt)} IST (status only, not a location)` : r.details.captureMode === "INTERVAL" ? "not used in interval capture" : "none"}</p>
+                  <p>Last heartbeat: {r.details.lastHeartbeatAt ? `${fmtAt(r.details.lastHeartbeatAt)} IST (service alive; status only, not a location)` : r.details.captureMode === "INTERVAL" ? "not used in interval capture" : "none"}</p>
+                  {r.details.lastGpsAt !== undefined && r.details.captureMode !== "INTERVAL" ? <p>Last usable GPS reading (phone): {r.details.lastGpsAt ? `${fmtAt(r.details.lastGpsAt)} IST` : "none reported"}</p> : null}
                   <p>Accepted GPS points: {r.details.acceptedPoints.toLocaleString("en-IN")} · Pending uploads: Not available (phone queue not reported)</p>
                   <p>Route batches: {r.details.jobs ? `pending ${r.details.jobs.pending + r.details.jobs.processing + r.details.jobs.retryPending} · failed ${r.details.jobs.failed} · ready ${r.details.jobs.ready} · finalized ${r.details.jobs.finalized}` : "Not available"}</p>
                   <p>Distance from last accepted point: {r.details.fromAcceptedM === null ? "Not available" : r.details.fromAcceptedM === 0 ? "0 m (newest reading is the accepted one)" : `${r.details.fromAcceptedM.toLocaleString("en-IN")} m (newer reading not accepted)`}</p>

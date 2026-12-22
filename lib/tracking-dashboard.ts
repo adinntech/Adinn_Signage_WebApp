@@ -102,7 +102,7 @@ export const CAPTURE_TEXT: Record<CaptureFilter, string> = { ALL: "All", INTERVA
  * (upload queue, departure validation), which the server never receives. Monitoring, GPS acceptance and server sync stay separate:
  * a heartbeat is not a location, and SERVER_SYNCED only means the server stored something from this phone recently.
  */
-export type ServerHealth = "LOCATION_PERMISSION_REQUIRED" | "LOCATION_UNAVAILABLE" | "MONITORING_INTERRUPTED" | "STATIONARY" | "SERVER_SYNCED" | "MONITORING_ACTIVE" | "ENDED";
+export type ServerHealth = "LOCATION_PERMISSION_REQUIRED" | "LOCATION_UNAVAILABLE" | "MONITORING_STALLED" | "MONITORING_INTERRUPTED" | "STATIONARY" | "SERVER_SYNCED" | "MONITORING_ACTIVE" | "ENDED";
 const ms = (v: string | null | undefined) => (v ? Date.parse(v) : NaN);
 export function serverHealthOf(s: OverallSession): ServerHealth {
   if (s.status !== "ACTIVE" || s.endedAt) return "ENDED";
@@ -113,6 +113,8 @@ export function serverHealthOf(s: OverallSession): ServerHealth {
   const failing = !!t.failure && (Number.isNaN(lastFix) || failAt >= lastFix);
   if (failing && t.failure!.reason === "PERMISSION_DENIED") return "LOCATION_PERMISSION_REQUIRED";
   if (failing && ["GPS_DISABLED", "LOCATION_DISABLED", "LOCATION_UNAVAILABLE"].includes(t.failure!.reason)) return "LOCATION_UNAVAILABLE";
+  // GPS recovery rule: the service still sends heartbeats but GPS gave nothing usable (server decided; never hidden by a heartbeat).
+  if (t.monitoringStalled) return "MONITORING_STALLED";
   if (t.health === "INTERRUPTED") return "MONITORING_INTERRUPTED";
   const hb = ms(t.lastHeartbeatAt);
   if (t.motionState === "STATIONARY" && !Number.isNaN(hb) && (Number.isNaN(lastFix) || hb >= lastFix)) return "STATIONARY";
@@ -122,7 +124,8 @@ export function serverHealthOf(s: OverallSession): ServerHealth {
 export const SERVER_HEALTH_TEXT: Record<ServerHealth, string> = {
   LOCATION_PERMISSION_REQUIRED: "Location permission required on the phone",
   LOCATION_UNAVAILABLE: "Location unavailable on the phone (GPS off or no fix)",
-  MONITORING_INTERRUPTED: "Monitoring interrupted (no recent point or heartbeat)",
+  MONITORING_STALLED: "Monitoring stalled (tracking service running, but no usable GPS reading)",
+  MONITORING_INTERRUPTED: "Monitoring interrupted (no recent point or GPS reading)",
   STATIONARY: "Stationary (heartbeat only; no new GPS point is expected)",
   SERVER_SYNCED: "Server synced (points stored; phone upload queue not reported)",
   MONITORING_ACTIVE: "Monitoring active (nothing stored by the server yet)",

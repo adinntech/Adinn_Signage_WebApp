@@ -205,3 +205,22 @@ test("route-job events reach only watchers of the joined project the event names
   assert.equal(other.length, 0);
   stopA(); stopB();
 });
+
+test("session-ended events (automatic End) reach only watchers of the joined project the event names", async () => {
+  setup();
+  const got: unknown[] = [], other: unknown[] = [];
+  const stopA = watchProject(P, { ...noop, onSession: (r) => got.push(r) });
+  const stopB = watchProject(P2, { ...noop, onSession: (r) => other.push(r) });
+  const s = made[0]!;
+  const ev = (projectId: string) => ({ v: 1, projectId, sessionId: "s1", person: { id: "u1" }, endKind: "AUTO_END", endedAt: new Date().toISOString(), processedAt: new Date().toISOString() });
+  s.fire("tracking:session-ended", ev(P));
+  assert.equal(got.length, 0); // not joined yet
+  s.serverConnect();
+  await tick();
+  s.fire("tracking:session-ended", ev(P));
+  s.fire("tracking:session-ended", ev("c".repeat(24)));
+  s.fire("tracking:session-ended", null);
+  assert.equal(got.length, 1);
+  assert.equal(other.length, 0);
+  stopA(); stopB();
+});

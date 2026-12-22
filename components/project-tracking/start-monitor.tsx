@@ -7,7 +7,7 @@ import { Select } from "@/components/ui/select";
 import { useStartMonitor, type MonitorStatus, type StartMonitorRow } from "@/lib/api/recceSessions";
 import { fmtAt } from "./ui";
 
-const LABEL: Record<MonitorStatus, { text: string; color: string; bg: string }> = {
+export const MONITOR_LABEL: Record<MonitorStatus, { text: string; color: string; bg: string }> = {
   NOT_STARTED: { text: "Not Started", color: "#B91C1C", bg: "#FEF2F2" },
   REMINDER_1_SENT: { text: "Reminder 1 Sent", color: "#B45309", bg: "#FFFBEB" },
   REMINDER_2_SENT: { text: "Reminder 2 Sent", color: "#B45309", bg: "#FFFBEB" },
@@ -19,7 +19,7 @@ const LABEL: Record<MonitorStatus, { text: string; color: string; bg: string }> 
   FORCE_ENDED: { text: "Force Ended", color: "#475569", bg: "#F1F5F9" },
   COMPLETED: { text: "Completed", color: "#047857", bg: "#ECFDF5" },
 };
-const stage = (s: StartMonitorRow["escalation"]) => (s ? (s.status === "SUBMITTED" ? `Sent ${fmtAt(s.at)}` : s.status === "SKIPPED" ? `Skipped${s.reason ? ` (${s.reason.replaceAll("_", " ").toLowerCase()})` : ""}` : "Failed") : "-");
+export const stageText = (s: StartMonitorRow["escalation"]) => (s ? (s.status === "SUBMITTED" ? `Sent ${fmtAt(s.at)}${s.reason === "CATCH_UP" ? " (late, after server downtime)" : ""}` : s.status === "SKIPPED" ? `Skipped${s.reason ? ` (${s.reason.replaceAll("_", " ").toLowerCase()})` : ""}` : "Failed") : "-");
 const FILTERS: [string, (r: StartMonitorRow) => boolean][] = [["All", () => true], ["Not started", (r) => !r.startedAt], ["Auto ended", (r) => r.status === "AUTO_ENDED"], ["In progress", (r) => r.status === "IN_PROGRESS"]];
 
 /**
@@ -57,13 +57,13 @@ export function StartMonitorPanel({ projectId }: { projectId: string }) {
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[960px] text-xs">
             <thead><tr><th className={th}>Person</th><th className={th}>Assignment</th><th className={th}>Start</th><th className={th}>Reminder 1</th><th className={th}>Reminder 2</th><th className={th}>Reminder 3</th><th className={th}>Operations alert</th><th className={th}>End</th><th className={th}>Status</th></tr></thead>
-            <tbody>{rows.map((r) => { const st = LABEL[r.status]; return (
+            <tbody>{rows.map((r) => { const st = MONITOR_LABEL[r.status]; return (
               <tr key={r.person.id} className="border-t border-[#F3F4F6] align-top">
                 <td className="px-3 py-2 font-medium">{r.person.name}</td>
                 <td className="px-3 py-2">{r.person.type === "VENDOR" ? `Vendor${r.person.vendorName ? ` · ${r.person.vendorName}` : ""}` : "In-house"}</td>
                 <td className="px-3 py-2">{r.startedAt ? fmtAt(r.startedAt) : "Not started"}{r.startedLate ? <span className="block text-[11px] text-[#B45309]">Started late (after the alert)</span> : null}</td>
-                <td className="px-3 py-2">{stage(r.reminders.REMINDER_1)}</td><td className="px-3 py-2">{stage(r.reminders.REMINDER_2)}</td><td className="px-3 py-2">{stage(r.reminders.REMINDER_3)}</td>
-                <td className="px-3 py-2">{stage(r.escalation)}</td>
+                <td className="px-3 py-2">{stageText(r.reminders.REMINDER_1)}</td><td className="px-3 py-2">{stageText(r.reminders.REMINDER_2)}</td><td className="px-3 py-2">{stageText(r.reminders.REMINDER_3)}</td>
+                <td className="px-3 py-2">{stageText(r.escalation)}</td>
                 <td className="px-3 py-2">{r.endedAt ? fmtAt(r.endedAt) : "-"}{r.autoEnd ? <span className="block text-[11px] text-[#6D28D9]">Automatically ended at {fmtAt(r.autoEnd.effectiveAt)}{r.autoEnd.late && r.autoEnd.processedAt ? ` (processed ${fmtAt(r.autoEnd.processedAt)})` : ""}</span> : null}</td>
                 <td className="px-3 py-2"><span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color: st.color, background: st.bg }}>{st.text}</span></td>
               </tr>); })}</tbody>

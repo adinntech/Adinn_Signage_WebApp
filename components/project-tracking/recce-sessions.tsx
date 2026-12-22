@@ -9,6 +9,7 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { downloadSessionsExcel, useRecceSessions, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
 import { OverallTracking } from "./overall-tracking";
 import { StartMonitorPanel } from "./start-monitor";
+import { useSessionEndedEvents } from "@/lib/use-session-ended";
 import { fmtAt } from "./ui";
 import { durationHms } from "@/lib/route-replay";
 
@@ -29,7 +30,7 @@ export function useNow() {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   return now;
 }
-const reason: Record<string, string> = { GPS_DISABLED: "GPS was off", PERMISSION_DENIED: "Permission denied", TIMEOUT: "No GPS fix in time", POOR_ACCURACY: "Poor accuracy", SERVICE_INTERRUPTED: "Tracking service interrupted", FORCE_ENDED: "Ended by Operations", NOT_SENT: "Not sent", UNKNOWN: "Unknown" };
+const reason: Record<string, string> = { GPS_DISABLED: "GPS was off", PERMISSION_DENIED: "Permission denied", TIMEOUT: "No GPS fix in time", POOR_ACCURACY: "Poor accuracy", SERVICE_INTERRUPTED: "Tracking service interrupted", MONITORING_STALLED: "GPS not updating (service running)", FORCE_ENDED: "Ended by Operations", NOT_SENT: "Not sent", UNKNOWN: "Unknown" };
 const gpsText = (g: { lat: number; lng: number; accuracy: number }) => `${g.lat.toFixed(5)}, ${g.lng.toFixed(5)} (±${Math.round(g.accuracy)} m)`;
 const Place = ({ g, none }: { g: { lat: number; lng: number; accuracy: number } | null | undefined; none?: string }) =>
   g ? <a href={`https://www.google.com/maps?q=${g.lat},${g.lng}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#2563EB] hover:underline"><MapPin className="size-3.5 shrink-0" aria-hidden />{gpsText(g)}</a> : <span className="text-[#9CA3AF]">{none ?? "-"}</span>;
@@ -47,6 +48,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
   const [overall, setOverall] = useState(false);
   const [busy, setBusy] = useState(false);
   const q = useRecceSessions(projectId, f);
+  useSessionEndedEvents(projectId); // automatic End etc.: re-read sessions + monitor when the server closes a session
   const now = useNow();
   const set = (p: Partial<SessionFilters>) => setF((c) => ({ ...c, ...p, page: 1 }));
   const d = q.data;

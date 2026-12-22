@@ -25,6 +25,7 @@ import {
   BookUser,
   Boxes,
   ShieldCheck,
+  BellRing,
   type LucideIcon,
 } from "lucide-react";
 
@@ -232,6 +233,8 @@ const OPERATIONS_NAV: NavItem[] = [
   { label: "Projects", icon: FolderKanban, href: "/operations/projects", permission: "projects:read" },
   { label: "Project Approval", icon: BadgeCheck, href: "/project-approval", permission: "verification:manage" },
   { label: "Recce Tracking", icon: Network, href: "/recce-tracking", permission: "verification:manage" },
+  // Approved: Recce Operations / Coordinator only (the backend checks the role and project scope).
+  { label: "Assignment Follow-up", icon: BellRing, href: "/operations/assignment-follow-up", permission: "verification:manage", roles: ["OPERATIONS", "RECCE_COORDINATOR", "SUPER_ADMIN"] },
   // Hidden for now (screens and routes still exist): Cost Comparison, Shop Allocation, Movement.
   // { label: "Cost Comparison", icon: BarChart3, href: "/operations/cost", permission: "sites:read" },
   // { label: "Shop Allocation", icon: MapPin, href: "/operations/allocation", permission: "sites:read" },

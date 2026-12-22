@@ -329,7 +329,10 @@ export interface OverallSession {
     /** Additive (Phase 3d; older servers: absent). Server facts only. */
     lastSyncAt?: string | null; lastHeartbeatAt?: string | null; captureMode?: "INTERVAL" | "MOTION" | null; motionState?: string | null;
     /** Additive (Phase 3e): mode of the tracking grant that fed this session (stored at grant issue; null = legacy grant / app path). */
-    grantCaptureMode?: "INTERVAL" | "MOTION" | null };
+    grantCaptureMode?: "INTERVAL" | "MOTION" | null;
+    /** Additive (GPS recovery; older servers: absent): last usable GPS reading the phone reported (time only), and a GPS monitoring
+     *  stall = the tracking service still reports but GPS gave no usable reading inside the alert window. */
+    lastGpsAt?: string | null; monitoringStalled?: boolean };
   /** Additive (Phase 3d): route-job counts of this session; null = route jobs off; absent = older server. */
   routeJobs?: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];
@@ -368,3 +371,28 @@ export const useOverallRoute = (projectId: string, f: SessionFilters, opts: { po
     refetchInterval: (q) => (opts.poll !== undefined ? opts.poll : (q.state.data as OverallRoute | undefined)?.sessions.some((s) => s.status === "ACTIVE") ? 60_000 : false),
   });
 };
+
+/* ---------------- Assignment Follow-up + automatic End history (cross project; Recce Operations / Coordinator) ---------------- */
+
+export type FollowUpRow = StartMonitorRow & { project: { id: string; code: string; name: string }; assignedShops: number; assignedAt: string | null; lastAssignedAt: string | null };
+export interface FollowUpFilters { date?: string; projectId?: string; personId?: string; type?: SessionType | ""; started?: "true" | "false" | ""; status?: MonitorStatus | ""; page?: number; limit?: number }
+export interface FollowUp {
+  date: string; timezone: string; schedule: StartMonitor["schedule"]; summary: StartMonitor["summary"];
+  projects: { id: string; code: string; name: string }[];
+  people: { id: string; name: string; type: SessionType; vendorName: string | null }[];
+  rows: FollowUpRow[];
+  meta: { page: number; limit: number; total: number };
+}
+export const useAssignmentFollowUp = (f: FollowUpFilters) =>
+  useQuery({ queryKey: [KEY, "follow-up", f], queryFn: () => api<FollowUp>(`/recce-review/tracking/assignment-follow-up${qs(f)}`), refetchInterval: 60_000, placeholderData: keepPreviousData });
+
+export interface AutoEndRow {
+  sessionId: string; businessDate: string | null;
+  project: { id: string; code: string; name: string; status: string | null };
+  person: { id: string; name: string; type: SessionType; vendorName: string | null };
+  startedAt: string; effectiveEndAt: string; processedAt: string | null; late: boolean; reason: string;
+}
+export interface AutoEndHistory { from: string; to: string; timezone: string; autoEndTime: string; autoEndEnabled: boolean; rows: AutoEndRow[]; meta: { page: number; limit: number; total: number } }
+export interface AutoEndFilters { from?: string; to?: string; projectId?: string; personId?: string; page?: number; limit?: number }
+export const useAutoEndHistory = (f: AutoEndFilters, enabled = true) =>
+  useQuery({ queryKey: [KEY, "auto-end-history", f], queryFn: () => api<AutoEndHistory>(`/recce-review/tracking/auto-end-history${qs(f)}`), enabled, placeholderData: keepPreviousData });
