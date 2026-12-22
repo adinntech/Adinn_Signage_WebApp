@@ -73,7 +73,7 @@ export function ExpenseCard({ item, actions }: { item: PlanItem; actions?: React
           <p className="flex items-center gap-2 font-medium text-foreground/90"><CalendarDays className="size-4 shrink-0 text-muted-foreground" aria-label="Dates" />{tripDates(item)}</p>
           <p className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#eef4ff] px-2.5 py-1 text-xs font-semibold text-royal"><BedDouble className="size-3.5" aria-hidden />{item.days} day{item.days === 1 ? "" : "s"} / {item.nights} night{item.nights === 1 ? "" : "s"}</span>
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#F4F7FC] px-2.5 py-1 text-xs font-semibold text-navy"><MapPin className="size-3.5 text-muted-foreground" aria-hidden />{item.routeKm} km</span>
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#F4F7FC] px-2.5 py-1 text-xs font-semibold text-navy" title="Round trip: start point → every shop → back to the start point"><MapPin className="size-3.5 text-muted-foreground" aria-hidden />{item.routeKm} km · Round trip</span>
           </p>
         </div>
       )}
