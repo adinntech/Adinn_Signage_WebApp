@@ -191,7 +191,6 @@ export function ProjectTrackingPage() {
               {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} onOpenShop={openShop} />}
                  {/* {tab === "shops" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><ShopsTable key={`all-${d.project.id}`} data={d} onOpen={(s) => openShop(s.siteId, s.siteCode)} /></div>}
               {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} onOpenShop={openShop} />} */}
-=======
               {tab === "approvals" && (
                 <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
                   <p className="mb-3 text-sm text-[#4B5563]">Submitted shops waiting for the Client Servicing decision.</p>
