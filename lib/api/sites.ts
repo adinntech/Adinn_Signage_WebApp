@@ -142,6 +142,8 @@ export interface SiteFilter {
   scenario?: Scenario | "";
   missing?: MissingKey | "";
   importBatchId?: string;
+  /** 2026-12-21: shops of one slot. */
+  slot?: number;
 }
 export interface SiteListParams extends SiteFilter {
   page?: number;

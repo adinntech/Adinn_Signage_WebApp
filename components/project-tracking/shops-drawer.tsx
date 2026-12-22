@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Layers, Store } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
+import { useApprovalView } from "./approval-view";
 import { useTrackingShops, type TrackMember, type TrackShopFilters } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { ShopPanel } from "./shop-panel";
@@ -24,8 +25,10 @@ export type DrawerTarget = { kind: "member"; member: TrackMember } | { kind: "sh
  */
 export function ShopsDrawer({ projectId, target, onClose }: { projectId: string; target: DrawerTarget; onClose: () => void }) {
   const member = target.kind === "member" ? target.member : null;
+  // 2026-12-22: Approval view: a member's shops with a team / client approved board only.
+  const view = useApprovalView();
   const filter: TrackShopFilters = member
-    ? { ...(member.channel === "VENDOR" ? { vendor: member.id } : { staff: member.id }), page: 1, limit: 100 }
+    ? { ...(member.channel === "VENDOR" ? { vendor: member.id } : { staff: member.id }), ...(view && view !== "all" ? { view } : {}), page: 1, limit: 100 }
     : { q: target.kind === "shop" ? (target.siteCode ?? undefined) : undefined, page: 1, limit: 20 };
   const q = useTrackingShops(projectId, filter);
   const list = (q.data?.items ?? []).filter((s) => member || target.kind !== "shop" || s.siteId === target.siteId);
@@ -69,7 +72,8 @@ export function ShopsDrawer({ projectId, target, onClose }: { projectId: string;
 
       {q.isPending ? <RowsSkeleton rows={4} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the shops" /> : list.length === 0 ? <EmptyState icon={Store} title="No shops found" /> : (
         <>
-          {list.length > 1 && (
+          {/* 2026-12-22: a vendor / staff member with one shop also gets its shop tab (the shop name). */}
+          {(list.length > 1 || !!member) && (
             <div className="mb-4 flex items-center gap-2">
               <button type="button" onClick={() => go(-1)} disabled={idx === 0} className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#E5E7EB] bg-white text-[#374151] shadow-sm hover:bg-[#F9FAFB] disabled:opacity-40" aria-label="Previous shop"><ChevronLeft className="size-4" /></button>
               <div ref={tabs} role="tablist" aria-label="Shops" className="flex min-w-0 flex-1 gap-2 overflow-x-auto p-1">

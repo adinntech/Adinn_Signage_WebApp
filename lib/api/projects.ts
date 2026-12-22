@@ -46,6 +46,8 @@ export function handedOverBy(p: { assignedBy?: { name: string; role?: string } |
 
 export interface Project{
   _id: string;
+  /** 2026-12-22 (list only): extra shop slots (Slot 2+) sent by Client Servicing, not extracted yet. */
+  newSlots?: { slot: number; shops: number }[];
   code: string;
   name: string;
   client: { _id: string; name: string; code: string };
@@ -83,9 +85,13 @@ export interface ProjectSummary {
   newRequests: number;
   overdue: number;
   byStatus: Record<string, number>;
+  /** 2026-12-22: assigned projects with an extra shop slot not extracted yet. */
+  newSlots?: number;
 }
 
 export interface ProjectListParams {
+  /** 2026-12-22: only projects with a pending extra shop slot. */
+  newSlots?: "true";
   page?: number;
   limit?: number;
   q?: string;

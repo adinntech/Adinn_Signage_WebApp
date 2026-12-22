@@ -31,6 +31,7 @@ import {
   type SiteFields,
 } from "@/lib/api/sites";
 import { useAuth } from "@/lib/auth";
+import { useProjectHandover } from "@/lib/api/recce";
 import { formatNumber } from "@/lib/format";
 import { BulkDeleteDialog, BulkEditDialog, type BulkTarget } from "./bulk-edit-dialog";
 import { ImportHistory } from "./import-history";
@@ -95,6 +96,9 @@ export function SitesTab({ project, readOnly, allowImport = true, verification =
   const [q, setQ] = React.useState("");
   const dq = useDebounced(q.trim());
   const [filter, setFilterState] = React.useState<FilterState>(NO_FILTER);
+  // 2026-12-21: extra shop slots (Slot 2, 3...): tabs to see one slot's shops.
+  const [slot, setSlot] = React.useState<number | "">("");
+  const slotCounts = useProjectHandover(project._id).data?.slotCounts ?? [];
   const [page, setPage] = React.useState(1);
   const [limit, setLimit] = React.useState(50);
   const [sort, setSort] = React.useState("seq");
@@ -121,6 +125,7 @@ export function SitesTab({ project, readOnly, allowImport = true, verification =
     scenario: filter.scenario || undefined,
     missing: filter.missing || undefined,
     importBatchId: filter.importBatchId || undefined,
+    slot: slot || undefined,
   };
   const hasFilters = !!(dq || filter.district || filter.location || filter.planArea || filter.scenario || filter.missing || filter.importBatchId);
 
@@ -289,6 +294,21 @@ export function SitesTab({ project, readOnly, allowImport = true, verification =
 
   return (
     <div className="min-w-0 max-w-full space-y-3">
+      {slotCounts.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="Shop slots">
+            {[{ v: "" as number | "", label: "All slots", n: slotCounts.reduce((a, c) => a + c.extracted, 0) }, ...slotCounts.map((c) => ({ v: c.slot as number | "", label: `Slot ${c.slot}`, n: c.extracted }))].map(({ v, label, n }) => (
+              <button key={String(v)} type="button" role="tab" aria-selected={slot === v} onClick={() => { setSlot(v); resetView(); }}
+                className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${slot === v ? "bg-navy text-white" : "text-muted-foreground hover:bg-background"}`}>
+                {label} ({n})
+              </button>
+            ))}
+          </div>
+          {slotCounts.some((c) => c.extracted < c.shops) && (
+            <span className="text-xs text-warning">Not extracted yet: {slotCounts.filter((c) => c.extracted < c.shops).map((c) => `Slot ${c.slot} (${c.shops - c.extracted})`).join(", ")}. Extract them in step 1.</span>
+          )}
+        </div>
+      )}
       <SitesStats stats={stats.data} missing={filter.missing} onMissing={(m) => setFilter({ missing: m })} hideTotals={hideTotals} />
       {(stats.data?.waitingForAddress ?? 0) > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-[#f5c77e] bg-[#fff8ec] px-4 py-3 text-sm">

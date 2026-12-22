@@ -1374,7 +1374,9 @@ export function HandoverTab({
                     <AlertTriangle className="size-4 shrink-0" aria-hidden /> Add the shop list: upload the Excel or add the shops.
                   </p>
                 )}
-                <ShopTable key={data.type} orderId={order._id} type={data.type} summary={data.shopList} columns={data.columns} editable={details} canAddImages={!readOnly && (canWrite || (csEdit && !locked))} />
+                <ShopTable key={data.type} orderId={order._id} type={data.type} summary={data.shopList} columns={data.columns} editable={details} canAddImages={!readOnly && (canWrite || (csEdit && !locked))}
+                  slots={data.slots} nextSlot={data.canAddSlot && !readOnly && (user?.role === "SUPER_ADMIN" || user?.role === "CLIENT_SERVICING") ? (data.nextSlot ?? null) : null}
+                  openSlot={data.canAddSlot && !readOnly && (user?.role === "SUPER_ADMIN" || user?.role === "CLIENT_SERVICING") ? (data.openSlot ?? null) : null} />
               </div>
             )}
           </motion.div>

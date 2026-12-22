@@ -226,6 +226,8 @@ export interface ProjectHandover {
   shopList: ShopListSummary | null;
   declaredShopTotal: number | null;
   shopFiles: number;
+  /** Shops per slot: sent by Client Servicing / extracted by Operations (empty with one slot). */
+  slotCounts?: { slot: number; shops: number; extracted: number }[];
 }
 
 export function useProjectHandover(projectId: string) {

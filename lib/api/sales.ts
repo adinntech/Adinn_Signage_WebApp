@@ -436,6 +436,12 @@ export interface HandoverState {
   shopFiles: number;
   /** Uploaded shop list files, newest first. */
   documents: HandoverDoc[];
+  /** 2026-12-20: shops per Slot (1 = the first list), the next slot number and whether more shops can be sent (order with Operations). */
+  slots?: { slot: number; shops: number }[];
+  nextSlot?: number | null;
+  canAddSlot?: boolean;
+  /** The latest slot Client Servicing can still add / edit / delete rows in (not extracted by Operations yet). */
+  openSlot?: number | null;
   /** Communication & attachments, oldest first. */
   messages: HandoverMessage[];
   /** POC contacts (SO, Only Shop Details, Shop + Measurement; kept apart from the contact persons and when the type changes). */
@@ -498,6 +504,8 @@ export type ShopState = "VALID" | "WARNING" | "ERROR";
 export interface HandoverShop {
   rowId: string;
   rowNumber: number;
+  /** Shop slot (unset = Slot 1). */
+  slot?: number | null;
   shopName?: string | null;
   dealerName?: string | null;
   location?: string | null;
@@ -554,7 +562,7 @@ export function useHandover(id: string) {
 }
 
 /** `type`: the handover type shown, so one type's cached rows never show for the other (each type has its own list). */
-export function useHandoverShops(id: string, params: { page: number; limit: number; state?: ShopState | "" }, enabled = true, type?: HandoverType | null) {
+export function useHandoverShops(id: string, params: { page: number; limit: number; state?: ShopState | ""; slot?: number }, enabled = true, type?: HandoverType | null) {
   return useQuery({
     queryKey: [...handoverKey(id), "shops", type ?? null, params],
     queryFn: () => apiPage<HandoverShop>(`/sales/orders/${id}/handover/shops${qs(params)}`),
@@ -600,6 +608,11 @@ export interface ShopImportPreview {
 }
 export const useUploadShopList = (id: string) =>
   useHandoverMutation(id, (body: FormData) => api<HandoverState & { imported?: ShopImportResult }>(`/sales/orders/${id}/handover/shops`, { method: "POST", body }));
+/** 2026-12-20: Slot 2, 3... extra shops after the order went to Operations (Client Servicing). */
+export const useUploadShopSlot = (id: string) =>
+  useHandoverMutation(id, (body: FormData) => api<HandoverState & { imported?: ShopImportResult; slot: number }>(`/sales/orders/${id}/handover/shop-slots`, { method: "POST", body }));
+/** 2026-12-22: Clear All of the open extra slot (Slot 2+, not extracted by Operations yet); the next Slot upload reuses its number. */
+export const useClearShopSlot = (id: string) => useHandoverMutation(id, () => api<HandoverState>(`/sales/orders/${id}/handover/shop-slots/open`, { method: "DELETE" }));
 /** Clears the whole shop table. */
 export const useRemoveShopList = (id: string) => useHandoverMutation(id, () => api<HandoverState>(`/sales/orders/${id}/handover/shops`, { method: "DELETE" }));
 export const useSetHandoverType = (id: string) =>

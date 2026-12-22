@@ -9,6 +9,8 @@ import type { ReviewBoard, ReviewUnit, WsPhoto } from "@/lib/api/recceReview";
 import { sqft } from "@/lib/format";
 import { ClientBoardPanel, ClientChip, clientUnitKey } from "@/components/project-tracking/client-approval";
 import { useAuth } from "@/lib/auth";
+import { useApprovalView } from "@/components/project-tracking/approval-view";
+import { useClientBoards } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { ApproveUnitsModal, RejectUnitModal, type UnitRef } from "./unit-modals";
 import { allUnits, canDecide, canRevert, catLabel, DecisionChip, decisionsOf, fmtAt, fmtIst, nameHasSide, personName, ReviewerInfo, UNIT_LOOK, UnitBadge, unitName, unitTitle, type UnitWs } from "./unit-shared";
@@ -24,12 +26,18 @@ const RED = "#D92D20";
  * `oneByOne` (Recce Tracking): no "Approve all" bar, every unit is approved on its own. `rejectLabel`: the reject button's word ("Rework").
  */
 export function UnitReview({ w, compact, oneByOne, rejectLabel = "Reject" }: { w: UnitWs; compact?: boolean; oneByOne?: boolean; rejectLabel?: string }) {
-  const units = allUnits(w);
+  const allOf = allUnits(w);
+  // 2026-12-22: Recce Tracking Approval view (null elsewhere): team = approved by Operations / CS, client = approved by the client.
+  const view = useApprovalView();
+  const clientQ = useClientBoards(view && w.shop?.id ? w.project.id : null);
+  const clientOf = (x: UnitRef) => (view && w.shop?.id ? clientQ.data?.shops.find((s) => s.siteId === w.shop!.id)?.units.find((u) => u.key === clientUnitKey(x.board.key, x.unit.fieldKey)) ?? null : null);
+  const units = view === "team" ? allOf.filter((x) => x.unit.status === "APPROVED") : view === "client" ? allOf.filter((x) => clientOf(x)?.status === "APPROVED") : allOf;
   const [sel, setSel] = useState<string | null>(null);
   const [approve, setApprove] = useState<UnitRef[] | null>(null);
   const [reject, setReject] = useState<{ ref: UnitRef; revert?: boolean } | null>(null);
   const mine = units.filter((x) => canDecide(w, x.unit));
-  if (!units.length) return <EmptyState icon={Layers} title="No unit record yet" description="Units appear here after the recce is submitted (older shops need the unit migration)." />;
+  if (!allOf.length) return <EmptyState icon={Layers} title="No unit record yet" description="Units appear here after the recce is submitted (older shops need the unit migration)." />;
+  if (!units.length) return <EmptyState icon={Layers} title={view === "client" ? (clientQ.isPending ? "Loading client approvals…" : "No client-approved boards in this shop") : "No Operations-approved boards in this shop"} description="Change the Approval view at the top to see the other boards." />;
   const current = units.find((x) => `${x.board.key}/${x.unit.key}` === sel) ?? units[0]!;
 
   // Yet to Review / resubmitted → Approve + Reject. Approved → Revert. Rework → no action (waits for the field person).
@@ -65,11 +73,15 @@ export function UnitReview({ w, compact, oneByOne, rejectLabel = "Reject" }: { w
                   <UnitBadge status={x.unit.status} />
                 </span>
                 <span className="line-clamp-2 break-words text-sm leading-5 text-[#4B5563]">
+                  {/* 2026-12-22: the media type code (e.g. GSB) before the board name. */}
+                  {x.board.mediaType && x.board.mediaType.trim().toLowerCase() !== x.board.name.trim().toLowerCase() && <span className="mr-1.5 inline-block rounded-md bg-[#EEF2FF] px-1.5 py-0.5 align-middle text-[11px] font-bold uppercase tracking-wide text-[#3730A3]">{x.board.mediaType}</span>}
                   {x.board.name}{x.board.sideType && !nameHasSide(x.unit) ? ` · ${x.board.sideType === "DOUBLE" ? "Double side" : "Single side"}` : ""}
                 </span>
                 <span className="mt-auto flex flex-wrap items-center gap-1">
                   <span className="rounded-md bg-[#F3F4F6] px-1.5 py-0.5 text-[11px] font-bold text-[#374151]">{x.unit.currentVersion ? `V${x.unit.currentVersion}` : "Not submitted"}</span>
-                  <ReviewerInfo unit={x.unit} compact className="basis-full" />
+                  <ReviewerInfo unit={x.unit} compact className="basis-full" tags={<>
+                  {(() => { const c = clientOf(x); if (!c || c.status === "PENDING") return null; return <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-bold", c.status === "APPROVED" ? "bg-[#ECFDF5] text-[#047857]" : "bg-[#FEF2F2] text-[#B91C1C]")}>{c.status === "APPROVED" ? "Client Approved" : "Client Rejected"}</span>; })()}
+                  {clientOf(x)?.resized && <span className="rounded-full bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-bold text-[#C2410C]" title={`Client size: ${clientOf(x)?.measurement ? `${clientOf(x)!.measurement!.width} × ${clientOf(x)!.measurement!.height} ${clientOf(x)!.measurement!.unit}` : "-"}`}>Client Resized</span>}</>} />
                   {rejectedParts(x.unit).length > 0 && (
                     <span className="ml-auto flex flex-wrap justify-end gap-1">
                       {rejectedParts(x.unit).map((t) => <span key={t} className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">{t}</span>)}
@@ -98,7 +110,7 @@ export function UnitReview({ w, compact, oneByOne, rejectLabel = "Reject" }: { w
         <div className="@container">
           <div className="grid gap-3 @min-[760px]:grid-cols-[300px_minmax(0,1fr)] @min-[760px]:gap-4">
             <div className="min-w-0 rounded-2xl bg-[#F7F8FA] p-2 @min-[760px]:p-2.5">
-              <h3 className="px-1.5 pb-2 pt-1 text-base font-bold text-[#111827]">Units ({units.length})</h3>
+              <h3 className="px-1.5 pb-2 pt-1 text-base font-bold text-[#111827]">Units ({units.length < allOf.length ? `${units.length} of ${allOf.length}` : units.length})</h3>
               <div className="@min-[760px]:max-h-[65vh] @min-[760px]:overflow-y-auto @min-[760px]:p-0.5">{list}</div>
             </div>
             <UnitDetail key={`${current.board.key}/${current.unit.key}`} w={w} board={current.board} unit={current.unit} actions={actions(current)} />

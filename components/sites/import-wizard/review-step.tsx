@@ -120,6 +120,8 @@ export function ReviewStep({
     setError(null);
     try {
       onCommitted(await commitImport(projectId, batch._id, policy));
+      // 2026-12-22: the New Slot banner / badge / tab count come from the extracted Sites: refresh them now.
+      void qc.invalidateQueries({ queryKey: ["projects"] });
     } catch (e) {
       setError(errorMessage(e));
       commitLock.current = false;

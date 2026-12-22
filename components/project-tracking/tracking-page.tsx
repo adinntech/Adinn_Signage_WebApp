@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { CalendarDays, CheckCircle2, Clock3, ClipboardCheck, Fuel, House, IndianRupee, Layers, Network, ReceiptIndianRupee, Store, TableProperties, Timer, Users, XCircle, type LucideIcon } from "lucide-react";
 import { SearchSelect, type SearchOption } from "@/components/ui/search-select";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { TabPanel } from "@/components/ui/tabs";
 import { useApprovalProjects } from "@/lib/api/projectApproval";
 import { useAuth } from "@/lib/auth";
-import { useTrackingOverview, useTrackingShops, type TrackingOverview, type TrackMember } from "@/lib/api/projectTracking";
+import { useTrackingOverview, type TrackingOverview, type TrackMember } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { AllocationTabs } from "./allocation-tabs";
 import { ExportBar } from "./export-bar";
@@ -20,7 +21,8 @@ import { LastActivity, OverallProgress } from "./progress-activity";
 import { ShopsDrawer, type DrawerTarget } from "./shops-drawer";
 import { RecceSessionsPanel } from "./recce-sessions";
 import { ShopsTable } from "./shops-table";
-import { fmtDate, INHOUSE, RED, STATUS, VENDOR } from "./ui";
+import { fmtDate, INHOUSE, RED, VENDOR } from "./ui";
+import { ApprovalViewContext, type ApprovalView } from "./approval-view";
 
 type Tab = "map" | "allocation" | "shops" | "sessions" | "approvals" | "bills" | "returns" | "petrol";
 const TABS: { key: Tab; label: string; icon: LucideIcon }[] = [
@@ -81,7 +83,14 @@ export function ProjectTrackingPage() {
   const first = projects.data?.data[0];
   const projectId = picked?.value ?? first?.id ?? null;
   const shown: SearchOption | null = picked ?? (first ? { value: first.id, label: first.code, sublabel: first.client ?? first.name } : null);
-  const ov = useTrackingOverview(projectId);
+  // 2026-12-22: Approval view (replaces the header shop search): filters the shop units and the Excel / PPT downloads. Kept in the URL.
+  const [view, setViewState] = useState<ApprovalView>(() => { const v = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("view") : null; return v === "team" || v === "client" ? v : "all"; });
+  const setView = (v: ApprovalView) => {
+    setViewState(v);
+    try { const u = new URL(window.location.href); if (v === "all") u.searchParams.delete("view"); else u.searchParams.set("view", v); window.history.replaceState(window.history.state, "", u); } catch { /* ignore */ }
+  };
+
+  const ov = useTrackingOverview(projectId, view);
 
   const [tab, setTab] = useState<Tab>("map");
   const { user } = useAuth();
@@ -89,9 +98,6 @@ export function ProjectTrackingPage() {
   const [open, setOpen] = useState<MapOpen>({ vendor: false, inhouse: false });
   const [selected, setSelected] = useState<string | null>(null);
   const [target, setTarget] = useState<DrawerTarget | null>(null);
-  const [shopQ, setShopQ] = useState("");
-  const found = useTrackingShops(projectId, { q: shopQ.trim(), page: 1, limit: 12 }, shopQ.trim().length > 0);
-
   const openMember = (m: TrackMember) => { setSelected(m.id); setTarget({ kind: "member", member: m }); };
   const openShop = (siteId: string, siteCode: string | null) => setTarget({ kind: "shop", siteId, siteCode });
   const d = ov.data;
@@ -118,19 +124,12 @@ export function ProjectTrackingPage() {
               placeholder="Select project code…"
             />
           </div>
-          <div className="w-full sm:w-80">
-            <SearchSelect
-              id="pt-shop-find"
-              value={null}
-              options={(found.data?.items ?? []).map((s) => ({ value: s.siteId, label: `#${s.siteCode} · ${s.shopName ?? ""}`, sublabel: `${s.team ?? "Not allocated"} · ${STATUS[s.status].label}` }))}
-              query={shopQ}
-              onQueryChange={setShopQ}
-              onSelect={(o) => { const s = found.data?.items.find((x) => x.siteId === o.value); if (s) openShop(s.siteId, s.siteCode); setShopQ(""); }}
-              loading={found.isFetching}
-              placeholder="Find shop, vendor or staff…"
-              emptyText="No matching shops"
-              disabled={!projectId}
-            />
+          <div className="w-full sm:w-72">
+            <Select aria-label="Approval view" value={view} disabled={!projectId} onChange={(e) => setView(e.target.value as ApprovalView)}>
+              <option value="all">All boards</option>
+              <option value="team">Operations approved</option>
+              <option value="client">Client approved</option>
+            </Select>
           </div>
         </div>
       </div>
@@ -144,7 +143,7 @@ export function ProjectTrackingPage() {
       ) : (
         <>
           <ProjectHeader d={d} />
-          <ExportBar projectId={d.project.id} code={d.project.code} client={d.project.client} />
+          <ApprovalViewContext.Provider value={view}><ExportBar projectId={d.project.id} code={d.project.code} client={d.project.client} /></ApprovalViewContext.Provider>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
             <Stat icon={Store} color={RED} label="Total Shops" value={d.counts.total} sub={d.counts.notAllocated ? `${d.counts.notAllocated} not allocated` : "All allocated"} />
             <Stat icon={Users} color={VENDOR} label="Vendor Shops" value={d.counts.vendor} sub={`(${d.counts.vendors} Vendors · ${d.counts.percent.vendor}%)`} />
@@ -179,6 +178,7 @@ export function ProjectTrackingPage() {
             <TabPanel k={tab}>
               {tab === "map" && (
                 <div className="space-y-4">
+                  {view !== "all" && !d.vendors.length && !d.staff.length && <p className="mb-2 rounded-lg bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">No vendor or in-house staff has {view === "client" ? "a client-approved" : "an Operations-approved"} board yet.</p>}
                   <MindMap data={d} open={open} setOpen={setOpen} selected={selected} onSelect={openMember} />
                   <div className="grid gap-4 xl:grid-cols-2">
                     <OverallProgress data={d} />
@@ -187,11 +187,15 @@ export function ProjectTrackingPage() {
                 </div>
               )}
               {tab === "allocation" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><AllocationTabs data={d} onSelect={openMember} /></div>}
-              {tab === "shops" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><ShopsTable key={`all-${d.project.id}`} data={d} onOpen={(s) => openShop(s.siteId, s.siteCode)} /></div>}
-              {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} onOpenShop={openShop} />}
+              {tab === "shops" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><ApprovalViewContext.Provider value={view}><ShopsTable key={`all-${d.project.id}`} data={d} onOpen={(s) => openShop(s.siteId, s.siteCode)} /></ApprovalViewContext.Provider></div>}
+              {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} />}
+                 {/* {tab === "shops" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><ShopsTable key={`all-${d.project.id}`} data={d} onOpen={(s) => openShop(s.siteId, s.siteCode)} /></div>}
+              {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} onOpenShop={openShop} />} */}
+=======
               {tab === "approvals" && (
                 <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
                   <p className="mb-3 text-sm text-[#4B5563]">Submitted shops waiting for the Client Servicing decision.</p>
+                  {view !== "all" && <p className="mb-3 rounded-lg bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">The Approval view ({view === "client" ? "Client approved" : "Operations approved"}) does not apply here: this list is the shops still waiting for a decision.</p>}
                   <ShopsTable key={`appr-${d.project.id}`} data={d} preset={{ status: "SUBMITTED", approval: "PENDING" }} onOpen={(s) => openShop(s.siteId, s.siteCode)} />
                 </div>
               )}
@@ -203,7 +207,7 @@ export function ProjectTrackingPage() {
         </>
       )}
 
-      {live && projectId && <ShopsDrawer key={live.kind === "member" ? `m-${live.member.channel}-${live.member.id}` : `s-${live.siteId}`} projectId={projectId} target={live} onClose={() => { setTarget(null); setSelected(null); }} />}
+      {live && projectId && <ApprovalViewContext.Provider value={view}><ShopsDrawer key={live.kind === "member" ? `m-${live.member.channel}-${live.member.id}` : `s-${live.siteId}`} projectId={projectId} target={live} onClose={() => { setTarget(null); setSelected(null); }} /></ApprovalViewContext.Provider>}
     </div>
   );
 }

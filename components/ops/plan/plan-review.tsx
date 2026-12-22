@@ -208,6 +208,7 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
         <Banner tone="info" icon={Clock} title="No plan yet">Create the areas in step 1, then compare and choose in step 2.</Banner>
       ) : (
         <>
+          {plan.status !== "DRAFT" && plan.newSlotPending && <Banner tone="info" icon={Clock} title="New shop slot ready to send">The new slot areas are saved. Send them for approval below; the lines already sent stay with the Operation Head.</Banner>}
           {plan.status === "DRAFT" && <Banner tone="info" icon={Clock} title="Draft">{open.length ? `Still to choose: ${open.map((l) => l.name).join(", ")}.` : dirty ? "Save your changes in step 2 first." : "Every area is chosen. Submit the plan below."}</Banner>}
           {head && plan.status === "APPROVAL_PENDING" && <Banner tone="warn" icon={ShieldAlert} title={`Waiting for approval${latest ? ` · V${latest.versionNo}` : ""}`}>{latest ? `${latest.totals.approved} approved · ${latest.totals.pending} waiting for the Operation Head / CMD${latest.totals.rejected ? ` · ${latest.totals.rejected} rejected (reassign below, no need to go back)` : ""}. Each area goes to the recce phones by itself once all its lines are finally approved.` : ""}</Banner>}
           {head && plan.status === "REJECTED" && <Banner tone="bad" icon={AlertCircle} title="Some allocations were rejected" action={fixing && canPlan ? <Button size="sm" variant="outline" className="shrink-0 border-[#f5c2c2] bg-white text-loss hover:bg-[#fdecec] hover:text-loss" onClick={goReassign}><RefreshCw className="size-4" aria-hidden /> Reassign</Button> : undefined}>See the reason below. Use "Reassign" to give those areas to another person or vendor, then send again; approved areas stay approved.</Banner>}
@@ -253,7 +254,18 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
                   const flag = ch ? l.calc.needsApproval[ch] : false;
                   return (
                     <tr key={l.key} className="align-top transition-colors hover:bg-[#F8FAFC]">
-                      <td className={cn(td, "text-sm font-bold text-navy")}>{l.name}</td>
+                      <td className={cn(td, "text-sm font-bold text-navy")}>{(() => {
+                        // 2026-12-21: an extra-shops slot area gets its own badge, so a new slot stands out from the first list.
+                        const m = / · Slot (\d+)$/.exec(l.name);
+                        const n = l.slot && l.slot > 1 ? l.slot : m ? Number(m[1]) : null;
+                        if (!n) return l.name;
+                        return (
+                          <span className="inline-flex flex-wrap items-center gap-2">
+                            {m ? l.name.slice(0, m.index) : l.name}
+                            <span className="rounded-full border border-planning/40 bg-planning/10 px-2 py-0.5 text-xs font-bold text-planning">Slot {n} · New shops</span>
+                          </span>
+                        );
+                      })()}</td>
                       <td className={cn(td, "text-right font-semibold tabular-nums")}>{l.shops}</td>
                       <td className={cn(td, "text-right tabular-nums")}>{l.distanceKm ? `${l.distanceKm} km` : "–"}</td>
                       <td className={cn(td, "whitespace-nowrap text-muted-foreground")}>{l.deadline ? formatDate(l.deadline) : "–"}</td>
@@ -282,7 +294,7 @@ export function PlanReview({ projectId, view, dirty, closed }: { projectId: stri
         </section>
       )}
 
-      {legs.length > 0 && canPlan && (fixing || ["DRAFT", "REJECTED"].includes(plan.status)) && (
+      {legs.length > 0 && canPlan && (fixing || plan.newSlotPending || ["DRAFT", "REJECTED"].includes(plan.status)) && (
         <section className="space-y-4">
           {fixing && latest ? <div id="rejected-areas" className="scroll-mt-28"><ReassignPanel projectId={projectId} legs={legs} latest={latest} people={people} onPeople={setPeople} staff={staff} /></div> : <InhousePeople projectId={projectId} legs={legs} value={people} onChange={setPeople} />}
           <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">

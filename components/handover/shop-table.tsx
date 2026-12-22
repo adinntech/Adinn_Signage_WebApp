@@ -32,9 +32,11 @@ import {
   useHandoverShops,
   useRemoveShopImage,
   useRemoveShopList,
+  useClearShopSlot,
   useShopHistory,
   useUpdateShopRow,
   useUploadShopList,
+  useUploadShopSlot,
   type HandoverShop,
   type HandoverType,
   type ShopImportPreview,
@@ -566,6 +568,9 @@ export function ShopTable({
   projectId,
   columns: columnsProp,
   hideHistory = false,
+  slots,
+  nextSlot,
+  openSlot,
 }: {
   orderId: string;
   type: HandoverType;
@@ -579,6 +584,11 @@ export function ShopTable({
   columns?: ShopColumn[] | null;
   /** Read-only previews (Project Code Request Email > Shop list View): no table or row History buttons. */
   hideHistory?: boolean;
+  /** 2026-12-20: shops per Slot (tabs) and, when Client Servicing may send more shops, the next slot number. */
+  slots?: { slot: number; shops: number }[];
+  nextSlot?: number | null;
+  /** 2026-12-21: the latest slot whose rows Client Servicing can still add / edit / delete (until Operations extract it). */
+  openSlot?: number | null;
 }) {
   const toast = useToast();
   const measurement = type === "SHOP_MEASUREMENT";
@@ -592,10 +602,16 @@ export function ShopTable({
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [deleting, setDeleting] = useState<HandoverShop | null>(null);
   const [clearing, setClearing] = useState(false);
+  // 2026-12-22: Clear All of the open slot.
+  const [clearingSlot, setClearingSlot] = useState(false);
+  const clearSlot = useClearShopSlot(orderId);
   const upload = useUploadShopList(orderId);
   const del = useDeleteShopRow(orderId);
   const clear = useRemoveShopList(orderId);
-  const orderRows = useHandoverShops(orderId, { page, limit: 25, state }, !projectId && !!summary?.total, type);
+  const [slot, setSlot] = useState<number | "">("");
+  const slotUpload = useUploadShopSlot(orderId);
+  const [slotFile, setSlotFile] = useState<File[]>([]);
+  const orderRows = useHandoverShops(orderId, { page, limit: 25, state, ...(slot ? { slot } : {}) }, !projectId && !!summary?.total, type);
   const projectRows = useProjectHandoverShops(projectId ?? "", { page, limit: 25, state }, !!projectId && !!summary?.total);
   const rows = projectId ? projectRows : orderRows;
   const source: FileSource = projectId ? { projectId } : { orderId };
@@ -677,6 +693,28 @@ export function ShopTable({
     }
   };
   const fail = (e: unknown) => toast(errorMessage(e), "error");
+  /** 2026-12-20: Slot upload: every row of the Excel is a new shop of the next slot (the server picks the sheet / header). */
+  const doSlotUpload = async (picked: File[], opts: { sheet?: string; headerRow?: number; mapping?: Record<string, string> } = {}) => {
+    const f = picked[0];
+    if (!f) return;
+    try {
+      const r = await slotUpload.mutateAsync(formData([f], { sheet: opts.sheet, headerRow: opts.headerRow ? String(opts.headerRow) : undefined, mapping: opts.mapping ? JSON.stringify(opts.mapping) : undefined }));
+      setSlotFile([]);
+      setSlot(r.slot);
+      setPage(1);
+      toast(`Slot ${r.slot}: ${r.imported?.added ?? 0} shops saved and sent to Operations.`, "success");
+      setSlot(r.slot);
+      setPage(1);
+    } catch (e) {
+      const preview = previewOf(e);
+      if (preview && !opts.sheet && preview.headerRow) return doSlotUpload(picked, { sheet: preview.sheet, headerRow: preview.headerRow, mapping: preview.mapping });
+      setSlotFile([]);
+      toast(preview ? "Could not read the shop list from this file. Keep one sheet with the header in the first rows and upload again." : errorMessage(e), "error");
+    }
+  };
+  const slotList = slots ?? [];
+  const slotOpen = !projectId && !editable && openSlot != null;
+  const rowEditable = (r: HandoverShop) => editable || (slotOpen && (r.slot ?? 1) === openSlot);
   // The client's Excel is taken as it is (no mandatory fields, no row states): the shop count only.
   const kpis = [{ label: "Total Shops", value: total, icon: Store, tone: "bg-brand-soft text-brand" }];
 
@@ -726,6 +764,49 @@ export function ShopTable({
             </div>
           ))}
         </div>
+        {!projectId && nextSlot != null && (
+          <div className="space-y-2 rounded-xl border border-dashed border-brand/40 bg-brand-soft/30 p-3">
+            <p className="text-sm font-semibold text-primary">Add more shops (Slot {nextSlot})</p>
+            {slotOpen ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background px-3 py-2">
+                <p className="text-xs text-muted-foreground"><strong className="text-primary">Slot {openSlot}</strong> is saved and sent to Operations. You can still add, edit or delete its rows until Operations extract it. Earlier slots are locked.</p>
+                <span className="flex flex-wrap gap-2">
+                  <Button variant="brand-outline" size="sm" onClick={() => { setSlot(openSlot!); setPage(1); setEditing("new"); }}>
+                    <Plus className="size-4" aria-hidden /> Add Shop to Slot {openSlot}
+                  </Button>
+                  <Button variant="outline" size="sm" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" onClick={() => setClearingSlot(true)}>
+                    <Trash2 className="size-4" aria-hidden /> Clear All
+                  </Button>
+                </span>
+              </div>
+            ) : (slotList.length > 1 && (
+              <p className="text-xs text-muted-foreground">All slots are with Operations and locked. Upload a new slot for more shops.</p>
+            ))}
+            <FileUploader
+              id="ho-shop-slot-file"
+              files={slotFile}
+              onChange={(f) => { const one = f.slice(-1); setSlotFile(one); if (one[0]) void doSlotUpload(one); }}
+              accept=".xlsx,.xls"
+              typeError="Upload an Excel file (.xlsx or .xls)"
+              compact
+              disabled={slotUpload.isPending}
+              hint={`Extra shops of this client, same Excel format. Every row is added as Slot ${nextSlot} and sent to Operations; earlier slots are not changed.`}
+            />
+            {slotUpload.isPending && (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden /> Adding Slot {nextSlot} shops…</p>
+            )}
+          </div>
+        )}
+        {!projectId && slotList.length > 1 && (
+          <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="Slots">
+            {[{ v: "" as number | "", label: "All", n: total }, ...slotList.map((x) => ({ v: x.slot as number | "", label: `Slot ${x.slot}`, n: x.shops }))].map(({ v, label, n }) => (
+              <button key={String(v)} type="button" role="tab" aria-selected={slot === v} onClick={() => { setSlot(v); setPage(1); }}
+                className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold", slot === v ? "bg-primary text-white" : "text-muted-foreground hover:bg-background")}>
+                {label} ({n})
+              </button>
+            ))}
+          </div>
+        )}
         {editable && (
           <div className="grid gap-3 lg:grid-cols-[1fr_auto] lg:items-end">
             <div className="space-y-2">
@@ -868,7 +949,7 @@ export function ShopTable({
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="flex justify-end gap-1">
-                        {editable && (
+                        {rowEditable(r) && (
                           <Button variant="ghost" size="sm" onClick={() => setEditing(r)} aria-label={`Edit row ${r.rowNumber}`} title="Edit">
                             <Pencil className="size-4" aria-hidden />
                           </Button>
@@ -878,7 +959,7 @@ export function ShopTable({
                             <History className="size-4" aria-hidden />
                           </Button>
                         )}
-                        {editable && (
+                        {rowEditable(r) && (
                           <Button variant="ghost" size="sm" onClick={() => setDeleting(r)} aria-label={`Delete row ${r.rowNumber}`} title="Delete">
                             <Trash2 className="size-4 text-danger" aria-hidden />
                           </Button>
@@ -941,6 +1022,19 @@ export function ShopTable({
             fail(e);
           }
         }}
+      />
+      <ConfirmDialog
+        open={clearingSlot}
+        onOpenChange={(o) => !o && !clearSlot.isPending && setClearingSlot(false)}
+        title={`Remove all shops from Slot ${openSlot ?? ""}?`}
+        description="You can upload a new Excel file to replace them. Slot 1 and the other slots are not changed."
+        confirmLabel="Clear All"
+        destructive
+        loading={clearSlot.isPending}
+        onConfirm={() => clearSlot.mutate(undefined, {
+          onSuccess: () => { toast(`Slot ${openSlot} cleared. Upload a new Excel file to replace it.`); setClearingSlot(false); setSlot(""); setPage(1); },
+          onError: (e) => { toast(errorMessage(e), "error"); setClearingSlot(false); },
+        })}
       />
       <ConfirmDialog
         open={clearing}

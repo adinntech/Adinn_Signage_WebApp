@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { RotateCcw, AlertTriangle, Banknote, CheckCircle2, ChevronDown, ChevronRight, Clock3, FileText, History, ImageIcon, Mic, ReceiptIndianRupee, Wallet, XCircle, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { RotateCcw, AlertTriangle, Banknote, CheckCircle2, ChevronDown, ChevronRight, Clock3, FileText, History, Hourglass, ImageIcon, Mic, PiggyBank, ReceiptIndianRupee, Send, Wallet, XCircle, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateRangeFilter, EMPTY_RANGE, rangeParams, type DateRange } from "@/components/ui/date-range-filter";
@@ -12,7 +12,8 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
+import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useReleaseOverflow, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type OverflowPayout, type PendingRelease, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
+import { useReleaseBalance } from "@/lib/api/inhouseAllowance";
 import { cn } from "@/lib/utils";
 import { fmtAt } from "./ui";
 
@@ -37,7 +38,108 @@ const ACTION_LABEL: Record<string, string> = {
   HEAD_APPROVED: "Approved by Operation Head → CMD",
   VERIFIED: "Verified by Operations",
   UNVERIFIED: "Verification undone by Operations",
+  OVERFLOW_ADJUSTED: "Overflow taken off the pending release",
+  OVERFLOW_PAID: "Overflow above the allocation released",
 };
+
+/**
+ * 2026-12-19: the part of a bill above the released cash. Adjust = inside the allocation (taken off the pending release);
+ * pay = above the allocation (paid to the person when CMD approves). Open bills show what it would be now.
+ */
+export function OverflowTag({ o }: { o: NonNullable<RecceBill["overflow"]> }) {
+  const parts: { text: string; color: string; bg: string }[] = [];
+  if (o.adjust > 0) parts.push(o.adjustedAt
+    ? { text: `Overflow ${inr(o.adjust)} · taken off the pending release`, color: "#047857", bg: "#ECFDF5" }
+    : { text: `Overflow ${inr(o.adjust)} · ${o.predicted ? "from the pending release" : "approved, take off the pending release"}`, color: "#B45309", bg: "#FFFBEB" });
+  if (o.pay > 0) parts.push(o.paidAt
+    ? { text: `Paid overflow ${inr(o.pay)} · above the allocation, paid to the person`, color: "#B42318", bg: "#FEF3F2" }
+    : { text: `Overflow ${inr(o.pay)} · above the allocation, ${o.predicted ? "needs CMD approval" : "approved, waiting release"}`, color: "#B42318", bg: "#FEF3F2" });
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {parts.map((p) => <span key={p.text} className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ color: p.color, background: p.bg }}>{p.text}</span>)}
+    </div>
+  );
+}
+
+/** 2026-12-19: Bills / Breakdown switch (Ops, Head, CMD). */
+export function BillsViewTabs({ view, onChange, count }: { view: "bills" | "breakdown"; onChange: (v: "bills" | "breakdown") => void; count: number }) {
+  return (
+    <div className="inline-flex rounded-xl bg-[#F3F4F6] p-1" role="tablist" aria-label="Bills or breakdown">
+      {(["bills", "breakdown"] as const).map((v) => (
+        <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => onChange(v)}
+          className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold", view === v ? "bg-[#102449] text-white" : "text-[#374151] hover:bg-white")}>
+          {v === "bills" ? `Bills (${count})` : "Breakdown"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 2026-12-19: how a set of bills is paid, bill by bill: first release, then the pending release (amber),
+ * then above the allocation (red). Rejected bills are left out. UI preview from backend overflow figures.
+ */
+export function ClaimBreakdown({ allocation, issued, bills }: {
+  allocation: number; issued: number;
+  bills: { id: string; billNo: string; amount: number; status?: string; overflow?: RecceBill["overflow"] }[];
+}) {
+  const live = bills.filter((b) => b.status !== "REJECTED");
+  const rows = live.map((b) => {
+    const adj = b.overflow?.adjust ?? 0, pay = b.overflow?.pay ?? 0;
+    return { id: b.id, billNo: b.billNo, amount: b.amount, first: Math.max(0, b.amount - adj - pay), adj, pay };
+  });
+  const tot = (k: "amount" | "first" | "adj" | "pay") => rows.reduce((n, r) => n + r[k], 0);
+  const unadj = live.reduce((n, b) => n + (b.overflow && !b.overflow.adjustedAt ? b.overflow.adjust : 0), 0);
+  const pending = Math.max(0, allocation - issued);
+  const left = Math.max(0, pending - unadj);
+  const overflow = tot("adj") + tot("pay");
+  const cell = "px-3 py-2 text-right tabular-nums";
+  if (!rows.length) return <p className="py-6 text-center text-sm text-[#6B7280]">No bills to break down.</p>;
+  return (
+    <div className="space-y-3">
+      <div className="overflow-auto rounded-xl border border-[#EEF0F3]">
+        <table className="w-full min-w-[36rem] text-sm">
+          <thead className="bg-[#F8FAFC] text-xs text-[#6B7280]">
+            <tr>
+              <th className="px-3 py-2 text-left font-semibold">Bill</th>
+              <th className="px-3 py-2 text-right font-semibold">Bill amount</th>
+              <th className="px-3 py-2 text-right font-semibold">From first release</th>
+              <th className="px-3 py-2 text-right font-semibold">From pending release</th>
+              <th className="px-3 py-2 text-right font-semibold text-[#B42318]">Overflow (above allocation)</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#F3F4F6]">
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td className="px-3 py-2 font-medium text-navy">{r.billNo}</td>
+                <td className={cn(cell, "font-semibold text-[#047857]")}>{inr(r.amount)}</td>
+                <td className={cn(cell, "text-[#2563EB]")}>{r.first ? inr(r.first) : "-"}</td>
+                <td className={cn(cell, "text-[#B45309]")}>{r.adj ? inr(r.adj) : "-"}</td>
+                <td className={cn(cell, "font-semibold text-[#B42318]")}>{r.pay ? inr(r.pay) : "-"}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="border-t-2 border-[#E5E7EB] bg-[#F8FAFC] font-bold">
+            <tr>
+              <td className="px-3 py-2 text-navy">Total ({rows.length} bill{rows.length === 1 ? "" : "s"})</td>
+              <td className={cn(cell, "text-[#047857]")}>{inr(tot("amount"))}</td>
+              <td className={cn(cell, "text-[#2563EB]")}>{inr(tot("first"))}</td>
+              <td className={cn(cell, "text-[#B45309]")}>{inr(tot("adj"))}</td>
+              <td className={cn(cell, "text-[#B42318]")}>{inr(tot("pay"))}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <dl className="max-w-md space-y-1 text-sm">
+        <div className="flex justify-between"><dt className="text-[#4B5563]">Total allocation</dt><dd className="font-semibold tabular-nums text-navy">{inr(allocation)}</dd></div>
+        <div className="flex justify-between"><dt className="text-[#4B5563]">First release (issued)</dt><dd className="font-semibold tabular-nums text-[#2563EB]">{inr(issued)}</dd></div>
+        <div className="flex justify-between"><dt className="text-[#4B5563]">Pending release {inr(pending)} − overflow {inr(unadj)}</dt><dd className="font-semibold tabular-nums text-[#B45309]">{inr(left)} left to release</dd></div>
+        <div className="flex justify-between border-t border-[#E5E7EB] pt-1"><dt className="font-semibold text-[#B42318]">Total overflow (above first release)</dt><dd className="font-bold tabular-nums text-[#B42318]">{inr(overflow)}</dd></div>
+        <div className="flex justify-between"><dt className="font-semibold text-[#B42318]">Extra above allocation (paid to the person)</dt><dd className="font-bold tabular-nums text-[#B42318]">{inr(tot("pay"))}</dd></div>
+      </dl>
+    </div>
+  );
+}
 
 const STAGE_VIEW = {
   HEAD: { label: "Waiting Operation Head", color: "#C2410C", bg: "#FFF7ED" },
@@ -256,6 +358,7 @@ function BillCard({ bill, onApprove, onReject, onOpen, onUnverify }: { bill: Rec
           </p>
           {bill.description ? <p className="whitespace-pre-wrap text-sm text-[#111827]">{bill.description}</p> : <p className="text-sm italic text-[#9CA3AF]">No description</p>}
           <FileChips bill={bill} files={[...bill.files, ...bill.voice]} onOpen={onOpen} />
+          {bill.overflow && <OverflowTag o={bill.overflow} />}
           {bill.status === "REJECTED" && bill.rejection && (
             <p className="rounded-lg bg-[#FEF3F2] px-3 py-2 text-sm text-[#B42318]">
               Rejected{bill.rejection.stage === "HEAD" ? " (Operation Head)" : bill.rejection.stage === "CMD" ? " (CMD)" : ""} by {bill.rejection.by ?? "Recce Operations"} on {fmtAt(bill.rejection.at)}: <span className="whitespace-pre-wrap">{bill.rejection.reason}</span>
@@ -297,11 +400,153 @@ function BillCard({ bill, onApprove, onReject, onOpen, onUnverify }: { bill: Rec
 const REASON_MIN = 5;
 const REASON_MAX = 500;
 
+/**
+ * 2026-12-19: "Release pending amount": each person's balance, less the overflow already approved above the first release.
+ * Ready only when the first release is covered by approved bills and no bill of the person is waiting (the backend checks again).
+ */
+/** 2026-12-20: "Release overflow amount": CMD-approved overflow above the allocation, person by person; Approve marks it paid. CMD page only (2026-12-21). */
+export function OverflowReleaseModal({ projectId, rows, onClose }: { projectId: string; rows: OverflowPayout[]; onClose: () => void }) {
+  const toast = useToast();
+  const release = useReleaseOverflow();
+  const [confirm, setConfirm] = useState<OverflowPayout | null>(null);
+  const go = () => confirm && release.mutate({ projectId, userId: confirm.userId }, {
+    onSuccess: (r) => { toast(`Overflow ${inr(r.released)} released to ${confirm.name ?? "the person"} (${r.bills.join(", ")}).`); setConfirm(null); if (rows.length <= 1) onClose(); },
+    onError: (e) => { toast(errorMessage(e), "error"); setConfirm(null); },
+  });
+  const line = (label: string, v: number, strong?: boolean, color?: string) => (
+    <div className="flex justify-between gap-3 text-sm"><span className="text-[#4B5563]">{label}</span><span className={cn("tabular-nums", strong && "font-bold")} style={color ? { color } : undefined}>{inr(v)}</span></div>
+  );
+  return (
+    <Modal open onOpenChange={(o) => !o && !release.isPending && onClose()} title="Release overflow amount" description="Overflow above each person's allocation, approved by CMD. Approve releases it to the person." className="max-w-2xl"
+      footer={<Button variant="outline" onClick={onClose} disabled={release.isPending}>Cancel</Button>}>
+      <ul className="space-y-3">
+        {rows.map((r) => (
+          <li key={r.userId} className="rounded-xl border border-[#EEF0F3] p-3">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <b className="text-[#111827]">{r.name ?? "In-house staff"}</b>
+              <span className="text-xs text-[#6B7280]">{r.bills.length} bill{r.bills.length === 1 ? "" : "s"} with overflow</span>
+            </div>
+            <div className="grid gap-1 sm:grid-cols-2 sm:gap-x-6">
+              {line("Total allocation", r.allocation)}
+              {line("Issued", r.issued)}
+              {line(`Approved bills (${r.approvedCount})`, r.approvedBills, false, "#047857")}
+              {line("Overflow approved by CMD", r.overflow, true, "#B42318")}
+            </div>
+            <ul className="mt-2 divide-y divide-[#F3F4F6] rounded-lg bg-[#F8FAFC] px-3 text-xs">
+              {r.bills.map((b) => (
+                <li key={b.id} className="flex justify-between py-1.5"><span className="font-medium text-navy">{b.billNo} · bill {inr(b.amount)}</span><span className="font-semibold tabular-nums text-[#B42318]">{inr(b.overflow)}</span></li>
+              ))}
+            </ul>
+            <div className="mt-2 flex justify-end">
+              <Button size="sm" className="bg-[#DC2626] text-white hover:bg-[#B91C1C]" onClick={() => setConfirm(r)}>
+                <CheckCircle2 className="size-4" aria-hidden />Approve & release {inr(r.overflow)}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={!!confirm}
+        onOpenChange={(o) => !o && !release.isPending && setConfirm(null)}
+        title={`Release overflow ${inr(confirm?.overflow ?? 0)} to ${confirm?.name ?? "this person"}?`}
+        description={confirm ? `Above the allocation ${inr(confirm.allocation)}, approved by CMD on ${confirm.bills.length} bill(s). It is marked paid (Paid overflow).` : undefined}
+        confirmLabel="Approve & release"
+        loading={release.isPending}
+        onConfirm={go}
+      />
+    </Modal>
+  );
+}
+
+function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () => void }) {
+  const toast = useToast();
+  const release = useReleaseBalance();
+  const [confirm, setConfirm] = useState<PendingRelease | null>(null);
+  // 2026-12-21: each location is released on its own; Operations may release one, or every ready location at once.
+  const readyRows = rows.filter((r) => r.ready);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [allBusy, setAllBusy] = useState(false);
+  const goAll = async () => {
+    setAllBusy(true);
+    let done = 0; let paid = 0; const failed: string[] = [];
+    for (const r of readyRows) {
+      try { const out = await release.mutateAsync(r.id); done += 1; paid += out.released; }
+      catch (e) { failed.push(`${r.name ?? "Person"} (${r.area}): ${errorMessage(e)}`); }
+    }
+    setAllBusy(false); setConfirmAll(false);
+    if (done) toast(`${done} location(s) released · ${inr(paid)}.`);
+    if (failed.length) toast(`Not released: ${failed.join("; ")}`, "error");
+  };
+  const go = () => confirm && release.mutate(confirm.id, {
+    onSuccess: (r) => { toast(`${inr(r.released)} released to ${confirm.name ?? "the person"}${r.adjusted ? ` (overflow ${inr(r.adjusted)} taken off)` : ""}.${r.mail.error ? ` Mail: ${r.mail.error}` : ""}`, r.mail.error ? "error" : undefined); setConfirm(null); },
+    onError: (e) => { toast(errorMessage(e), "error"); setConfirm(null); },
+  });
+  const line = (label: string, v: number, strong?: boolean, color?: string) => (
+    <div className="flex justify-between gap-3 text-sm"><span className="text-[#4B5563]">{label}</span><span className={cn("tabular-nums", strong && "font-bold")} style={color ? { color } : undefined}>{inr(v)}</span></div>
+  );
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Release pending amount" description="The balance of each person's allocation, less the overflow CMD already approved above the first release." className="max-w-2xl">
+      {readyRows.length > 1 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2">
+          <span className="text-sm text-[#065F46]">{readyRows.length} locations are ready. Release one by one below, or all of them now.</span>
+          <Button size="sm" className="bg-[#0D9488] text-white hover:bg-[#0F766E]" loading={allBusy} onClick={() => setConfirmAll(true)}>
+            <CheckCircle2 className="size-4" aria-hidden />Release all ready ({readyRows.length} · {inr(readyRows.reduce((a, r) => a + r.net, 0))})
+          </Button>
+        </div>
+      )}
+      <ul className="space-y-3">
+        {rows.map((r) => (
+          <li key={r.id} className="rounded-xl border border-[#EEF0F3] p-3">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <b className="text-[#111827]">{r.name ?? "In-house staff"}</b>
+              <span className="text-xs text-[#6B7280]">{r.area}</span>
+              <span className={cn("ml-auto rounded-full px-2.5 py-0.5 text-xs font-semibold", r.ready ? "bg-[#ECFDF5] text-[#047857]" : "bg-[#FFFBEB] text-[#B45309]")}>
+                {r.ready ? "Ready to release" : r.openBills ? `${r.openBills} bill(s) still waiting approval` : `${inr(r.needMore)} more approved bills needed for this location`}
+              </span>
+            </div>
+            <div className="grid gap-1 sm:grid-cols-2 sm:gap-x-6">
+              {line("Total allocation", r.allocation)}
+              {line("First release (issued)", r.firstRelease)}
+              {line("Approved bills / returns", r.approvedUsed)}
+              {line("Pending balance", r.balance)}
+              {r.adjust > 0 && line("Less: approved overflow", -r.adjust, false, "#B42318")}
+              {line("Release now", r.net, true, "#0F766E")}
+            </div>
+            <div className="mt-2 flex justify-end">
+              <Button size="sm" className="bg-[#0D9488] text-white hover:bg-[#0F766E]" disabled={!r.ready} onClick={() => setConfirm(r)}>
+                <CheckCircle2 className="size-4" aria-hidden />Approve & release {inr(r.net)}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={!!confirm}
+        onOpenChange={(o) => !o && !release.isPending && setConfirm(null)}
+        title={`Release ${inr(confirm?.net ?? 0)} to ${confirm?.name ?? "this person"}?`}
+        description={confirm ? `Pending balance ${inr(confirm.balance)}${confirm.adjust ? ` less approved overflow ${inr(confirm.adjust)}` : ""}. The recce app shows the new balance; Accounts get the release mail.` : undefined}
+        confirmLabel="Approve & release"
+        loading={release.isPending}
+        onConfirm={go}
+      />
+      <ConfirmDialog
+        open={confirmAll}
+        onOpenChange={(o) => !o && !allBusy && setConfirmAll(false)}
+        title={`Release ${readyRows.length} locations · ${inr(readyRows.reduce((a, r) => a + r.net, 0))}?`}
+        description={readyRows.map((r) => `${r.name ?? "Person"} · ${r.area}: ${inr(r.net)}`).join("; ") + ". Each location is released with its own Accounts mail."}
+        confirmLabel="Release all"
+        loading={allBusy}
+        onConfirm={() => void goAll()}
+      />
+    </Modal>
+  );
+}
+
 /** Recce Bills tab of /recce-tracking: in-house daily bills of the selected project, approve (= settle) or reject each one. */
 export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const toast = useToast();
   // Starts on the bills waiting for a decision; "" = every status (2026-12-18).
-  const [status, setStatus] = useState<BillStatusFilter | "">("PENDING");
+  const [status, setStatus] = useState<BillStatusFilter | "">(""); // 2026-12-21: default All status
   const [userId, setUserId] = useState("");
   const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
   const q = useRecceBills(projectId, { status: status || undefined, userId: userId || undefined, ...rangeParams(range) });
@@ -315,6 +560,8 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const [reason, setReason] = useState("");
   const [viewing, setViewing] = useState<{ billId: string; file: BillFile } | null>(null);
   const [excessOpen, setExcessOpen] = useState(false);
+  // 2026-12-19: bills inside the released cash vs overflow bills; the pending release modal.
+  const [releaseOpen, setReleaseOpen] = useState(false);
   const d = q.data;
   const people = d?.people ?? [];
   const money = d?.suspense?.scope === "PERSON" ? people.find((p) => p.id === userId)?.name ?? "Selected person" : "This project · all in-house staff";
@@ -343,20 +590,28 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
     );
   };
 
+  // 2026-12-19: Bills / Overflow tabs removed; every bill in one list, the breakdown explains the split.
+  const shownBills = d?.bills ?? [];
+  const [view, setView] = useState<"bills" | "breakdown">("bills");
+
   if (q.isPending) return <div className="space-y-3"><div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-5">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div><Skeleton className="h-48 rounded-2xl" /></div>;
   if (q.isError || !d) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recce bills" />;
 
   return (
     <div className="space-y-4">
       {/* Fixed order (2026-12-08): Outstanding, Issued, Submitted, Approved, Excess, Rejected. Every figure is the backend's. */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-        <Tile icon={Wallet} color="#DC2626" label="Excess Amount" amount={d.suspense?.outstanding} sub={money} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Tile icon={PiggyBank} color="#102449" label="Total Allocation" amount={d.money?.allocation} sub={money} />
         <Tile icon={Banknote} color="#2563EB" label="Issued Amount" amount={d.suspense?.issued} sub={money} />
+        <Tile icon={Hourglass} color="#0D9488" label="Pending Release" amount={d.money?.pendingRelease} sub={d.money?.overflow.adjustPending ? `Less approved overflow ${inr(d.money.overflow.adjustPending)}` : money} />
+        <Tile icon={Wallet} color="#DC2626" label="Excess Amount" amount={d.suspense?.outstanding} sub={money} />
         <Tile icon={ReceiptIndianRupee} color="#F59E0B" label="Submitted Bills & Amount" count={d.summary.submittedBillsCount} amount={d.summary.submittedBillsAmount} highlight={d.summary.submittedBillsCount > 0} />
         <Tile icon={CheckCircle2} color="#16A34A" label="Approved Amount" count={(d.summary.approved ?? d.summary.settled).count} amount={(d.summary.approved ?? d.summary.settled).amount} />
         <Tile icon={AlertTriangle} color="#DC2626" label="Overflow Amount" amount={d.suspense?.excess?.excessAmount} sub={d.suspense?.excess ? money : "Not available"} alert={(d.suspense?.excess?.excessAmount ?? 0) > 0} onClick={d.suspense?.excess ? () => setExcessOpen(true) : undefined} />
+        <Tile icon={Send} color="#059669" label="Paid Overflow" amount={d.money?.overflow.paid} sub={d.money?.overflow.payApproved ? `Approved, waiting release ${inr(d.money.overflow.payApproved)}` : d.money?.overflow.waiting ? `Waiting approval ${inr(d.money.overflow.waiting)}` : "Above the allocation · released to the person"} />
         <Tile icon={XCircle} color="#DC2626" label="Rejected Amount" count={d.summary.rejected.count} amount={d.summary.rejected.amount} />
       </div>
+      {releaseOpen && d.releases && <ReleaseModal rows={d.releases} onClose={() => setReleaseOpen(false)} />}
       {excessOpen && <ExcessModal projectId={projectId} userId={userId} scope={money} onClose={() => setExcessOpen(false)} />}
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
@@ -385,7 +640,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
           <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
           {/* 2026-12-16: one click back to every bill waiting (all people, any date). */}
           <div>
-            <Button variant="outline" disabled={status === "PENDING" && !userId && !range.from && !range.to} onClick={() => { setStatus("PENDING"); setUserId(""); setRange(EMPTY_RANGE); }}>
+            <Button variant="outline" disabled={status === "" && !userId && !range.from && !range.to} onClick={() => { setStatus(""); setUserId(""); setRange(EMPTY_RANGE); }}>
               <RotateCcw className="size-4" aria-hidden />Reset filters
             </Button>
           </div>
@@ -393,17 +648,31 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
 
         {/* 2026-12-18: status chips removed (the Status dropdown covers them); only the actions stay. */}
         <div className="mb-4 flex flex-wrap items-center gap-2">
+          <BillsViewTabs view={view} onChange={setView} count={shownBills.length} />
           <span className="ml-auto flex flex-wrap gap-2">
+            {!!d.releases?.length && (
+              <Button size="sm" variant="outline" className="border-[#99F6E4] text-[#0F766E]" onClick={() => setReleaseOpen(true)}>
+                <Hourglass className="size-4" aria-hidden />Release pending amount ({d.releases.filter((r) => r.ready).length}/{d.releases.length} ready)
+              </Button>
+            )}
+            {!!d.payouts?.length && (
+              // 2026-12-21: CMD releases the overflow from the CMD page; Operations only see that it is waiting.
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-sm font-semibold text-[#B45309]" title={d.payouts.map((p) => `${p.name ?? "In-house staff"}: ${inr(p.overflow)}`).join(", ")}>
+                <Clock3 className="size-4" aria-hidden />Overflow {inr(d.payouts.reduce((n, p) => n + p.overflow, 0))} · waiting for CMD release ({d.payouts.length})
+              </span>
+            )}
             <Button size="sm" variant="outline" disabled={!toVerify.length} loading={verifyMany.isPending} onClick={doVerifyAll}><CheckCircle2 className="size-4" aria-hidden />Verify all shown ({toVerify.length})</Button>
             <Button size="sm" className="bg-[#F97316] text-white hover:bg-[#EA580C]" disabled={!ready?.count} onClick={() => setMoving(true)}>Move to Operation Head ({ready?.count ?? 0} · {inr(ready?.amount ?? 0)})</Button>
           </span>
         </div>
 
-        {d.bills.length === 0 ? (
-          <EmptyState icon={ReceiptIndianRupee} title="No bills" description={userId || range.from || range.to || status !== "PENDING" ? "No bill matches these filters." : "Bills submitted by the in-house recce team appear here."} />
+        {view === "breakdown" ? (
+          <ClaimBreakdown allocation={d.money?.allocation ?? 0} issued={d.suspense?.issued ?? 0} bills={shownBills} />
+        ) : shownBills.length === 0 ? (
+          <EmptyState icon={ReceiptIndianRupee} title="No bills" description={userId || range.from || range.to || status !== "" ? "No bill matches these filters." : "Bills submitted by the in-house recce team appear here."} />
         ) : (
           <ul className="space-y-3">
-            {d.bills.map((b) => (
+            {shownBills.map((b) => (
               <BillCard
                 key={b.id}
                 bill={b}

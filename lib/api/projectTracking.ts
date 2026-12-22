@@ -93,6 +93,8 @@ export interface TrackShop {
   refusal?: RefusalRow | null;
   /** Newer servers: the latest refusal is approved (shown instead of the recce status). */
   refusalApproved?: boolean;
+  /** 2026-12-22: board units: total / approved by Operations or CS / approved by the client. */
+  boards?: { total: number; team: number; client: number };
 }
 /** The shop's latest refusal is approved: the shop is resolved as refused, its recce status is not shown. */
 export const isRefusalApproved = (s: Pick<TrackShop, "refusal" | "refusalApproved">) => s.refusalApproved === true || s.refusal?.status === "APPROVED";
@@ -104,6 +106,8 @@ export interface TrackShopFilters {
   approval?: "all" | "PENDING" | "APPROVED" | "REJECTED";
   district?: string;
   q?: string;
+  /** 2026-12-22: Approval view (Shop Details tab). */
+  view?: "all" | "team" | "client";
   page: number;
   limit: number;
 }
@@ -113,8 +117,9 @@ export interface TrackShops {
   meta: PageMeta;
 }
 
-export const useTrackingOverview = (projectId: string | null) =>
-  useQuery({ queryKey: [KEY, "tracking", "overview", projectId], queryFn: () => api<TrackingOverview>(`${B}/tracking/projects/${projectId}`), enabled: !!projectId, refetchInterval: 60_000 });
+/** view (2026-12-22): Approval view; the mind map lists only shops with a team / client approved board (the counts stay on every shop). */
+export const useTrackingOverview = (projectId: string | null, view: "all" | "team" | "client" = "all") =>
+  useQuery({ queryKey: [KEY, "tracking", "overview", projectId, view], queryFn: () => api<TrackingOverview>(`${B}/tracking/projects/${projectId}${view !== "all" ? `?view=${view}` : ""}`), enabled: !!projectId, refetchInterval: 60_000 });
 export const useTrackingShops = (projectId: string | null, f: TrackShopFilters, enabled = true) =>
   useQuery({ queryKey: [KEY, "tracking", "shops", projectId, f], queryFn: () => api<TrackShops>(`${B}/tracking/projects/${projectId}/shops${qs(f)}`), enabled: !!projectId && enabled, placeholderData: keepPreviousData });
 export const useTrackingActivity = (projectId: string | null, page: number, enabled: boolean) =>

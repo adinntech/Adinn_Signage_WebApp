@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BadgeCheck, ChevronDown, FileSpreadsheet, FileText, Loader2, Presentation, Users } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/components/ui/toast";
+import { useApprovalView } from "./approval-view";
 import { downloadTrackingExport, type ExportScope, type TrackExport } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +17,9 @@ const SCOPES: { scope: ExportScope; label: string; icon: typeof Users }[] = [
 /** Selected project's downloads: Excel estimate and PPT (Adinn / Lisha template), for team-approved boards or client-approved boards. */
 export function ExportBar({ projectId, code, client }: { projectId: string; code: string; client?: string | null }) {
   const toast = useToast();
+  // 2026-12-22: Approval view: Operations approved -> team files only, Client approved -> client files only, All -> both.
+  const view = useApprovalView();
+  const scopes = SCOPES.filter((s) => !view || view === "all" || s.scope === view);
   const [busy, setBusy] = useState<TrackExport | null>(null);
   const run = async (kind: TrackExport, scope: ExportScope) => {
     if (busy) return;
@@ -43,7 +47,7 @@ export function ExportBar({ projectId, code, client }: { projectId: string; code
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-64">
-          {SCOPES.map(({ scope, label, icon: Icon }) => (
+          {scopes.map(({ scope, label, icon: Icon }) => (
             <DropdownMenuItem key={scope} onSelect={() => run("excel", scope)}><Icon className="size-4 text-[#047857]" aria-hidden />{label}</DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -55,7 +59,7 @@ export function ExportBar({ projectId, code, client }: { projectId: string; code
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-64">
-          {SCOPES.map(({ scope, label }, i) => (
+          {scopes.map(({ scope, label }, i) => (
             <div key={scope}>
               {i > 0 && <DropdownMenuSeparator />}
               <DropdownMenuLabel>{label}</DropdownMenuLabel>

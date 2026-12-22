@@ -29,7 +29,7 @@ const TARGETS = {
 } satisfies Record<string, { path: string; title: string; subtitle: string; cta: string; icon: LucideIcon }>;
 export type ProjectsTarget = keyof typeof TARGETS;
 
-type TabKey = "ALL" | "RECCE_ASSIGNED" | "PLANNING" | "IN_PROGRESS" | "CLIENT_APPROVAL" | "COMPLETED" | "OVERDUE" | "CANCELLED" | "LOSS";
+type TabKey = "NEW_SLOTS" | "ALL" | "RECCE_ASSIGNED" | "PLANNING" | "IN_PROGRESS" | "CLIENT_APPROVAL" | "COMPLETED" | "OVERDUE" | "CANCELLED" | "LOSS";
 const TABS: { key: TabKey; label: string }[] = [
   { key: "ALL", label: "All" },
   { key: "RECCE_ASSIGNED", label: "New Assigned" },
@@ -40,6 +40,8 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "OVERDUE", label: "Overdue" },
   { key: "CANCELLED", label: "Cancelled" },
   { key: "LOSS", label: "Loss" },
+  // 2026-12-22: projects with extra shops from Client Servicing not extracted yet.
+  { key: "NEW_SLOTS", label: "New Slots" },
 ];
 type SortKey = "code" | "name" | "assignedAt" | "targetDate" | "priority";
 
@@ -64,12 +66,13 @@ export function OpsProjects({ target = "projects" }: { target?: ProjectsTarget }
     clientId: clientId || undefined,
     requirementType: req || undefined,
     overdue: tab === "OVERDUE" ? "true" : undefined,
-    status: tab !== "ALL" && tab !== "OVERDUE" ? tab : undefined,
+    newSlots: tab === "NEW_SLOTS" ? "true" : undefined,
+    status: tab !== "ALL" && tab !== "OVERDUE" && tab !== "NEW_SLOTS" ? tab : undefined,
     sort: `${sort.dir === "desc" ? "-" : ""}${sort.key}`,
   });
   const by = summary.data?.byStatus ?? {};
   const allAssigned = ["RECCE_ASSIGNED", "PLANNING", "IN_PROGRESS", "CLIENT_APPROVAL", "COMPLETED", "CANCELLED", "LOSS"].reduce((a, s) => a + (by[s] ?? 0), 0);
-  const count = (k: TabKey) => (summary.data ? (k === "ALL" ? allAssigned : k === "OVERDUE" ? (summary.data.overdue ?? 0) : (by[k] ?? 0)) : undefined);
+  const count = (k: TabKey) => (summary.data ? (k === "ALL" ? allAssigned : k === "OVERDUE" ? (summary.data.overdue ?? 0) : k === "NEW_SLOTS" ? (summary.data.newSlots ?? 0) : (by[k] ?? 0)) : undefined);
   const rows = list.data?.data ?? [];
   const filtered = !!(dq || clientId || req);
   const open = (p: Project, to: ProjectsTarget = target) => router.push(`/operations/${TARGETS[to].path}/${p._id}`);
@@ -128,6 +131,9 @@ export function OpsProjects({ target = "projects" }: { target?: ProjectsTarget }
                       <td className="px-4 py-3">
                         <span className="font-semibold tabular-nums text-navy">{p.code}</span>
                         <span className="block max-w-56 truncate text-xs text-muted-foreground">{p.campaign}</span>
+                        {p.newSlots?.map((s) => (
+                          <span key={s.slot} className="mt-1 mr-1 inline-flex items-center rounded-full bg-[#FFF4E5] px-2 py-0.5 text-[11px] font-semibold text-[#C2410C] ring-1 ring-[#FDBA74]">New Slot {s.slot} · {s.shops} Shop{s.shops === 1 ? "" : "s"}</span>
+                        ))}
                       </td>
                       <td className="px-4 py-3 font-medium">
                         {p.client?.name}
