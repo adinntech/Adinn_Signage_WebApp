@@ -32,6 +32,7 @@ import {
   useHandoverShops,
   useRemoveShopImage,
   useRemoveShopList,
+  useClearShopSlot,
   useShopHistory,
   useUpdateShopRow,
   useUploadShopList,
@@ -601,6 +602,9 @@ export function ShopTable({
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [deleting, setDeleting] = useState<HandoverShop | null>(null);
   const [clearing, setClearing] = useState(false);
+  // 2026-12-22: Clear All of the open slot.
+  const [clearingSlot, setClearingSlot] = useState(false);
+  const clearSlot = useClearShopSlot(orderId);
   const upload = useUploadShopList(orderId);
   const del = useDeleteShopRow(orderId);
   const clear = useRemoveShopList(orderId);
@@ -766,9 +770,14 @@ export function ShopTable({
             {slotOpen ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background px-3 py-2">
                 <p className="text-xs text-muted-foreground"><strong className="text-primary">Slot {openSlot}</strong> is saved and sent to Operations. You can still add, edit or delete its rows until Operations extract it. Earlier slots are locked.</p>
-                <Button variant="brand-outline" size="sm" onClick={() => { setSlot(openSlot!); setPage(1); setEditing("new"); }}>
-                  <Plus className="size-4" aria-hidden /> Add Shop to Slot {openSlot}
-                </Button>
+                <span className="flex flex-wrap gap-2">
+                  <Button variant="brand-outline" size="sm" onClick={() => { setSlot(openSlot!); setPage(1); setEditing("new"); }}>
+                    <Plus className="size-4" aria-hidden /> Add Shop to Slot {openSlot}
+                  </Button>
+                  <Button variant="outline" size="sm" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" onClick={() => setClearingSlot(true)}>
+                    <Trash2 className="size-4" aria-hidden /> Clear All
+                  </Button>
+                </span>
               </div>
             ) : (slotList.length > 1 && (
               <p className="text-xs text-muted-foreground">All slots are with Operations and locked. Upload a new slot for more shops.</p>
@@ -1013,6 +1022,19 @@ export function ShopTable({
             fail(e);
           }
         }}
+      />
+      <ConfirmDialog
+        open={clearingSlot}
+        onOpenChange={(o) => !o && !clearSlot.isPending && setClearingSlot(false)}
+        title={`Remove all shops from Slot ${openSlot ?? ""}?`}
+        description="You can upload a new Excel file to replace them. Slot 1 and the other slots are not changed."
+        confirmLabel="Clear All"
+        destructive
+        loading={clearSlot.isPending}
+        onConfirm={() => clearSlot.mutate(undefined, {
+          onSuccess: () => { toast(`Slot ${openSlot} cleared. Upload a new Excel file to replace it.`); setClearingSlot(false); setSlot(""); setPage(1); },
+          onError: (e) => { toast(errorMessage(e), "error"); setClearingSlot(false); },
+        })}
       />
       <ConfirmDialog
         open={clearing}

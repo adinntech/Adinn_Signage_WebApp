@@ -90,7 +90,7 @@ export function ApprovalDetail({ stage, backHref }: { stage: "HEAD" | "CMD"; bac
           {/* In-house people: same search, status, area, sort, grid / list and pages as the Operations "In-house people" tab. */}
           {shown.items.some((i) => i.kind === "IN_HOUSE") && <ApprovalVersions view={view} staff={staff} shops={shops} part="people" version={shown.versionNo} />}
 
-          <PeopleRouteMap projectId={projectId} items={shown.items} shops={shops} origin={cost.data?.project.origin ?? null} />
+          <PeopleRouteMap projectId={projectId} items={shown.items} shops={shops} origin={cost.data?.project.origin ?? null} mapLinks={false} />
         </>
       )}
 

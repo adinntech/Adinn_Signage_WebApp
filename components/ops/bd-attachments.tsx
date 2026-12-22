@@ -40,6 +40,8 @@ export function BdAttachments({ project, canEdit, readOnly }: { project: Project
   const list = files.data ?? [];
   // 2026-12-21: a shop list whose slot is fully extracted shows "Extracted" (Extract again stays as a small link).
   const slotOfSource = (src?: string) => { if (!src) return null; const m = /Slot (\d+)/.exec(src); return m ? Number(m[1]) : /^Shop list \(/.test(src) ? 1 : null; };
+  // 2026-12-22: a Slot 2+ list with no shop extracted yet (New Slot banner): its row is highlighted.
+  const newSlot = (src?: string) => { const n = slotOfSource(src); const c = n != null && n > 1 ? handover?.slotCounts?.find((x) => x.slot === n) : undefined; return !!c && c.shops > 0 && c.extracted === 0; };
   const doneSlot = (src?: string) => { const n = slotOfSource(src); const c = n != null ? handover?.slotCounts?.find((x) => x.slot === n) : undefined; return c && c.shops > 0 && c.extracted >= c.shops ? n : null; };
   const sheets = list.filter((f) => isSheet(f.originalName));
   // "Shop + measurement" projects need width / height in the Excel; the check warns when it is missing.
@@ -83,8 +85,9 @@ export function BdAttachments({ project, canEdit, readOnly }: { project: Project
           <h4 className="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Documents shared with the handover (Client Servicing) · {fromCs.length}</h4>
           <ul className="divide-y divide-border">
             {fromCs.map((f) => (
-              <li key={f.fileId} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+              <li key={f.fileId} className={"flex flex-wrap items-center gap-3 px-4 py-2.5" + (newSlot(f.source) ? " bg-[#FFF8F0] ring-2 ring-inset ring-[#FDBA74]" : "")}>
                 <span className="min-w-0 flex-1"><AttachmentChip file={f} source={{ projectId: project._id }} /></span>
+                {newSlot(f.source) && <span className="shrink-0 rounded-full bg-[#F97316] px-2 py-0.5 text-xs font-bold text-white">New</span>}
                 {f.source && <span className="shrink-0 rounded-full bg-[#eef4ff] px-2 py-0.5 text-xs font-medium text-royal">{f.source}</span>}
                 <FileActions file={f} source={{ projectId: project._id }} />
                 {canEdit && !readOnly && isSheet(f.name ?? "") && (doneSlot(f.source) != null ? (

@@ -139,6 +139,10 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(10);
   useEffect(() => setPage(1), [pq, pSt, pArea, pSort, sel, size]);
+  // 2026-12-22: approval table: 10 per page by default; back to page 1 when a filter, the version or the page size changes.
+  const [tPage, setTPage] = useState(1);
+  const [tSize, setTSize] = useState(10);
+  useEffect(() => setTPage(1), [tq, tArea, kind, st, onlyChanges, sel, tSize]);
   if (!view.versions.length) return null;
   const v = view.versions.find((x) => x.versionNo === sel) ?? view.versions[0]!;
   const latest = v === view.versions[0];
@@ -158,6 +162,10 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
   const tNeedle = tq.trim().toLowerCase();
   const tHit = (i: PlanItem) => !tNeedle || [i.legName ?? i.legKey, who(i), String(i.amount), inr(i.amount), STATUS_LOOK[i.status]?.label ?? i.status, String(i.shops)].join(" ").toLowerCase().includes(tNeedle);
   const items = (onlyChanges ? v.items.filter((i) => i.change !== "SAME") : v.items).filter((i) => (!kind || i.kind === kind) && statusOk(i, st) && (!tArea || i.legKey === tArea) && tHit(i));
+  // 2026-12-22: the rows the table shows (after search / filters / version), paged.
+  const tRows = items.filter((i) => !(i.status === "REJECTED" && v.items.some((x) => !x.addOnTo && x.addOnFrom === i.key)));
+  const tPages = Math.max(1, Math.ceil(tRows.length / tSize));
+  const tPg = Math.min(tPage, tPages);
   const allAreas = [...new Map(v.items.map((i) => [i.legKey, i.legName ?? i.legKey])).entries()];
   const people = part === "people";
   const areas = [...new Map(v.items.filter((i) => i.kind === "IN_HOUSE").map((i) => [i.legKey, i.legName ?? i.legKey])).entries()];
@@ -260,10 +268,10 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
         <div className="overflow-x-auto px-4 pb-4">
           <table className="w-full min-w-[960px] overflow-hidden rounded-xl text-[13px]">
             <thead className="bg-[#eef3fb] text-left text-[11px] font-bold uppercase tracking-wide text-navy">
-              <tr>{ticks && <th className="w-10 px-3 py-2.5"><span className="sr-only">Select</span></th>}<th className="px-4 py-2.5">Area</th><th className="px-4 py-2.5">Done by</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5 text-right">Amount</th><th className="px-4 py-2.5">Operation Head</th><th className="px-4 py-2.5">CMD</th><th className="px-4 py-2.5">Change</th>{actions && <th className="px-4 py-2.5">Action</th>}</tr>
+              <tr>{ticks && <th className="w-10 px-3 py-2.5"><span className="sr-only">Select</span></th>}<th className="w-14 px-4 py-2.5">S.No</th><th className="px-4 py-2.5">Area</th><th className="px-4 py-2.5">Done by</th><th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5 text-right">Amount</th><th className="px-4 py-2.5">Operation Head</th><th className="px-4 py-2.5">CMD</th><th className="px-4 py-2.5">Change</th>{actions && <th className="px-4 py-2.5">Action</th>}</tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {items.filter((i) => !(i.status === "REJECTED" && v.items.some((x) => !x.addOnTo && x.addOnFrom === i.key))).map((i) => {
+              {tRows.slice((tPg - 1) * tSize, tPg * tSize).map((i, n) => {
                 const h = head(i);
                 // Head gave this whole line to a new person: show the old name struck through, no separate rejected row.
                 const was = !i.addOnTo && i.addOnFromName ? i.addOnFromName : null;
@@ -271,6 +279,7 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
                 return (
                   <tr key={i.key} className={cn("align-top transition-colors hover:bg-[#F8FAFC]", i.status === "REJECTED" && "bg-[#fdf0f0]", ticks && select!.picked.has(i.key) && "bg-[#eef4ff]")}>
                     {ticks && <td className="px-3 py-2.5">{select!.can(i) && <input type="checkbox" className="size-4 accent-[#2563EB]" aria-label={`Select ${i.legName ?? i.legKey}: ${who(i)}`} checked={select!.picked.has(i.key)} onChange={() => select!.toggle(i.key)} />}</td>}
+                    <td className="px-4 py-2.5 tabular-nums text-muted-foreground">{(tPg - 1) * tSize + n + 1}</td>
                     <td className="px-4 py-2.5 font-semibold text-navy">{i.legName ?? i.legKey}</td>
                     <td className="min-w-[280px] px-4 py-2.5">
                       {shops ? (
@@ -301,12 +310,13 @@ export function ApprovalVersions({ view, actions, title = "Approval & versions",
                   </tr>
                 );
               })}
-              {!items.length && <tr><td colSpan={(actions ? 8 : 7) + (ticks ? 1 : 0)} className="px-4 py-6 text-center text-sm text-muted-foreground">No allocation matches these filters.</td></tr>}
+              {!tRows.length && <tr><td colSpan={(actions ? 9 : 8) + (ticks ? 1 : 0)} className="px-4 py-6 text-center text-sm text-muted-foreground">No allocation matches these filters.</td></tr>}
               {v.removed.length > 0 && !onlyChanges && !kind && !st && !tArea && !tNeedle && v.removed.map((r) => (
-                <tr key={`rm-${r.key}`} className="bg-[#F8FAFC] text-muted-foreground"><td className="px-4 py-2.5 line-through" colSpan={(actions ? 7 : 6) + (ticks ? 1 : 0)}>{r.label}</td><td className="px-4 py-2.5"><Badge tone="neutral" className="font-semibold">Removed</Badge></td></tr>
+                <tr key={`rm-${r.key}`} className="bg-[#F8FAFC] text-muted-foreground"><td className="px-4 py-2.5 line-through" colSpan={(actions ? 8 : 7) + (ticks ? 1 : 0)}>{r.label}</td><td className="px-4 py-2.5"><Badge tone="neutral" className="font-semibold">Removed</Badge></td></tr>
               ))}
             </tbody>
           </table>
+          {tRows.length > 0 && <div className="mt-2 overflow-hidden rounded-xl border border-border"><Pagination meta={{ page: tPg, limit: tSize, total: tRows.length, totalPages: tPages }} onPage={setTPage} onLimit={setTSize} sizes={[10, 25, 100]} numbers noun="records" /></div>}
         </div>
         </>}
       </div>

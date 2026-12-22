@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LocateShops } from "@/components/allocation/locate-shops";
 import { AllocationMap } from "@/components/allocation/map-loader";
 import { useSetCoords, useSetOrigin } from "@/lib/api/allocation";
-import { ArrowRight, BedDouble, CalendarDays, CheckCircle2, ChevronDown, Clock, History, Info, Loader2, LocateFixed, MapPin, Plus, Route, Save, Search, SlidersHorizontal, Sun, TriangleAlert, Users, type LucideIcon } from "lucide-react";
+import { ArrowRight, BedDouble, Lock, CalendarDays, CheckCircle2, ChevronDown, Clock, History, Info, Loader2, LocateFixed, MapPin, Plus, Route, Save, Search, SlidersHorizontal, Sun, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { BudgetStrip, HowItWorks, MapBusy, SkillPicker } from "./pre-setup-parts";
 import { Badge } from "@/components/ui/badge";
 import { DragCarousel } from "@/components/ui/drag-carousel";
@@ -591,13 +591,13 @@ const seedOf = (legs: PlanLeg[]) => ({
  * in-house team against the vendor with the cost lines and the gap between them, the budget is shown as a ring chart, and
  * Operations can use the suggestion, then change who does a route or add / remove shops. Changes go to the history.
  */
-export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string; canEdit: boolean; /** Where the plan summary and "Use this plan" are drawn (the step footer bar). */ actionSlot: HTMLElement | null }) {
+export function PreSetup({ projectId, canEdit: canEditIn, actionSlot }: { projectId: string; canEdit: boolean; /** Where the plan summary and "Use this plan" are drawn (the step footer bar). */ actionSlot: HTMLElement | null }) {
   const toast = useToast();
   const suggest = useSuggestPlan(projectId);
   const ready = useReadiness(projectId).data;
   const cost = useCost(projectId);
   const shops = usePlanShops(projectId);
-  const vendors = useActiveVendors(canEdit);
+  const vendors = useActiveVendors(canEditIn);
   const skillList = useVendorSkills();
   const qc = useQueryClient();
   const setOrigin = useSetOrigin(projectId);
@@ -642,6 +642,10 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   // 2026-12-20: the engine works on one shop Slot at a time; the areas of the other slots stay in the plan.
   const [slot, setSlot] = useState(1);
   const slotList = useMemo(() => [...new Set((shops.data ?? []).map((s) => s.slot ?? 1))].sort((a, b) => a - b), [shops.data]);
+  // 2026-12-22: a slot sent for approval (or approved) is read only: its saved plan is shown, nothing can change it (the backend refuses too).
+  const lockOf = (n: number) => cost.data?.lockedSlots?.find((x) => x.slot === n) ?? null;
+  const lock = lockOf(slot);
+  const canEdit = canEditIn && !lock;
   const hist = usePlanHistory(projectId);
   const rateInfo = useRates();
   const dayText = rateInfo.data ? `Each day ${rateInfo.data.rates.workStart} – ${rateInfo.data.rates.workEnd}` : null;
@@ -1025,7 +1029,7 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
   const pickSlot = (n: number) => {
     if (n === slot) return;
     setSlot(n); setPicks({}); setStays({}); setFars({}); setSeparate({}); setResult(null); setSelected(null); setChanged(true);
-    if (ready?.verified) run(false, { slot: n, picks: {}, stays: {}, fars: {}, separate: {} });
+    if (ready?.verified && !lockOf(n)) run(false, { slot: n, picks: {}, stays: {}, fars: {}, separate: {} });
   };
 
   return (
@@ -1037,11 +1041,20 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
             {slotList.map((n) => (
               <button key={n} type="button" role="tab" aria-selected={slot === n} onClick={() => pickSlot(n)}
                 className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold", slot === n ? "bg-navy text-white" : "text-muted-foreground hover:bg-background")}>
-                Slot {n} ({(shops.data ?? []).filter((s) => (s.slot ?? 1) === n).length})
+                {lockOf(n) && <Lock className="mr-1 inline size-3.5" aria-label="Locked" />}Slot {n} ({(shops.data ?? []).filter((s) => (s.slot ?? 1) === n).length})
               </button>
             ))}
           </div>
           <span className="text-xs text-muted-foreground">The engine and &quot;Use this plan&quot; work on this slot only; the areas of the other slots are kept.</span>
+        </div>
+      )}
+      {lock && (
+        <div role="status" className="flex items-center gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#F59E0B] text-white"><Lock className="size-4" aria-hidden /></span>
+          <div className="min-w-0">
+            <p className="font-semibold text-[#92400E]">{lock.status === "APPROVED" ? "Plan approved. Editing is locked." : "Plan submitted for approval. Editing is locked."}</p>
+            <p className="text-xs text-[#92400E]/80">{slotList.length > 1 ? `Slot ${slot}: ` : ""}the saved plan is shown read only. Maps, routes, costs and history stay open; change a rejected area with Reassign in step 4.</p>
+          </div>
         </div>
       )}
       {/*
@@ -1202,15 +1215,15 @@ export function PreSetup({ projectId, canEdit, actionSlot }: { projectId: string
       </Modal>
 
       {/* The plan summary and "Use this plan" live in the step footer bar (between Back and Next), so there is one bar, not two. Disabled while the saved plan is unchanged; the first change turns it on. */}
-      {cards.length > 0 && canEdit && actionSlot && createPortal(
+      {cards.length > 0 && canEditIn && actionSlot && createPortal(
         <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-5 gap-y-1" role="region" aria-label="Plan action">
-          <p className="text-sm font-semibold text-navy" title={dirty ? "Press Use this plan to save it." : undefined}>{dirty ? (saved.length ? "Changed, not saved yet" : "Suggested plan, not saved yet") : saved.length ? "Plan saved" : "Working out the plan…"}</p>
+          <p className="text-sm font-semibold text-navy" title={dirty ? "Press Use this plan to save it." : undefined}>{lock ? "Plan locked" : dirty ? (saved.length ? "Changed, not saved yet" : "Suggested plan, not saved yet") : saved.length ? "Plan saved" : "Working out the plan…"}</p>
           <dl className="flex gap-5 text-sm">
             <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Shops</dt><dd className="font-semibold tabular-nums text-navy">{total}</dd></div>
             <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Cost</dt><dd className="font-semibold tabular-nums text-navy">{inr(chosen)}</dd></div>
             <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Per shop</dt><dd className="font-semibold tabular-nums text-navy">{inr(total ? chosen / total : 0)}</dd></div>
           </dl>
-          <Button size="sm" disabled={!dirty || suggest.isPending} title={dirty ? "Save this as the new plan (what changed goes to the history)" : "The plan is saved. Change the setup above, or give a route to a vendor, and this turns on"} loading={applying} onClick={() => run(true)}><Save className="size-4" aria-hidden /> Use this plan</Button>
+          <Button size="sm" disabled={!!lock || !dirty || suggest.isPending} title={lock ? "This slot was sent for approval: editing is locked" : dirty ? "Save this as the new plan (what changed goes to the history)" : "The plan is saved. Change the setup above, or give a route to a vendor, and this turns on"} loading={applying} onClick={() => run(true)}><Save className="size-4" aria-hidden /> Use this plan</Button>
         </div>,
         actionSlot,
       )}

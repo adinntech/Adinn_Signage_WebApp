@@ -94,6 +94,8 @@ export interface PlanTotals {
 }
 export interface DistrictSummary { key: string; name: string | null; shops: number; located: number; distanceKm: number | null }
 export interface CostView {
+  /** 2026-12-22: slots whose areas are approved or waiting for approval: read only in Pre-setup. */
+  lockedSlots?: { slot: number; status: "APPROVED" | "PENDING" }[];
   plan: {
     _id: string | null;
     status: PlanStatus;

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Ban, Building2, ChevronDown, ChevronRight, FileSpreadsheet, Flag, ListChecks, MapPin, SlidersHorizontal, Store, Users, ClipboardList, CalendarRange, Megaphone, UserCheck, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Ban, Building2, ChevronDown, ChevronRight, FileSpreadsheet, Flag, ListChecks, MapPin, SlidersHorizontal, Store, Users, ClipboardList, CalendarRange, Megaphone, UserCheck, type LucideIcon } from "lucide-react";
 import { Tabs } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -264,6 +264,17 @@ export function ProjectDetails() {
         </RequirementPanel>
       ) : (
         <>
+        {/* 2026-12-22: extra shops from Client Servicing not extracted yet (from the extracted Sites); Extract Shops opens step 1. */}
+        {(handover.data?.slotCounts ?? []).filter((c) => c.slot > 1 && c.shops > 0 && c.extracted === 0).map((c) => (
+          <div key={c.slot} role="status" className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-[#FDBA74] bg-[#FFF8F0] px-4 py-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#F97316] text-white"><AlertTriangle className="size-4" aria-hidden /></span>
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-[#9A3412]">New Slot {c.slot} Received — {c.shops} Shop{c.shops === 1 ? "" : "s"}</p>
+              <p className="text-sm text-[#9A3412]/80">Client Servicing has uploaded additional shops for this project.</p>
+            </div>
+            <Button size="sm" className="bg-[#F97316] text-white hover:bg-[#EA580C]" onClick={() => setStep(0)}>Extract Shops <ArrowRight className="size-4" aria-hidden /></Button>
+          </div>
+        ))}
         <section ref={planRef} aria-label="Planning" className="scroll-mt-24 rounded-lg border border-border bg-surface">
           <div className="overflow-x-auto border-b border-border bg-muted/30 px-5 py-3"><Stepper fill steps={STEPS.map((x) => x.title)} current={step} onStep={(i) => setStep(i)} /></div>
           <motion.div initial={false} animate={{ opacity: leaving ? 0 : 1, y: leaving ? 8 : 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>

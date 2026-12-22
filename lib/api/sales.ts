@@ -611,6 +611,8 @@ export const useUploadShopList = (id: string) =>
 /** 2026-12-20: Slot 2, 3... extra shops after the order went to Operations (Client Servicing). */
 export const useUploadShopSlot = (id: string) =>
   useHandoverMutation(id, (body: FormData) => api<HandoverState & { imported?: ShopImportResult; slot: number }>(`/sales/orders/${id}/handover/shop-slots`, { method: "POST", body }));
+/** 2026-12-22: Clear All of the open extra slot (Slot 2+, not extracted by Operations yet); the next Slot upload reuses its number. */
+export const useClearShopSlot = (id: string) => useHandoverMutation(id, () => api<HandoverState>(`/sales/orders/${id}/handover/shop-slots/open`, { method: "DELETE" }));
 /** Clears the whole shop table. */
 export const useRemoveShopList = (id: string) => useHandoverMutation(id, () => api<HandoverState>(`/sales/orders/${id}/handover/shops`, { method: "DELETE" }));
 export const useSetHandoverType = (id: string) =>
