@@ -6,6 +6,7 @@ import { answersScope, loadRoads, planTotals, ROAD_MAX_SESSIONS, ROAD_READ_OPTIO
 import { qs } from "./common";
 import { isOpen, type CaptureRequestView } from "@/lib/capture-status";
 import type { RouteRequestView } from "@/lib/route-state";
+import type { EndLocationInfo } from "@/lib/end-location";
 
 /**
  * Recce Sessions + live GPS tracking of ONE project (Recce Operations / Coordinator / Client Servicing read, Operations / Coordinator
@@ -23,7 +24,7 @@ export interface RecceSession {
   assignedShops: { atStart: number | null; atEnd: number | null; current: number };
   status: "ACTIVE" | "ENDED";
   start: { at: string; gps: SessionGps | null };
-  end: { at: string; gps: SessionGps | null; locationUnavailable: { reason: string; attemptedAt: string | null } | null } | null;
+  end: { at: string; gps: SessionGps | null; locationUnavailable: { reason: string; attemptedAt: string | null } | null; /** Automatic End only (additive): how the End location was found. */ locationInfo?: EndLocationInfo | null } | null;
   endKind: "END" | "COMPLETE_END" | "FORCE_END" | "AUTO_END" | null;
   /** Automatic daily End: `effectiveAt` = the cutoff the duration stops at, `processedAt` = when the server closed it. */
   autoEnded?: { reason: string; businessDate: string | null; effectiveAt: string; processedAt: string | null; late: boolean } | null;

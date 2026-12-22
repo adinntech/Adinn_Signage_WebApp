@@ -10,6 +10,7 @@ import { downloadSessionsExcel, useRecceSessions, type RecceSession, type Sessio
 import { OverallTracking } from "./overall-tracking";
 import { StartMonitorPanel } from "./start-monitor";
 import { useSessionEndedEvents } from "@/lib/use-session-ended";
+import { endLocationNote } from "@/lib/end-location";
 import { fmtAt } from "./ui";
 import { durationHms } from "@/lib/route-replay";
 
@@ -114,7 +115,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
                         {r.status === "ACTIVE" ? <span className="mt-1 block"><Pill s={HEALTH[r.tracking.health]} /></span> : null}
                         {r.longRunning ? <span className="mt-1 block text-[11px] font-semibold text-[#B45309]">Running for a long time</span> : null}</td>
                       <td className="px-3 py-2.5"><div>{fmtAt(r.start.at)}</div><Place g={r.start.gps} none="Location not available" /></td>
-                      <td className="px-3 py-2.5">{r.end ? <><div>{fmtAt(r.end.at)}</div>{r.end.gps ? <Place g={r.end.gps} /> : <span className="text-xs text-[#9CA3AF]">Location not available{r.end.locationUnavailable ? ` (${reason[r.end.locationUnavailable.reason] ?? r.end.locationUnavailable.reason})` : ""}</span>}</> : <span className="text-[#9CA3AF]">-</span>}</td>
+                      <td className="px-3 py-2.5">{r.end ? <><div>{fmtAt(r.end.at)}</div>{!r.end.locationInfo ? (r.end.gps ? <Place g={r.end.gps} /> : <span className="text-xs text-[#9CA3AF]">Location not available{r.end.locationUnavailable ? ` (${reason[r.end.locationUnavailable.reason] ?? r.end.locationUnavailable.reason})` : ""}</span>) : (() => { const n = endLocationNote(r.end); return <>{n.showGps ? <Place g={r.end.gps} /> : <span className="text-xs text-[#9CA3AF]">{n.fallback}</span>}{n.note ? <span className="block text-xs text-[#6B7280]">{n.note}</span> : null}</>; })()}</> : <span className="text-[#9CA3AF]">-</span>}</td>
                       <td className="px-3 py-2.5 tabular-nums font-medium">{hms(shown(r))}{(f.from || f.to) && r.durationMs !== r.applicableMs ? <span className="block text-[11px] font-normal text-[#9CA3AF]">full {hms(r.status === "ACTIVE" ? r.durationMs + drift : r.durationMs)}</span> : null}</td>
                     </tr>
                   ))}
