@@ -4,6 +4,8 @@ import { ACCURACY_TEXT, accuracyLabel, ageText, classifyAccuracy, FRESHNESS_TEXT
 import { fmtAt } from "./ui";
 import type { LiveMeta } from "@/lib/tracking-live";
 import type { TrackingConnection } from "@/lib/tracking-socket";
+import type { RouteSummary } from "@/lib/route-state";
+import { FAILURE_TEXT, RouteStatusPill } from "./route-generation";
 
 /** One person's current-location status (newest of that person's active sessions in scope). Display only; every value is from the server. */
 export interface LocationRow {
@@ -13,6 +15,12 @@ export interface LocationRow {
   live?: LiveMeta | null;
   /** Newest manual (Current Location) capture time; shown apart from the live GPS. */
   manualAt?: string | null;
+  /** Phase 2: road-route generation state of this session (null = road routing off on the server). */
+  route?: RouteSummary | null;
+  /** Server time of the last stored update this screen knows (newest socket reading's receive time, else the last REST refresh). */
+  persistedAt?: { at: string; via: "socket" | "refresh" } | null;
+  /** Phase 1 ownership: readings of another phone kept as raw history; owner unknown with several phones. */
+  ownership?: { review: boolean; otherPoints: number } | null;
 }
 export interface SocketStatus { status: TrackingConnection; error: string | null; lastEventAt: number | null }
 
@@ -75,7 +83,11 @@ export function LocationStatusPanel({ rows, refIso, socket }: { rows: LocationRo
                 <p>Last GPS capture: {shown.at ? `${fmtAt(shown.at)} IST` : "Capture time unavailable"} · {ageText(f.ageMs)}</p>
                 <p>Server received time: {r.live?.receivedAt && r.live.liveAt === shown.at ? `${fmtAt(r.live.receivedAt)} IST` : "not provided by this view"}</p>
                 {r.live ? <p>Latest live reading{r.live.liveAt ? ` (${fmtAt(r.live.liveAt)} IST)` : ""}: motion (phone) {r.live.motionState ? MOTION[r.live.motionState] ?? r.live.motionState : "Not reported"} · Accuracy class: {r.live.accuracyClass ? CLASS[r.live.accuracyClass] ?? r.live.accuracyClass : "Not reported"}</p> : null}
+                <p>Last persisted update: {r.persistedAt ? `${fmtAt(r.persistedAt.at)} IST (${r.persistedAt.via === "socket" ? "live update" : "last refresh"})` : "Not available"}</p>
                 <p>Manual capture: {r.manualAt ? `${fmtAt(r.manualAt)} IST (separate from live GPS)` : "none"}</p>
+                {r.route ? <p className="flex flex-wrap items-center gap-1">Route generation: <RouteStatusPill r={r.route} />{r.route.latest?.status === "FAILED" && r.route.latest.failureReason ? ` ${FAILURE_TEXT[r.route.latest.failureReason] ?? r.route.latest.failureReason}` : ""}</p> : null}
+                {r.route ? <p>Last route generation completed: {r.route.lastCompletedAt ? `${fmtAt(r.route.lastCompletedAt)} IST` : "—"}</p> : null}
+                {r.ownership ? <p>Device ownership: {r.ownership.review ? "Needs review (several phones, owner unknown)" : r.ownership.otherPoints ? `Owner phone confirmed · ${r.ownership.otherPoints} reading(s) of another phone kept as raw history` : "Owner phone only"}</p> : null}
                 <p>Status: {r.lastInterval ? STATE[r.lastInterval] : "Not available"}</p>
                 {r.failure ? <p>Last device problem: {FAILURE[r.failure] ?? r.failure}</p> : null}
               </div>

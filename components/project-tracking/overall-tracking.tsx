@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Maximize, OctagonX } from "lucide-react";
 import { CurrentLocationButton } from "./current-location";
 import { manualTitle } from "@/lib/capture-status";
@@ -13,7 +13,7 @@ import { hms } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
 import { shopPinColor } from "@/lib/shop-visit";
 import { pickRecorded, recordedPoints } from "@/lib/recorded-points";
-import { TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapShop } from "./tracking-map";
+import { PENDING_ROUTE_COLOR, TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapShop } from "./tracking-map";
 import { useMapInstance } from "./route-playback";
 import { QueueStep, SessionToolbar } from "./session-view";
 import { LoadedRoutes } from "./loaded-routes";
@@ -24,13 +24,15 @@ import { segmentDetails } from "@/lib/tracking-segment";
 import { SegmentCard } from "./segment-card";
 import { CoverageStatus } from "./road-coverage";
 import { roadOutdated } from "@/lib/road-scope";
-import { buildDays, dayKeyIST, dayLabel, GAP_MS, roadScope, runsDistanceM, scopeCoverage, scopeRuns, segmentsOf, timelineTotals, withRoadPath, type Track } from "@/lib/tracking-playback";
+import { buildDays, dayKeyIST, dayLabel, GAP_MS, markPending, roadScope, runsDistanceM, scopeCoverage, scopeRuns, segmentsOf, timelineTotals, withRoadPath, type Track } from "@/lib/tracking-playback";
 import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
 import { fmtAt } from "./ui";
 import { ACCURACY_TEXT, actualFix, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, manualIsRecent, newestPerPerson, pickLocation, RAW_STATE_TEXT, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
 import { LocationStatusPanel, type LocationRow } from "./location-status";
 import { liveMetaOf, mergeLive, referenceTime } from "@/lib/tracking-live";
 import { useTrackingSocket } from "@/lib/use-tracking-socket";
+import { useRouteState } from "@/lib/use-route-state";
+import { RouteGenerationStatus } from "./route-generation";
 
 /** Twelve distinguishable colours; with the dashed variant that makes 24 styles. Picked from the session id: never changes on refresh. */
 const PALETTE = ["#2563EB", "#16A34A", "#F97316", "#9333EA", "#DB2777", "#0D9488", "#CA8A04", "#4F46E5", "#DC2626", "#0891B2", "#65A30D", "#7C2D12"];
@@ -75,11 +77,13 @@ function manualMarkers(sessions: OverallSession[], refIso: string | null, recent
 }
 
 /** What the line styles, markers and the two different circles mean (dashed = Live Track only). */
-function MapLegend() {
+function MapLegend({ road }: { road: boolean }) {
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4B5563]" aria-label="Map legend">
       <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#2563EB" strokeWidth="3" strokeDasharray="5 4" /></svg>Live Tracking (dashed)</span>
-      <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#2563EB" strokeWidth="3" /></svg>Recorded GPS (solid)</span>
+      <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#2563EB" strokeWidth="3" /></svg>{road ? "Confirmed road route (solid, Google road geometry) / Cleaned GPS" : "Recorded GPS (solid)"}</span>
+      {road ? <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke={PENDING_ROUTE_COLOR} strokeWidth="3" strokeDasharray="5 4" /></svg>Route pending (amber dashed, provisional)</span> : null}
+      {road ? <span className="flex items-center gap-1"><svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="8" y2="3" stroke="#9CA3AF" strokeWidth="3" /><line x1="18" y1="3" x2="26" y2="3" stroke="#9CA3AF" strokeWidth="3" /></svg>No line = GPS gap over 30 min or road route unavailable</span> : null}
       <span className="flex items-center gap-1"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="8" r="7" fill="#2563EB" fillOpacity="0.16" stroke="#2563EB" strokeWidth="2" /><circle cx="8" cy="8" r="3" fill="#2563EB" /></svg>Last validated location + GPS accuracy circle (reported metres)</span>
       <span className="flex items-center gap-1"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="8" r="7" fill={UNVERIFIED_COLOR} fillOpacity="0.16" stroke={UNVERIFIED_COLOR} strokeWidth="2" /><text x="8" y="11.5" textAnchor="middle" fontSize="9" fontWeight="700" fill={UNVERIFIED_COLOR}>!</text></svg>Newer reading, not trusted (low accuracy / unverified)</span>
       <span className="flex items-center gap-1"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="8" r="7" fill="none" stroke={STATIONARY_CIRCLE_STYLE.color} strokeWidth="1" /><rect x="5" y="5" width="6" height="6" fill={STATIONARY_CIRCLE_STYLE.color} /></svg>Stationary place (detection radius, not GPS accuracy)</span>
@@ -152,14 +156,24 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   // A day view prefers its own answer; otherwise it is drawn from the All-days answer already loaded in this page (no request). A day that
   // answer does not cover keeps its Cleaned GPS (mode is decided per day by roadScope below) and Load asks the server for that day.
   const whole = road.whole;
+  // Phase 2: with the server's road route switched ON, one person's selection loads its road route automatically (the default view) and
+  // its answers are drawn without pressing Load; several people still go through the person-by-person confirmation (cost control).
+  // Live Track never shows a road route.
+  const autoRoad = road.enabled && !multi && !liveOn && inScope.length > 0;
   const roadData = useMemo(() => {
     const m = new Map<string, SessionRoadRoute>();
     if (liveOn) return m; // Live Track never shows an estimated road route
-    for (const [id, r] of cached) if (shown.has(shownKey(id, dayKey))) m.set(id, r);
-    if (dayKey) for (const [id, r] of whole) if (!m.has(id) && shown.has(shownKey(id, null))) m.set(id, r);
+    for (const [id, r] of cached) if (autoRoad || shown.has(shownKey(id, dayKey))) m.set(id, r);
+    if (dayKey) for (const [id, r] of whole) if (!m.has(id) && (autoRoad || shown.has(shownKey(id, null)))) m.set(id, r);
     return m;
-  }, [cached, whole, shown, dayKey, liveOn]);
+  }, [cached, whole, shown, dayKey, liveOn, autoRoad]);
   const outdated = useMemo(() => roadView && inScope.some((s) => { const r = roadData.get(s.id); const pts = drawn(s); return !!r && roadOutdated(scopeRuns(pts, dayKey).flat(), pts[0]?.at, r); }), [roadView, inScope, roadData, dayKey, drawn]);
+  const coveredTo = useCallback((id: string) => roadData.get(id)?.routeState?.coveredTo ?? null, [roadData]);
+  const lastRefresh = useRef(new Map<string, number>());
+  const refreshRef = useRef<(id: string) => void>(() => undefined);
+  const onOutstanding = useCallback((id: string) => refreshRef.current(id), []);
+  const routeIds = useMemo(() => inScopeIds.slice(0, 12), [inScopeIds]);
+  const routeGen = useRouteState(projectId, routeIds, road.enabled && !liveOn, coveredTo, onOutstanding);
   const cov = useMemo(() => scopeCoverage(inScope.flatMap((s) => { const r = roadData.get(s.id); return r ? [{ segments: r.segments, gaps: r.gaps }] : []; }), dayKey), [inScope, roadData, dayKey]);
 
   // Colours: one per person + session + IST day over ALL loaded sessions (not only the selection), kept for the life of the page.
@@ -181,15 +195,19 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       const r = roadData.get(g.sessionId) ?? null;
       const rs = r ? roadScope(r.segments, g.day) : null;
       const mode: RouteMode = r && rs && rs.roadPairs > 0 ? "ROAD" : "CLEANED";
-      const display = (pts: typeof g.points) => (mode === "ROAD" && r ? withRoadPath(pts, r.segments) : pts);
+      // Road view also when the answer only holds PENDING pairs (amber dashed); FAILED / UNAVAILABLE pairs are hidden (a visible gap).
+      const useRoad = !!r && (mode === "ROAD" || r.segments.some((x) => x.state === "PENDING"));
+      // No answer yet while the automatic load runs: the scope is provisional (amber dashed), never a confirmed road.
+      const generating = !r && autoRoad && road.loading;
+      const display = (pts: typeof g.points) => (useRoad && r ? withRoadPath(pts, r.segments, { pendingAfter: r.routeState?.coveredTo ?? null }) : generating ? markPending(pts) : pts);
       // Authoritative per-day distance of the cleaned GPS (server intervals); the drawn geometry only as a fallback.
       const server = s.analysis ? timelineTotals(s.analysis.intervals, g.day).travelM : 0;
       const geo = runsDistanceM(segmentsOf(g.points, GAP_MS));
       const journey = single ? splitJourneys(g.points) : null;
       const legs = journey?.split ? journey.legs.map((l, i) => ({ id: `${g.key}#${i === 0 ? "out" : "ret"}`, kind: l.label, color: l.color, dashed: false, base: l.points, shown: display(l.points) })) : [{ id: g.key, kind: null as string | null, ...colorOf(g.key), base: g.points, shown: display(g.points) }];
-      return [{ g, s, mode, rs, road: r, legs, serverM: server || geo, split: !!journey?.split, unsplitReason: journey && !journey.split ? journey.reason : null }];
+      return [{ g, s, mode, useRoad, rs, road: r, legs, serverM: server || geo, split: !!journey?.split, unsplitReason: journey && !journey.split ? journey.reason : null }];
     });
-  }, [groups, inScope, roadData, single, colorOf]);
+  }, [groups, inScope, roadData, single, colorOf, autoRoad, road.loading]);
 
   // Loaded Routes: one entry per person + session + day (an Outbound / Return pair for a clear round trip). Listed once the user has loaded.
   const entries = useMemo<RouteEntry[]>(() => sets.filter((x) => !roadView || roadData.has(x.g.sessionId)).flatMap((x) => x.legs.map((l) => {
@@ -226,7 +244,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           start: alone || isFirst ? ends.start : null, end: alone || isLast ? (ends.end ?? (isFirst ? null : ends.start)) : null,
           startTitle: liveOn && ends.start ? `Start · ${who} · ${istText(ends.start.at)} IST` : `${x.mode === "ROAD" ? "Displayed route" : "Recorded GPS"} start · ${who}`,
           endTitle: running ? `Last loaded point · ${who} (session still running)` : `${x.mode === "ROAD" ? "Displayed route" : "Recorded GPS"} end · ${who}`, endTone: running ? "last" : "stop",
-          hideSampled: x.mode === "ROAD", pointMarkers: liveOn, numbered: liveOn });
+          hideSampled: x.useRoad, pointMarkers: liveOn, numbered: liveOn });
       });
     }
     return focusId ? out.filter((r) => r.id === focusId) : out;
@@ -269,10 +287,14 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   // Current-location markers: one per person (newest of that person's active sessions in scope), on the latest VALIDATED point. A newer
   // reading that is not trusted gets its own amber marker; with no validated point the raw reading is shown as unverified, never as valid.
   // Server time of the REST answer, moved forward to the server receive time of a newer socket reading (never the browser clock).
-  const refIso = referenceTime(d?.generatedAt ?? null, sock.state);
+  const genAt = d?.generatedAt ?? null;
+  const refIso = referenceTime(genAt, sock.state);
   const locRows = useMemo<LocationRow[]>(() => newestPerPerson(inScope.filter((s) => s.status === "ACTIVE").map((s) => ({ s, personKey: personKeyOf(s.person), pick: pickLocation(s) }))).filter((r) => r.pick.raw || r.pick.trusted)
     .map(({ s, pick }) => ({ sessionId: s.id, label: labelOf(s), personName: s.person.name, pick, health: s.tracking.health, failure: s.tracking.failure?.reason ?? null, lastInterval: s.analysis?.intervals.length ? s.analysis.intervals[s.analysis.intervals.length - 1]!.kind : null,
-      live: liveMetaOf(sock.state, s.id), manualAt: (s.manualPoints ?? []).reduce<string | null>((m, p) => (m === null || Date.parse(p.at) > Date.parse(m) ? p.at : m), null) })), [inScope, sock.state]);
+      live: liveMetaOf(sock.state, s.id), manualAt: (s.manualPoints ?? []).reduce<string | null>((m, p) => (m === null || Date.parse(p.at) > Date.parse(m) ? p.at : m), null),
+      route: road.enabled ? routeGen.summaries.get(s.id) ?? null : null,
+      persistedAt: liveMetaOf(sock.state, s.id)?.receivedAt ? { at: liveMetaOf(sock.state, s.id)!.receivedAt!, via: "socket" as const } : genAt ? { at: genAt, via: "refresh" as const } : null,
+      ownership: { review: !!s.ownershipReview, otherPoints: s.otherDevicePoints ?? 0 } })), [inScope, sock.state, road.enabled, routeGen, genAt]);
   const persons = useMemo<MapPerson[]>(() => locRows.flatMap((r) => {
     const out: MapPerson[] = [];
     const interrupted = r.health === "INTERRUPTED";
@@ -315,13 +337,13 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
 
   // One person: direct load (duplicate clicks ignored). Several people: a confirmation queue, one person at a time.
   const busy = useRef(false);
-  const loadOne = async () => {
+  const loadOne = async (fit = true) => {
     if (busy.current) return;
     busy.current = true;
     try {
       const r = await road.load();
       markShown(r.loaded, dayKey);
-      if (r.loaded.length) fitLoaded(r.answers);
+      if (r.loaded.length && fit) fitLoaded(r.answers);
       if (r.failed > 0 || r.loaded.length < r.ids.length) say("Some routes could not be loaded. The map keeps showing their Cleaned GPS; nothing is drawn as a road route for them.");
     } finally { busy.current = false; }
   };
@@ -347,6 +369,31 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const toolbarDays = useMemo(() => dayOptions(scopedList, drawn), [scopedList, drawn]);
   const allCached = inScope.length > 0 && inScope.every((s) => cached.has(s.id));
   const allShown = inScope.length > 0 && inScope.every((s) => roadData.has(s.id));
+  // Automatic road route (flag ON, one person): once per selection + day, only when the dry run allows a request (budget left, something
+  // to route) or the answer is already in this page. No retry loop: a failed load shows the failure and keeps the Cleaned GPS.
+  const autoDone = useRef(new Set<string>());
+  const loadOneRef = useRef(loadOne);
+  const reload = road.reload;
+  // Latest handlers for the effect / socket callbacks (refs are written after render, never during it).
+  useEffect(() => {
+    loadOneRef.current = loadOne;
+    // A new outstanding segment (socket) for a session whose road route is shown: one fresh retrieval, at most once a minute per session.
+    refreshRef.current = (id: string) => {
+      if (!autoRoad || !roadData.has(id) || !inScopeIds.includes(id)) return;
+      const now = Date.now();
+      if (now - (lastRefresh.current.get(id) ?? 0) < 60_000) return;
+      lastRefresh.current.set(id, now);
+      void reload([id]);
+    };
+  });
+  const autoKey = autoRoad ? JSON.stringify([projectId, inScopeIds, dayKey]) : null;
+  useEffect(() => {
+    if (!autoKey || autoDone.current.has(autoKey) || road.loading || allCached) return; // answers already in this page are drawn as they are
+    if (!road.plan.ready || road.plan.failed) return;
+    autoDone.current.add(autoKey);
+    if (road.plan.upperBound === 0) return; // nothing to route or no budget: Cleaned GPS stays, the status line says why
+    void loadOneRef.current(false);
+  }, [autoKey, allCached, road.loading, road.plan.ready, road.plan.failed, road.plan.upperBound]);
   // The button is enabled for every VALID selection (one that holds recorded GPS). Pressing it never sends a request when the server's own
   // dry run says nothing can be requested: the Cleaned GPS view stays and the reason is shown.
   const onLoad = () => {
@@ -473,7 +520,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       {hideMain ? null : <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => issue("fit")}><Maximize className="size-4" aria-hidden />Fit all</Button>
-          <MapLegend />
+          <MapLegend road={autoRoad || roadData.size > 0} />
           {viewLabel || liveOn ? <span role="status" className="rounded-full bg-[#F3F6FB] px-3 py-1 text-xs font-semibold text-[#102449]">{liveOn ? "Live Track — recorded GPS only" : viewLabel}</span> : null}
           {single && split?.unsplitReason && modeCount.road > 0 ? <span className="text-[11px] text-[#6B7280]">Shown as one complete route: Outbound / Return not separated ({JOURNEY_REASON_TEXT[split.unsplitReason]}).</span> : null}
         </div>
@@ -518,6 +565,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           </div>
         ) : null}
         {entries.length && !liveOn ? <LoadedRoutes rows={entries} map={gmap} resetKey={resetKey} focusId={focusId} onFocus={pickEntry} /> : null}
+        {road.enabled && !liveOn && inScope.length ? <RouteGenerationStatus rows={inScope.slice(0, 12).map((s) => ({ id: s.id, label: labelOf(s), r: routeGen.summaries.get(s.id) ?? { status: "NONE", latest: null, lastCompletedAt: null, outstanding: [] } }))} /> : null}
         {inScope.length && !liveOn ? <CoverageStatus road={road} cov={cov} scope={`${scopeText} · ${inScope.length} session${inScope.length === 1 ? "" : "s"}`} outdated={outdated} perPerson={multi} sampledOnly={road.disabled}
           note={thinnedLoaded ? "Long sessions are drawn with fewer points than recorded; road coverage counts every matched pair, so the drawn road can be shorter than the matched coverage." : null} /> : null}
       </div>}

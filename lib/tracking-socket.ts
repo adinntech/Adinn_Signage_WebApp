@@ -3,7 +3,8 @@
  *  - handshake `auth.token` = the normal access JWT (read again on every (re)connect; never logged, never stored here);
  *  - `tracking:join <projectId>` -> ack `{ ok: true }` | `{ ok: false, code: VALIDATION_ERROR | NOT_FOUND | TOKEN_EXPIRED }` (the server checks the
  *    role and the project scope; on TOKEN_EXPIRED it closes the socket); `tracking:leave <projectId>`;
- *  - server event `tracking:gps-persisted` (emitted only after the database write, only to joined project rooms).
+ *  - server event `tracking:gps-persisted` (emitted only after the database write, only to joined project rooms);
+ *  - server event `tracking:route-state` (road-route generation state; ids / times / counts only, same room rule).
  *
  * The namespace is opened through socket.io-client's shared Manager for the API origin, so when the Adinn Connect socket (namespace `/`) is
  * open both namespaces share one underlying connection. Projects are joined by reference count: two screens of one project = one join, and
@@ -11,6 +12,7 @@
  * reload from REST (nothing missed while offline is replayed by the socket).
  */
 import { GPS_EVENT } from "@/lib/tracking-live";
+import { ROUTE_EVENT } from "@/lib/route-state";
 
 export type TrackingConnection = "CONNECTING" | "CONNECTED" | "RECONNECTING" | "DISCONNECTED" | "ERROR";
 export interface ProjectConnection { status: TrackingConnection; error: string | null }
@@ -41,7 +43,7 @@ export function __setTrackingDeps(d: Deps | null) {
   deps = d;
 }
 
-interface Watcher { onEvent: (raw: unknown) => void; onRecovered: () => void }
+interface Watcher { onEvent: (raw: unknown) => void; onRecovered: () => void; /** `tracking:route-state` (Phase 2); optional for older callers. */ onRoute?: (raw: unknown) => void }
 interface ProjectEntry { watchers: Set<Watcher>; joined: boolean; everJoined: boolean; error: string | null }
 
 let sock: TrackingSocketLike | null = null;
@@ -133,6 +135,13 @@ function open(): TrackingSocketLike {
     const p = typeof pid === "string" ? projects.get(pid) : undefined;
     if (!p || !p.joined) return; // only screens of the project this event names
     p.watchers.forEach((w) => w.onEvent(raw));
+  }) as (...a: never[]) => void);
+  // Route generation state: the same project-room rule (only joined projects, only the project the event names).
+  s.on(ROUTE_EVENT, ((raw: unknown) => {
+    const pid = raw && typeof raw === "object" ? (raw as { projectId?: unknown }).projectId : undefined;
+    const p = typeof pid === "string" ? projects.get(pid) : undefined;
+    if (!p || !p.joined) return;
+    p.watchers.forEach((w) => w.onRoute?.(raw));
   }) as (...a: never[]) => void);
   return s;
 }
