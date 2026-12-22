@@ -315,7 +315,11 @@ export interface OverallSession {
   manualPoints?: { id: string; at: string; lat: number; lng: number; accuracy: number; quality: string | null; syncStatus: "ON_TIME" | "DELAYED"; requestId: string | null }[];
   points: { at: string; lat: number; lng: number; accuracy: number; source: string; legM: number; quality: "PREFERRED" | "ACCEPTABLE" | "LOW" | null; sync: "ON_TIME" | "DELAYED" }[];
   lastLocation: { lat: number; lng: number; accuracy: number; at: string | null; stale: boolean; live: boolean } | null;
-  tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null };
+  tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null;
+    /** Additive (Phase 3d; older servers: absent). Server facts only. */
+    lastSyncAt?: string | null; lastHeartbeatAt?: string | null; captureMode?: "INTERVAL" | "MOTION" | null; motionState?: string | null };
+  /** Additive (Phase 3d): route-job counts of this session; null = route jobs off; absent = older server. */
+  routeJobs?: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];
   analysis?: TrackAnalysis;
   /** Readings of ANOTHER phone of the same login kept as raw history only (never route, distance, stationary or live location). Older servers: absent. */
@@ -327,6 +331,8 @@ export interface OverallRoute {
   project: { id: string; code: string; name: string };
   filters: { personId: string | null; type: string | null; status: string | null; from: string | null; to: string | null };
   generatedAt: string;
+  /** Additive (Phase 3d): which route features the server runs. Older servers: absent. */
+  routing?: { roadRouteEnabled: boolean; routeJobsEnabled: boolean };
   totals: { sessions: number; persons: number; combinedApplicableMs: number; combinedFullMs: number; distanceM: number; stationaryMs: number };
   truncated: boolean; maxSessions: number;
   sessions: OverallSession[];

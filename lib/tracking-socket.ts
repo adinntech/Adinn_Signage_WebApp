@@ -12,7 +12,7 @@
  * reload from REST (nothing missed while offline is replayed by the socket).
  */
 import { GPS_EVENT } from "@/lib/tracking-live";
-import { ROUTE_EVENT } from "@/lib/route-state";
+import { ROUTE_EVENT, ROUTE_JOB_EVENT } from "@/lib/route-state";
 
 export type TrackingConnection = "CONNECTING" | "CONNECTED" | "RECONNECTING" | "DISCONNECTED" | "ERROR";
 export interface ProjectConnection { status: TrackingConnection; error: string | null }
@@ -43,7 +43,7 @@ export function __setTrackingDeps(d: Deps | null) {
   deps = d;
 }
 
-interface Watcher { onEvent: (raw: unknown) => void; onRecovered: () => void; /** `tracking:route-state` (Phase 2); optional for older callers. */ onRoute?: (raw: unknown) => void }
+interface Watcher { onEvent: (raw: unknown) => void; onRecovered: () => void; /** `tracking:route-state` (Phase 2); optional for older callers. */ onRoute?: (raw: unknown) => void; /** `tracking:route-job` (Phase 3d); optional. */ onJob?: (raw: unknown) => void }
 interface ProjectEntry { watchers: Set<Watcher>; joined: boolean; everJoined: boolean; error: string | null }
 
 let sock: TrackingSocketLike | null = null;
@@ -142,6 +142,13 @@ function open(): TrackingSocketLike {
     const p = typeof pid === "string" ? projects.get(pid) : undefined;
     if (!p || !p.joined) return;
     p.watchers.forEach((w) => w.onRoute?.(raw));
+  }) as (...a: never[]) => void);
+  // Route-job metadata (Phase 3d): same room rule; the payload is only ids + job status + seq.
+  s.on(ROUTE_JOB_EVENT, ((raw: unknown) => {
+    const pid = raw && typeof raw === "object" ? (raw as { projectId?: unknown }).projectId : undefined;
+    const p = typeof pid === "string" ? projects.get(pid) : undefined;
+    if (!p || !p.joined) return;
+    p.watchers.forEach((w) => w.onJob?.(raw));
   }) as (...a: never[]) => void);
   return s;
 }

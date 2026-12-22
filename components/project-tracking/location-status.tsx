@@ -21,7 +21,16 @@ export interface LocationRow {
   persistedAt?: { at: string; via: "socket" | "refresh" } | null;
   /** Phase 1 ownership: readings of another phone kept as raw history; owner unknown with several phones. */
   ownership?: { review: boolean; otherPoints: number } | null;
+  /** Phase 3d person details (server facts; null = not reported). */
+  details?: {
+    type: "VENDOR" | "IN_HOUSE"; vendorName: string | null; projectLabel: string | null; startedAt: string; endedAt: string | null;
+    captureMode: "INTERVAL" | "MOTION" | null; lastHeartbeatAt: string | null; acceptedPoints: number;
+    jobs: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
+    fromAcceptedM: number | null; stationaryMs: number | null;
+  } | null;
 }
+const MODE: Record<string, string> = { INTERVAL: "Interval (about every 10 min)", MOTION: "Motion (30 s moving, heartbeat 5 min)" };
+const minutes = (ms: number) => (ms < 60_000 ? "under 1 min" : `${Math.round(ms / 60_000)} min`);
 export interface SocketStatus { status: TrackingConnection; error: string | null; lastEventAt: number | null }
 
 const CONN: Record<TrackingConnection, { text: string; tone: string }> = {
@@ -89,6 +98,16 @@ export function LocationStatusPanel({ rows, refIso, socket }: { rows: LocationRo
                 {r.route ? <p>Last route generation completed: {r.route.lastCompletedAt ? `${fmtAt(r.route.lastCompletedAt)} IST` : "—"}</p> : null}
                 {r.ownership ? <p>Device ownership: {r.ownership.review ? "Needs review (several phones, owner unknown)" : r.ownership.otherPoints ? `Owner phone confirmed · ${r.ownership.otherPoints} reading(s) of another phone kept as raw history` : "Owner phone only"}</p> : null}
                 <p>Status: {r.lastInterval ? STATE[r.lastInterval] : "Not available"}</p>
+                {r.details ? (<>
+                  <p>Person type: {r.details.type === "VENDOR" ? `Vendor${r.details.vendorName ? ` (${r.details.vendorName})` : ""}` : "In-house"}{r.details.projectLabel ? ` · ${r.details.projectLabel}` : ""}</p>
+                  <p>Session: started {fmtAt(r.details.startedAt)} IST{r.details.endedAt ? ` · ended ${fmtAt(r.details.endedAt)} IST` : " · running"}</p>
+                  <p>Capture mode: {r.details.captureMode ? MODE[r.details.captureMode] : "Not reported (older app or no batch yet)"}</p>
+                  <p>Last heartbeat: {r.details.lastHeartbeatAt ? `${fmtAt(r.details.lastHeartbeatAt)} IST (status only, not a location)` : "none"}</p>
+                  <p>Accepted GPS points: {r.details.acceptedPoints.toLocaleString("en-IN")} · Pending uploads: Not available (phone queue not reported)</p>
+                  <p>Route batches: {r.details.jobs ? `pending ${r.details.jobs.pending + r.details.jobs.processing + r.details.jobs.retryPending} · failed ${r.details.jobs.failed} · ready ${r.details.jobs.ready} · finalized ${r.details.jobs.finalized}` : "Not available"}</p>
+                  <p>Distance from last accepted point: {r.details.fromAcceptedM === null ? "Not available" : r.details.fromAcceptedM === 0 ? "0 m (newest reading is the accepted one)" : `${r.details.fromAcceptedM.toLocaleString("en-IN")} m (newer reading not accepted)`}</p>
+                  {r.details.stationaryMs !== null ? <p>Stationary for: {minutes(r.details.stationaryMs)} (first to last recorded sample)</p> : null}
+                </>) : null}
                 {r.failure ? <p>Last device problem: {FAILURE[r.failure] ?? r.failure}</p> : null}
               </div>
               {f.status === "CLOCK_AHEAD" ? <p className="mt-1 text-[#B91C1C]">The phone clock is ahead of the server by more than 2 minutes; this reading is not treated as fresh.</p> : null}
@@ -99,7 +118,7 @@ export function LocationStatusPanel({ rows, refIso, socket }: { rows: LocationRo
           );
         })}
       </div>
-      <p className="mt-2 text-[11px] text-[#6B7280]">Freshness uses the GPS capture time against the server time of the last refresh. Phones send a reading about every 10 minutes (not sent by this view; assumed from the app setting): Fresh ≤ 12 min, Delayed ≤ 20 min, Stale beyond.</p>
+      <p className="mt-2 text-[11px] text-[#6B7280]">Freshness uses the GPS capture time against the server time of the last refresh. Interval mode sends a reading about every 10 minutes; motion mode sends a reading after real movement and only a heartbeat (no location) while stationary, so a stationary person keeps an older GPS time: Fresh ≤ 12 min, Delayed ≤ 20 min, Stale beyond.</p>
     </div>
   );
 }

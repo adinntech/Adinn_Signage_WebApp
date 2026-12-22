@@ -188,3 +188,20 @@ test("nothing is written to the console (no token or coordinate logging)", async
   } finally { Object.assign(console, orig); }
   assert.equal(calls.length, 0);
 });
+
+test("route-job events reach only watchers of the joined project the event names (Phase 3d)", async () => {
+  setup();
+  const got: unknown[] = [], other: unknown[] = [];
+  const stopA = watchProject(P, { ...noop, onJob: (r) => got.push(r) });
+  const stopB = watchProject(P2, { ...noop, onJob: (r) => other.push(r) });
+  const s = made[0]!;
+  s.fire("tracking:route-job", { v: 1, projectId: P, sessionId: "s1", requestId: "r1", jobStatus: "PENDING", seq: 1, at: new Date().toISOString() });
+  assert.equal(got.length, 0); // not joined yet
+  s.serverConnect();
+  await tick();
+  s.fire("tracking:route-job", { v: 1, projectId: P, sessionId: "s1", requestId: "r1", jobStatus: "READY", seq: 3, at: new Date().toISOString() });
+  s.fire("tracking:route-job", { v: 1, projectId: "c".repeat(24), sessionId: "s9", requestId: "r9", jobStatus: "READY", seq: 3, at: new Date().toISOString() });
+  assert.equal(got.length, 1);
+  assert.equal(other.length, 0);
+  stopA(); stopB();
+});
