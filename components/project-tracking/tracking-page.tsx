@@ -78,7 +78,7 @@ function ProjectHeader({ d }: { d: TrackingOverview }) {
 /** Project Tracking (Client Servicing): project dashboard with the allocation mind map and the shop review workspace. */
 export function ProjectTrackingPage() {
   const [projQ, setProjQ] = useState("");
-  const projects = useApprovalProjects({ q: projQ || undefined, page: 1, limit: 20 });
+  const projects = useApprovalProjects({ q: projQ || undefined, page: 1, limit: 100 });
   const [picked, setPicked] = useState<SearchOption | null>(null);
   const first = projects.data?.data[0];
   const projectId = picked?.value ?? first?.id ?? null;
@@ -119,9 +119,9 @@ export function ProjectTrackingPage() {
               options={(projects.data?.data ?? []).map((p) => ({ value: p.id, label: p.code, sublabel: `${p.client ?? p.name} · ${p.total} shops` }))}
               query={projQ}
               onQueryChange={setProjQ}
-              onSelect={(o) => { setPicked(o); setOpen({ vendor: false, inhouse: false }); setSelected(null); setTarget(null); setTab("map"); }}
+              onSelect={(o) => { setPicked(o); setProjQ(""); setOpen({ vendor: false, inhouse: false }); setSelected(null); setTarget(null); setTab("map"); }}
               loading={projects.isFetching}
-              placeholder="Select project code…"
+              placeholder="Search project code, order no or client…"
             />
           </div>
           <div className="w-full sm:w-72">

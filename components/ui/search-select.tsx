@@ -126,6 +126,8 @@ export function SearchSelect({
         value={open ? query : (value?.label ?? query)}
         placeholder={value ? value.label : placeholder}
         onFocus={() => setOpen(true)}
+        // Re-open on click while the field keeps focus (after a pick the list closes but the input stays focused, so onFocus won't fire).
+        onClick={() => setOpen(true)}
         onChange={(e) => {
           onQueryChange(e.target.value);
           setActive(0);
