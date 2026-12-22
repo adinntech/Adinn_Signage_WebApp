@@ -82,7 +82,16 @@ export async function downloadSessionsExcel(projectId: string, code: string, f: 
   saveBlob(blob, fileName ?? `recce-sessions-${code}.xlsx`);
 }
 
-export interface RoutePoint { at: string; receivedAt: string; lat: number; lng: number; accuracy: number; source: "START" | "PERIODIC" | "END"; legM: number; sync: "ON_TIME" | "DELAYED"; verification: string }
+export interface RoutePoint { at: string; receivedAt: string; lat: number; lng: number; accuracy: number; source: "START" | "PERIODIC" | "END"; legM: number; sync: "ON_TIME" | "DELAYED"; verification: string; /** Additive (newer servers). */ quality?: "PREFERRED" | "ACCEPTABLE" | "LOW" | null }
+
+/**
+ * Session Capture (Period View), derived on the server (never stored): chronological Stationary / Movement / Unknown periods of ONE
+ * session. `to: null` + `open` = still running (no invented end). `points` = accepted GPS points in the period (heartbeats never count).
+ * MOTION_STATE = the phone's confirmed states; GPS_TIMELINE = the existing GPS timeline (INTERVAL / older sessions). Older servers: absent.
+ */
+export type CapturePeriodKind = "STATIONARY" | "MOVEMENT" | "UNKNOWN";
+export type CapturePeriodBasis = "MOTION_STATE" | "GPS_TIMELINE";
+export interface CapturePeriod { seq: number; kind: CapturePeriodKind; from: string; to: string | null; open: boolean; durationMs: number; points: number; reason: string | null; episodeId: string | null }
 export interface SessionRoute {
   sessionId: string; status: "ACTIVE" | "ENDED"; startedAt: string; endedAt: string | null;
   points: RoutePoint[]; totalPoints: number; skippedPoints: number; skippedBy?: { invalid: number; poorAccuracy: number; duplicate: number; jump: number }; rules?: { maxAccuracyM: number; maxSpeedKmh: number }; distanceM: number; distanceNote: string;
@@ -92,6 +101,7 @@ export interface SessionRoute {
   sessionDurationMs: number;
   latestAccepted: { at: string; lat: number; lng: number; accuracy: number } | null;
   /** Newer servers: derived travel / stationary / unknown timeline and the cleaned path to draw. */
+  periods?: CapturePeriod[]; periodBasis?: CapturePeriodBasis;
   analysis?: TrackAnalysis;
 }
 /** One derived stationary episode (location classification only: it does not mean the person was not working). */
@@ -324,6 +334,8 @@ export interface OverallSession {
   routeJobs?: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];
   analysis?: TrackAnalysis;
+  /** Additive (Session Capture Period View; older servers: absent). `points` above may be thinned; `totalPoints` is the full accepted count. */
+  periods?: CapturePeriod[]; periodBasis?: CapturePeriodBasis; totalPoints?: number;
   /** Readings of ANOTHER phone of the same login kept as raw history only (never route, distance, stationary or live location). Older servers: absent. */
   otherDevicePoints?: number;
   /** true = the phone that owns this session could not be established (older session, several phones): nothing was excluded; review needed. */

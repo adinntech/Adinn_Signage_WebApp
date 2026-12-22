@@ -26,6 +26,7 @@ import { CoverageStatus } from "./road-coverage";
 import { roadOutdated } from "@/lib/road-scope";
 import { buildDays, dayKeyIST, dayLabel, GAP_MS, markPending, roadScope, runsDistanceM, scopeCoverage, scopeRuns, segmentsOf, timelineTotals, withRoadPath, type Track } from "@/lib/tracking-playback";
 import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
+import { SessionCapture } from "./session-periods";
 import { fmtAt } from "./ui";
 import { ACCURACY_TEXT, actualFix, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, manualIsRecent, newestPerPerson, pickLocation, RAW_STATE_TEXT, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
 import { LocationStatusPanel, type LocationRow } from "./location-status";
@@ -623,8 +624,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           </div>
         ) : sub === "route" ? (
           <div className="space-y-2 text-xs">
-            <TravelTimeline sessions={analysed} day={dayKey} picked={hlSession ? hl!.key : null} onPick={pickInterval} />
+            <TravelTimeline sessions={analysed} day={dayKey} />
             <p className="text-[#6B7280]">{d.note} Distances are calculated from every accepted point; the map may draw fewer points for long sessions.</p>
+            <SessionCapture day={dayKey} picked={hlSession ? hl!.key : null} onPick={pickInterval}
+              sessions={(selSession ? [selSession] : scopedList).map((s) => ({ id: s.id, label: labelOf(s), periods: s.periods, periodBasis: s.periodBasis, points: s.points, totalPoints: s.totalPoints, intervals: s.analysis?.intervals }))}
+              pointView={
             <div className="max-h-80 overflow-auto rounded-xl border border-[#EEF0F3]">
               <table className="w-full min-w-[800px]">
                 <thead><tr className="bg-[#F9FAFB] text-left">{["Session", "Captured", "Coordinates", "Accuracy", "Quality", "Leg (est.)", "Sync"].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr></thead>
@@ -632,7 +636,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
                   <tr key={`${s.id}-${i}`} className="border-t border-[#F3F4F6]"><td className="px-2 py-1">{labelOf(s)}</td><td className="px-2 py-1">{fmtAt(p.at)}</td><td className="px-2 py-1">{p.lat.toFixed(5)}, {p.lng.toFixed(5)}</td><td className="px-2 py-1">±{Math.round(p.accuracy)} m</td><td className="px-2 py-1">{p.quality === "PREFERRED" ? "Preferred" : p.quality === "ACCEPTABLE" ? "Acceptable" : p.quality === "LOW" ? "Low accuracy" : "-"}</td><td className="px-2 py-1">{i === 0 ? "-" : `${p.legM} m`}</td><td className="px-2 py-1">{p.sync === "DELAYED" ? "Late (offline)" : "On time"}</td></tr>
                 )))}</tbody>
               </table>
-            </div>
+            </div>} />
             {(selSession ? [selSession] : scopedList).filter((s) => s.skippedPoints || s.missingIntervals.length || s.otherDevicePoints).map((s) => (
               <p key={s.id} className="rounded-lg bg-[#FFFBEB] p-2 text-[#92400E]">{labelOf(s)}: {s.otherDevicePoints ? `${s.otherDevicePoints} reading(s) from another phone kept as raw history only (not part of the route); ` : ""}{s.skippedPoints} point(s) not used ({s.skippedBy.poorAccuracy} low accuracy, {s.skippedBy.jump} impossible jump, {s.skippedBy.duplicate} repeated, {s.skippedBy.invalid} invalid){s.missingIntervals.length ? `; ${s.missingIntervals.length} gap(s) without GPS: ${s.missingIntervals.slice(-3).map((g) => `${fmtAt(g.from)} → ${fmtAt(g.to)}`).join("; ")}` : ""}.</p>
             ))}
