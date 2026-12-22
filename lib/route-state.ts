@@ -1,0 +1,110 @@
+/**
+ * Road-route generation state of the sessions on screen (Phase 2). Pure rules, no React, no API client (unit-tested in tests/unit).
+ *
+ * Sources: the backend `tracking:route-state` socket event (ids, times, counts, a failure code: never coordinates or road geometry) and the
+ * REST read `GET .../sessions/:id/road-route/state` used after a (re)connect. Rules:
+ *  - an event is kept only for a session on screen and only for the project it names;
+ *  - `requestId + status` is one event: a repeat is a DUPLICATE (no change);
+ *  - one request never moves backwards (COMPLETED / FAILED never return to PENDING);
+ *  - a REST answer never overwrites a newer state of the same request, and never removes a request it does not know yet.
+ */
+export const ROUTE_EVENT = "tracking:route-state";
+export type RouteStatus = "PENDING" | "COMPLETED" | "FAILED";
+export type RouteTrigger = "VIEW" | "BATCH" | "SESSION_END";
+
+export interface RouteRequestView {
+  requestId: string; projectId: string; sessionId: string; trigger: RouteTrigger; scope: string; status: RouteStatus;
+  fromAt: string | null; toAt: string | null; inputPoints: number; retryCount: number; failureReason: string | null; resolvedBy: string | null; at: string;
+  /** A batch of late (offline) readings inside an already batched range (older servers: absent = false). */
+  late?: boolean;
+}
+export interface SessionRouteState { requests: Record<string, RouteRequestView> }
+export interface RouteStates { projectId: string; seen: string[]; sessions: Record<string, SessionRouteState> }
+export const emptyRouteStates = (projectId: string): RouteStates => ({ projectId, seen: [], sessions: {} });
+
+const STATUSES: RouteStatus[] = ["PENDING", "COMPLETED", "FAILED"];
+const TRIGGERS: RouteTrigger[] = ["VIEW", "BATCH", "SESSION_END"];
+const iso = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null);
+const ms = (v: string | null) => (v ? Date.parse(v) : -Infinity);
+
+export function parseRouteEvent(raw: unknown): RouteRequestView | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (r.v !== 1) return null;
+  const str = (k: string) => (typeof r[k] === "string" && (r[k] as string).length ? (r[k] as string) : null);
+  const requestId = str("requestId"), projectId = str("projectId"), sessionId = str("sessionId"), at = iso(r.at);
+  if (!requestId || !projectId || !sessionId || !at) return null;
+  if (!STATUSES.includes(r.status as RouteStatus) || !TRIGGERS.includes(r.trigger as RouteTrigger)) return null;
+  const num = (k: string) => (typeof r[k] === "number" && Number.isFinite(r[k]) ? (r[k] as number) : 0);
+  return { requestId, projectId, sessionId, trigger: r.trigger as RouteTrigger, scope: str("scope") ?? "ALL", status: r.status as RouteStatus,
+    fromAt: iso(r.fromAt), toAt: iso(r.toAt), inputPoints: num("inputPoints"), retryCount: num("retryCount"), failureReason: str("failureReason"), resolvedBy: str("resolvedBy"), at, late: r.late === true };
+}
+
+/** Would `next` replace `cur` for the same request? Final states win over PENDING; between equals the later time wins. */
+const newer = (cur: RouteRequestView | undefined, next: RouteRequestView) => {
+  if (!cur) return true;
+  if (cur.status !== "PENDING" && next.status === "PENDING") return false; // never backwards
+  if (cur.status === "PENDING" && next.status !== "PENDING") return true;
+  return ms(next.at) > ms(cur.at);
+};
+const MAX_SEEN = 500;
+const MAX_PER_SESSION = 20;
+function put(state: RouteStates, v: RouteRequestView): RouteStates {
+  const cur = state.sessions[v.sessionId]?.requests ?? {};
+  if (!newer(cur[v.requestId], v)) return state;
+  const requests = { ...cur, [v.requestId]: v };
+  const keep = Object.values(requests).sort((a, b) => ms(b.at) - ms(a.at)).slice(0, MAX_PER_SESSION);
+  return { ...state, sessions: { ...state.sessions, [v.sessionId]: { requests: Object.fromEntries(keep.map((x) => [x.requestId, x])) } } };
+}
+
+export type RouteOutcome = "ACCEPTED" | "INVALID" | "OTHER_PROJECT" | "NOT_ON_SCREEN" | "DUPLICATE" | "OLDER";
+export function applyRouteEvent(state: RouteStates, raw: unknown, onScreen: ReadonlySet<string>): { state: RouteStates; outcome: RouteOutcome; event: RouteRequestView | null } {
+  const e = parseRouteEvent(raw);
+  if (!e) return { state, outcome: "INVALID", event: null };
+  if (e.projectId !== state.projectId) return { state, outcome: "OTHER_PROJECT", event: e };
+  if (!onScreen.has(e.sessionId)) return { state, outcome: "NOT_ON_SCREEN", event: e };
+  const key = `${e.requestId}|${e.status}`;
+  if (state.seen.includes(key)) return { state, outcome: "DUPLICATE", event: e };
+  const next = put(state, e);
+  const seen = [...state.seen, key].slice(-MAX_SEEN);
+  if (next === state) return { state: { ...state, seen }, outcome: "OLDER", event: e };
+  return { state: { ...next, seen }, outcome: "ACCEPTED", event: e };
+}
+
+/** REST recovery: every record the server returned is merged with the same "never older" rule (socket state that is newer survives). */
+export function mergeRestRoute(state: RouteStates, sessionId: string, rest: { recent?: RouteRequestView[] } | null | undefined): RouteStates {
+  let s = state;
+  for (const r of rest?.recent ?? []) if (r.sessionId === sessionId && r.projectId === state.projectId) s = put(s, r);
+  return s;
+}
+
+export interface RouteSummary {
+  /** NONE = no road-route generation recorded for this session. */
+  status: RouteStatus | "NONE";
+  /** The newest authorised retrieval (VIEW). */
+  latest: RouteRequestView | null;
+  lastCompletedAt: string | null;
+  /** Outstanding segments (BATCH / SESSION_END) still waiting for a road route. */
+  outstanding: RouteRequestView[];
+}
+export function routeSummary(state: RouteStates, sessionId: string): RouteSummary {
+  const list = Object.values(state.sessions[sessionId]?.requests ?? {}).sort((a, b) => ms(b.at) - ms(a.at));
+  const views = list.filter((r) => r.trigger === "VIEW");
+  const outstanding = list.filter((r) => r.trigger !== "VIEW" && r.status === "PENDING");
+  const latest = views[0] ?? null;
+  const done = views.find((r) => r.status === "COMPLETED") ?? null;
+  const status: RouteSummary["status"] = latest?.status === "PENDING" || outstanding.length ? "PENDING" : latest ? latest.status : "NONE";
+  return { status, latest, lastCompletedAt: done?.at ?? null, outstanding };
+}
+
+/**
+ * Should the screen fetch a fresh road route for this session now? Only for a NEW outstanding segment (BATCH / SESSION_END becoming
+ * PENDING) that the shown answer does not already cover. A VIEW event is the result of a fetch (never triggers another one), so a
+ * page cannot loop; the caller still limits how often it asks.
+ */
+export function needsRefresh(e: RouteRequestView | null, outcome: RouteOutcome, coveredTo: string | null, builtAt: string | null = null) {
+  if (!e || outcome !== "ACCEPTED" || e.trigger === "VIEW" || e.status !== "PENDING") return false;
+  // A LATE batch lies inside the shown range: it matters only when it was opened after the shown answer was built.
+  if (e.late) return !builtAt || ms(e.at) > ms(builtAt);
+  return !coveredTo || ms(e.toAt) > ms(coveredTo);
+}

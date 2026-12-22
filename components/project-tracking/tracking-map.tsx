@@ -6,13 +6,21 @@ import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/alloc
 import { routeMarkerPoints, segmentsOf, splitRuns, undrawnPoints } from "@/lib/tracking-playback";
 import { lineIcons } from "@/lib/route-replay";
 import { clusterWithAreas, pointLines, type RecordedCluster, type RecordedPoint } from "@/lib/recorded-points";
+import { ACCURACY_CIRCLE_STYLE, accuracyCircleRadius, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
+
+/** Road route still being generated (provisional): amber, dashed. */
+export const PENDING_ROUTE_COLOR = "#F59E0B";
 
 /**
  * The Project Live Tracking map. One map instance for the whole screen: it is created once, markers and the route line are updated in
  * place (stable ids), and the view (zoom / centre) is changed ONLY by an explicit action (first data, project change, Fit All, Locate).
  * Polling, timers and selecting a person never move or reset the map. The shared allocation map is untouched.
  */
-export interface MapPerson { id: string; name: string; color: string; lat: number; lng: number; stale: boolean; live: boolean; accuracy?: number; interrupted?: boolean }
+/**
+ * `accuracyCircle` (opt-in): draw the reading's REPORTED accuracy around the marker (nothing when accuracy is unknown). `tone` "unverified" =
+ * a newer reading that is not trusted (amber "!", never the trusted colour). `title` replaces the plain name as the hover text.
+ */
+export interface MapPerson { id: string; name: string; color: string; lat: number; lng: number; stale: boolean; live: boolean; accuracy?: number; interrupted?: boolean; accuracyCircle?: boolean; tone?: "trusted" | "unverified"; title?: string }
 export interface MapShop { id: string; code: string; name: string; lat: number; lng: number; color: string }
 export interface MapRoutePoint { lat: number; lng: number; source: string }
 /** `area`: show the given points (a clicked timeline interval); one point = pan + zoom. */
@@ -68,7 +76,7 @@ interface Props {
   /** Draws the static routes faint while a playback reveals the travelled path on top (no map recreation, no view change). */
   faded?: boolean;
   /** Manual (ON_DEMAND) readings: a distinct violet diamond with an "M" and its own title, never part of any line. */
-  manual?: { id: string; lat: number; lng: number; title: string }[];
+  manual?: { id: string; lat: number; lng: number; title: string; recent?: boolean }[];
   stationary?: MapStationary[];
   onPickStationary?: (id: string) => void;
   /** Every accepted recorded GPS point of the selection (independent of cleaning / gaps / road). Overlapping ones are clustered with a count. */
@@ -79,7 +87,7 @@ interface Props {
   onClusters?: (c: RecordedCluster[]) => void;
 }
 const NO_STATIONARY: MapStationary[] = [];
-const NO_MANUAL: { id: string; lat: number; lng: number; title: string }[] = [];
+const NO_MANUAL: { id: string; lat: number; lng: number; title: string; recent?: boolean }[] = [];
 
 const GROUP_M = 20; // shops closer than this share one marker (a count); clicking it lets the user choose
 const key = (n: number) => n.toFixed(6);
@@ -98,7 +106,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
   const wrap = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const personMarkers = useRef(new Map<string, { m: google.maps.Marker; sig: string }>());
+  const personMarkers = useRef(new Map<string, { m: google.maps.Marker; sig: string; circle: google.maps.Circle | null }>());
   const shopMarkers = useRef(new Map<string, { m: google.maps.Marker; sig: string }>());
   const routeLine = useRef<google.maps.Polyline | null>(null);
   const routeEnds = useRef<google.maps.Marker[]>([]);
@@ -144,21 +152,32 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     const seen = new Set<string>();
     for (const p of persons) {
       seen.add(p.id);
-      const sig = `${key(p.lat)}|${key(p.lng)}|${p.color}|${p.stale}|${p.interrupted}|${p.id === selectedPersonId}`;
+      const unverified = p.tone === "unverified";
+      const radius = p.accuracyCircle ? accuracyCircleRadius(p.accuracy) : null;
+      const sig = `${key(p.lat)}|${key(p.lng)}|${p.color}|${p.stale}|${p.interrupted}|${p.id === selectedPersonId}|${p.tone ?? ""}|${radius ?? ""}|${p.title ?? ""}`;
       const cur = personMarkers.current.get(p.id);
-      // Grey fill = not recent (never shown as live); an orange ring = tracking interrupted.
-      const icon: google.maps.Symbol = { path: google.maps.SymbolPath.CIRCLE, scale: p.id === selectedPersonId ? 12 : 9, fillColor: p.stale ? "#94A3B8" : p.color, fillOpacity: 1, strokeColor: p.interrupted ? "#F97316" : p.id === selectedPersonId ? "#102449" : "#fff", strokeWeight: p.interrupted || p.id === selectedPersonId ? 3 : 2 };
+      if (cur?.sig === sig) continue;
+      // Grey fill = not recent (never shown as live); an orange ring = tracking interrupted; amber "!" = a newer reading that is not trusted.
+      const fill = unverified ? UNVERIFIED_COLOR : p.stale ? "#94A3B8" : p.color;
+      const icon: google.maps.Symbol = { path: google.maps.SymbolPath.CIRCLE, scale: p.id === selectedPersonId ? 12 : unverified ? 8 : 9, fillColor: fill, fillOpacity: 1, strokeColor: p.interrupted ? "#F97316" : p.id === selectedPersonId ? "#102449" : "#fff", strokeWeight: p.interrupted || p.id === selectedPersonId ? 3 : 2 };
+      const labelText = { text: unverified ? "!" : p.name.slice(0, 1).toUpperCase(), color: "#fff", fontSize: "11px", fontWeight: "700" };
+      cur?.circle?.setMap(null);
+      // The circle is the reading's REPORTED accuracy, centred on that same reading (never a fixed or stationary radius).
+      const circle = radius !== null ? new google.maps.Circle({ map, center: { lat: p.lat, lng: p.lng }, radius, strokeColor: fill, fillColor: fill, ...ACCURACY_CIRCLE_STYLE, clickable: false, zIndex: 12 }) : null;
       if (!cur) {
-        const m = new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, title: p.name, icon, zIndex: 50, label: { text: p.name.slice(0, 1).toUpperCase(), color: "#fff", fontSize: "11px", fontWeight: "700" } });
+        const m = new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, title: p.title ?? p.name, icon, zIndex: unverified ? 48 : 50, label: labelText });
         m.addListener("click", () => pickers.current.onPickPerson(p.id));
-        personMarkers.current.set(p.id, { m, sig });
-      } else if (cur.sig !== sig) {
+        personMarkers.current.set(p.id, { m, sig, circle });
+      } else {
         cur.m.setPosition({ lat: p.lat, lng: p.lng });
         cur.m.setIcon(icon);
+        cur.m.setLabel(labelText);
+        cur.m.setTitle(p.title ?? p.name);
         cur.sig = sig;
+        cur.circle = circle;
       }
     }
-    for (const [id, v] of personMarkers.current) if (!seen.has(id)) { v.m.setMap(null); personMarkers.current.delete(id); }
+    for (const [id, v] of personMarkers.current) if (!seen.has(id)) { v.m.setMap(null); v.circle?.setMap(null); personMarkers.current.delete(id); }
   }, [map, persons, selectedPersonId]);
 
   // Shops: grouped when they sit on top of each other; one marker per group with a stable id.
@@ -211,7 +230,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       seen.add(r.id);
       const sel = r.id === selectedRouteId;
       const last = r.points[r.points.length - 1];
-      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}|${!!r.numbered}|${!!r.arrows}|${r.endTone ?? ""}|${r.startTitle ?? ""}|${r.endTitle ?? ""}|${recorded.length > 0}`;
+      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { pending?: boolean }).pending ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}|${!!r.numbered}|${!!r.arrows}|${r.endTone ?? ""}|${r.startTitle ?? ""}|${r.endTitle ?? ""}|${recorded.length > 0}`;
       const cur = multi.current.get(r.id);
       if (cur?.sig === sig) continue;
       cur?.objs.forEach((o) => o.setMap(null));
@@ -219,10 +238,12 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       for (const seg of segmentsOf(r.points, gapMs)) {
         if (seg.length < 2) continue;
         // A run of segments with the same day colour and the same kind; a pair the road service could not resolve (`sampled`) is dashed.
-        const line = (pts: typeof seg, color: string, sampled: boolean) => {
-          const dashed = !!r.dashed; // dashed ONLY for Live Track (the caller sets it); historical / cleaned / road / unmatched chords are solid
-          const icons = lineIcons({ dashed, arrows: !!r.arrows && !sampled, faded, arrowPath: google.maps.SymbolPath.FORWARD_CLOSED_ARROW });
-          const pl = new google.maps.Polyline({ map, path: pts.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: color, strokeOpacity: dashed ? 0 : faded ? 0.25 : 0.9, strokeWeight: r.arrows && !sampled ? 5 : sel ? 6 : 4, clickable: true, zIndex: sel ? 8 : 5, ...(icons.length ? { icons: icons as unknown as google.maps.IconSequence[] } : {}) });
+        const line = (pts: typeof seg, runColor: string, sampled: boolean, pending = false) => {
+          // Dashed for Live Track (the caller sets it) and for a PENDING road route (amber, provisional); confirmed road / cleaned / unmatched are solid.
+          const dashed = !!r.dashed || pending;
+          const color = pending ? PENDING_ROUTE_COLOR : runColor;
+          const icons = lineIcons({ dashed, arrows: !!r.arrows && !sampled && !pending, faded, arrowPath: google.maps.SymbolPath.FORWARD_CLOSED_ARROW });
+          const pl = new google.maps.Polyline({ map, path: pts.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: color, strokeOpacity: dashed ? 0 : faded ? 0.25 : 0.9, strokeWeight: r.arrows && !sampled && !pending ? 5 : sel ? 6 : 4, clickable: true, zIndex: sel ? 8 : 5, ...(icons.length ? { icons: icons as unknown as google.maps.IconSequence[] } : {}) });
           // Click -> the nearer drawn piece (two consecutive vertices): its middle time lies inside exactly one recorded pair.
           pl.addListener("click", (e: google.maps.PolyMouseEvent) => {
             const cb = pickSegRef.current;
@@ -242,7 +263,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
           });
           objs.push(pl);
         };
-        for (const run of splitRuns(seg as (typeof seg[number] & { sampled?: boolean; break?: boolean })[], (at) => (r.colorOf ? r.colorOf(at) : r.color), !!r.hideSampled)) line(run.pts, run.color, run.sampled);
+        for (const run of splitRuns(seg as (typeof seg[number] & { sampled?: boolean; break?: boolean; pending?: boolean })[], (at) => (r.colorOf ? r.colorOf(at) : r.color), !!r.hideSampled)) line(run.pts, run.color, run.sampled, run.pending);
       }
       const end = (p: { lat: number; lng: number }, text: string) => new google.maps.Marker({ map, position: p, zIndex: 45, clickable: false, title: text === "S" ? (r.startTitle ?? `${r.label} · Start`) : (r.endTitle ?? `${r.label} · End`), icon: text === "S" ? START_ICON() : END_ICON(r.endTone ?? "stop") });
       // A recorded point with no line through it (alone between GPS gaps) still gets a small dot, so no accepted point is invisible.
@@ -367,11 +388,13 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     const seen = new Set<string>();
     for (const p of manual) {
       seen.add(p.id);
-      const sig = `${key(p.lat)}|${key(p.lng)}|${p.title}`;
+      const old = p.recent === false; // undefined (other screens) keeps the original look
+      const sig = `${key(p.lat)}|${key(p.lng)}|${p.title}|${old}`;
       const cur = manualObjs.current.get(p.id);
       if (cur?.sig === sig) continue;
       cur?.marker.setMap(null);
-      const marker = new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: 50, title: p.title, label: { text: "M", color: "#fff", fontSize: "10px", fontWeight: "700" }, icon: { path: "M 0,-11 11,0 0,11 -11,0 z", scale: 1, fillColor: "#7C3AED", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } });
+      // An older manual reading is history: smaller, faded and below the live markers, never styled as a current location.
+      const marker = new google.maps.Marker({ map, position: { lat: p.lat, lng: p.lng }, zIndex: old ? 22 : 50, title: p.title, label: { text: "M", color: "#fff", fontSize: old ? "9px" : "10px", fontWeight: "700" }, icon: { path: "M 0,-11 11,0 0,11 -11,0 z", scale: old ? 0.8 : 1, fillColor: old ? "#A78BFA" : "#7C3AED", fillOpacity: old ? 0.6 : 1, strokeColor: "#fff", strokeWeight: 2 } });
       manualObjs.current.set(p.id, { sig, marker });
     }
     for (const [id, v] of manualObjs.current) if (!seen.has(id)) { v.marker.setMap(null); manualObjs.current.delete(id); }
@@ -387,7 +410,8 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       const cur = stayObjs.current.get(s.id);
       if (cur?.sig === sig) continue;
       cur?.objs.forEach((o) => o.setMap(null));
-      const circle = new google.maps.Circle({ map, center: { lat: s.lat, lng: s.lng }, radius: s.radiusM, strokeColor: s.color, strokeOpacity: faded ? 0.3 : 0.8, strokeWeight: 1.5, fillColor: s.color, fillOpacity: faded ? 0.06 : 0.14, clickable: true, zIndex: 9 });
+      // Place-DETECTION radius, styled apart from a GPS accuracy circle: thin grey ring, almost no fill (see the map legend).
+      const circle = new google.maps.Circle({ map, center: { lat: s.lat, lng: s.lng }, radius: s.radiusM, strokeColor: STATIONARY_CIRCLE_STYLE.color, strokeOpacity: faded ? 0.25 : STATIONARY_CIRCLE_STYLE.strokeOpacity, strokeWeight: STATIONARY_CIRCLE_STYLE.strokeWeight, fillColor: STATIONARY_CIRCLE_STYLE.color, fillOpacity: faded ? 0.01 : STATIONARY_CIRCLE_STYLE.fillOpacity, clickable: true, zIndex: 9 });
       const marker = new google.maps.Marker({ map, position: { lat: s.lat, lng: s.lng }, zIndex: 35, title: s.title, label: { text: s.label, color: "#fff", fontSize: "10px", fontWeight: "700" }, icon: { path: "M -9,-9 9,-9 9,9 -9,9 z", scale: 1, fillColor: s.color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } });
       circle.addListener("click", () => pickers.current.onPickStationary?.(s.id));
       marker.addListener("click", () => pickers.current.onPickStationary?.(s.id));

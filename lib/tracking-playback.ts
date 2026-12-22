@@ -177,12 +177,13 @@ export const intervalsInScope = <I extends { from: string; to: string }>(interva
 
 /* ------------------------------------------------ estimated road route (presentation only) ------------------------------------------------ */
 
-export interface RoadSeg { fromAt: string; toAt: string; kind: "ROAD" | "UNRESOLVED" | "STATIONARY"; roadM: number | null; path: [number, number][] | null }
+export interface RoadSeg { fromAt: string; toAt: string; kind: "ROAD" | "UNRESOLVED" | "STATIONARY"; roadM: number | null; path: [number, number][] | null; /** Phase 2 display state (older servers: absent). */ state?: string }
 
 /** Two snapped road legs are drawn as ONE line only when they really meet (provider polylines are precise to about 1 m). */
 export const ROAD_JOIN_M = 2;
 /** A drawn vertex: `estimated` = provider road geometry, `sampled` = the straight chord ENDING here is sampled GPS, `break` = no line from the previous vertex. */
-export type DrawnFlags = { endAt?: string; estimated?: true; sampled?: true; break?: true };
+/** `pending` (Phase 2) = a recorded pair whose road route is still being generated: drawn amber dashed, never as a road and never hidden. */
+export type DrawnFlags = { endAt?: string; estimated?: true; sampled?: true; break?: true; pending?: true };
 
 /**
  * The line drawn in the Estimated Road Route view. Only ACCEPTED provider geometry is drawn solid, exactly as returned (first to last
@@ -193,11 +194,19 @@ export type DrawnFlags = { endAt?: string; estimated?: true; sampled?: true; bre
  * end point; the map hides it unless asked) that never touches a road line. Idle (stationary) pairs are not drawn (idle markers show them);
  * a GPS gap has no segment and is split by time. The recorded points stay the input: markers, popup and Cleaned / Raw GPS use them.
  */
-export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSeg[] | null | undefined): (P & DrawnFlags)[] {
+/**
+ * `opts.pendingAfter` (Phase 2, ISO): a pair the answer does not contain whose END is later than this (new readings after the answer was
+ * built) is `pending`, not an unmatched chord. Segments with state PENDING are `pending` too. FAILED / UNAVAILABLE stay `sampled` (hidden
+ * in road view = a visible gap; never a confirmed road).
+ */
+export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSeg[] | null | undefined, opts: { pendingAfter?: string | null } = {}): (P & DrawnFlags)[] {
   if (!segments || points.length < 2) return points; // an empty answer is still an answer: its pairs are sampled chords
   const pairKey = (x: string, y: string) => `${ms(x)}|${ms(y)}`;
   const byPair = new Map(segments.filter((s) => s.kind === "ROAD" && s.path && s.path.length >= 2).map((s) => [pairKey(s.fromAt, s.toAt), s]));
   const stationary = new Set(segments.filter((s) => s.kind === "STATIONARY").map((s) => pairKey(s.fromAt, s.toAt)));
+  const pending = new Set(segments.filter((s) => s.state === "PENDING").map((s) => pairKey(s.fromAt, s.toAt)));
+  const known = new Set(segments.map((s) => pairKey(s.fromAt, s.toAt)));
+  const after = opts.pendingAfter ? ms(opts.pendingAfter) : Infinity;
   const out: (P & DrawnFlags)[] = [];
   const last = () => out[out.length - 1];
   /** The recorded point `a` as the start of a chord (added once; never joined to a road line). */
@@ -224,6 +233,9 @@ export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSe
     } else if (stationary.has(key)) {
       rawStart(a);
       out.push({ ...b, break: true });
+    } else if (pending.has(key) || (!known.has(key) && ms(b.at) > after)) {
+      rawStart(a);
+      out.push({ ...b, pending: true });
     } else {
       rawStart(a);
       out.push({ ...b, sampled: true });
@@ -231,6 +243,9 @@ export function withRoadPath<P extends TrackPoint>(points: P[], segments: RoadSe
   }
   return out;
 }
+
+/** While a road route is being generated for a track that has no answer yet: every pair is provisional (amber dashed). */
+export const markPending = <P extends TrackPoint>(points: P[]): (P & DrawnFlags)[] => points.map((p, i) => (i ? { ...p, pending: true as const } : p));
 
 /** Playback with unmatched lines hidden: a sampled chord is not replayed as movement (the marker jumps, like across a gap). */
 export const hideSampledChords = <P extends TrackPoint & { sampled?: true; break?: true }>(points: P[]): P[] => points.map((p) => (p.sampled ? { ...p, sampled: undefined, break: true as const } : p));
@@ -291,19 +306,20 @@ export function segmentsOf<P extends { at: string }>(points: P[], gapMs: number)
  * With `hideSampled`, a sampled chord is left out and ENDS the polyline (the next starts at its far end): roads on either side are never joined.
  * A vertex with `break` (independently snapped leg, idle pair, start of a chord) also starts a new polyline: nothing is drawn up to it.
  */
-export function splitRuns<P extends { at: string; endAt?: string; sampled?: boolean; break?: boolean }>(seg: P[], colorAt: (at: string) => string, hideSampled: boolean) {
-  const out: { pts: P[]; color: string; sampled: boolean }[] = [];
+export function splitRuns<P extends { at: string; endAt?: string; sampled?: boolean; break?: boolean; pending?: boolean }>(seg: P[], colorAt: (at: string) => string, hideSampled: boolean) {
+  const out: { pts: P[]; color: string; sampled: boolean; pending: boolean }[] = [];
   if (seg.length < 2) return out;
-  const styleOf = (p: P) => ({ col: colorAt(p.endAt ?? p.at), sampled: !!p.sampled });
+  const styleOf = (p: P) => ({ col: colorAt(p.endAt ?? p.at), sampled: !!p.sampled, pending: !!p.pending });
+  const push = (pts: P[], st: ReturnType<typeof styleOf>) => out.push({ pts, color: st.col, sampled: st.sampled, pending: st.pending });
   let cur = [seg[0]!];
   let st = styleOf(seg[1]!);
   for (let i = 1; i < seg.length; i++) {
     const c = styleOf(seg[i]!);
-    if (seg[i]!.break || (hideSampled && c.sampled)) { if (cur.length > 1) out.push({ pts: cur, color: st.col, sampled: st.sampled }); cur = [seg[i]!]; st = i + 1 < seg.length ? styleOf(seg[i + 1]!) : c; continue; }
-    if (c.col !== st.col || c.sampled !== st.sampled) { out.push({ pts: cur, color: st.col, sampled: st.sampled }); cur = [seg[i - 1]!]; st = c; }
+    if (seg[i]!.break || (hideSampled && c.sampled)) { if (cur.length > 1) push(cur, st); cur = [seg[i]!]; st = i + 1 < seg.length ? styleOf(seg[i + 1]!) : c; continue; }
+    if (c.col !== st.col || c.sampled !== st.sampled || c.pending !== st.pending) { push(cur, st); cur = [seg[i - 1]!]; st = c; }
     cur.push(seg[i]!);
   }
-  if (cur.length > 1) out.push({ pts: cur, color: st.col, sampled: st.sampled });
+  if (cur.length > 1) push(cur, st);
   return out;
 }
 

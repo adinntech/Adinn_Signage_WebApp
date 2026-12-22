@@ -5,6 +5,7 @@ import { api, apiBlob, saveBlob } from "@/lib/api";
 import { answersScope, loadRoads, planTotals, ROAD_MAX_SESSIONS, ROAD_READ_OPTIONS, roadKey, type RoadPlan } from "@/lib/road-scope";
 import { qs } from "./common";
 import { isOpen, type CaptureRequestView } from "@/lib/capture-status";
+import type { RouteRequestView } from "@/lib/route-state";
 
 /**
  * Recce Sessions + live GPS tracking of ONE project (Recce Operations / Coordinator / Client Servicing read, Operations / Coordinator
@@ -125,6 +126,9 @@ export interface RoadSegment {
   basis?: "JOURNEY" | "DECLARED_MODE" | "ASSUMED" | "PUBLIC_TRANSPORT_ESTIMATE" | null;
   mode?: "TWO_WHEELER" | "DRIVE" | null;
   confidence?: "HIGH" | "ACCEPTABLE" | "LOW" | "REJECTED" | null; snapStartM?: number | null; snapEndM?: number | null; snapToleranceM?: number | null;
+  /** Phase 2 (older servers: absent). CONFIRMED = solid road; PENDING = amber dashed provisional; FAILED / UNAVAILABLE = a gap; STATIONARY = no line. */
+  state?: "CONFIRMED" | "PENDING" | "FAILED" | "UNAVAILABLE" | "STATIONARY";
+  segmentId?: string;
 }
 /** Estimated road route (presentation only, server-side road service; disabled = `enabled:false`). Never used for money. */
 export interface SessionRoadRoute {
@@ -136,6 +140,27 @@ export interface SessionRoadRoute {
   bikeBasis?: "JOURNEY" | "DECLARED_MODE" | "ASSUMED" | "PUBLIC_TRANSPORT_ESTIMATE" | "NONE";
   usage?: { day: string; requests: number; dailyBudget: number } | null;
   issue: string | null;
+  /** Phase 2 metadata of the build that produced this answer (older servers: absent). `coveredTo` = last recorded point it used. */
+  routeState?: { requestId: string; status: "COMPLETED" | "FAILED"; failureReason: string | null; retryCount: number; coveredTo: string | null; builtAt?: string | null };
+}
+/** REST recovery of the road-route generation state (metadata only). */
+export interface RoadRouteStateAnswer {
+  sessionId: string; enabled: boolean; generatedAt: string;
+  latest: RouteRequestView | null; lastCompletedAt: string | null; outstanding: RouteRequestView[]; recent: RouteRequestView[];
+}
+export const roadStateKey = (projectId: string, sessionId?: string) => (sessionId ? [KEY, "road-state", projectId, sessionId] : [KEY, "road-state", projectId]);
+/** At most ROAD_MAX_SESSIONS sessions; read on mount and after a socket reconnect (invalidated), never polled. */
+export function useRoadRouteStates(projectId: string, sessionIds: string[], enabled: boolean) {
+  const ids = sessionIds.slice(0, ROAD_MAX_SESSIONS);
+  const qs2 = useQueries({ queries: ids.map((id) => ({ queryKey: roadStateKey(projectId, id), queryFn: () => api<RoadRouteStateAnswer>(`${B(projectId)}/sessions/${id}/road-route/state`), enabled: enabled && !!projectId, staleTime: 60_000, retry: false, refetchOnWindowFocus: false })) });
+  const stamp = qs2.map((q) => q.dataUpdatedAt).join(",");
+  const idsKey = ids.join(",");
+  return useMemo(() => {
+    const m = new Map<string, RoadRouteStateAnswer>();
+    ids.forEach((id, i) => { const d = qs2[i]?.data; if (d && d.sessionId === id) m.set(id, d); });
+    return m;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey, stamp]);
 }
 /**
  * Label for the road view. Never "actual / exact / verified": it is an estimate between recorded samples. An assumed two-wheeler and a
@@ -195,13 +220,21 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
     for (const id of ids) { const r = qc.getQueryData<SessionRoadRoute>(roadKey(projectId, id, day)); if (r && r.enabled && answersScope(r, id, day)) answers.set(id, r); }
     return { ids, failed, loaded: [...answers.keys()], answers };
   };
+  /** Fresh road route for these sessions only (Phase 2: a new outstanding segment arrived). The same running request is shared. */
+  const reload = async (ids: string[]) => {
+    const failed = await loadRoads(qc, projectId, ids.slice(0, ROAD_MAX_SESSIONS), day, fetcher, true);
+    void qc.invalidateQueries({ queryKey: [KEY, "road-plan"] });
+    return failed;
+  };
   const targetIds = new Set(asked.map((t) => t.id));
   return {
-    data, whole, load, stamp,
+    data, whole, load, reload, stamp,
     loading: answers.some((a, i) => a.isFetching && targetIds.has(visible[i]!)),
     failed: answers.some((a, i) => a.isError && targetIds.has(visible[i]!)),
     /** The server has road estimation switched off. */
     disabled: plans.some((p) => p.data && !p.data.enabled),
+    /** The server has road estimation switched ON (known from the dry run of this selection). */
+    enabled: plans.some((p) => p.data?.enabled === true),
     loaded: asked.length - missing.length, asked: asked.length, overLimit: targets.length - asked.length,
     plan: { ready: missingPlans.length === missing.length, failed: plans.some((p) => p.isError), ...planTotals(missingPlans) },
     /** Upper bound of loading the whole selection again. */
@@ -283,6 +316,10 @@ export interface OverallSession {
   tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null };
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];
   analysis?: TrackAnalysis;
+  /** Readings of ANOTHER phone of the same login kept as raw history only (never route, distance, stationary or live location). Older servers: absent. */
+  otherDevicePoints?: number;
+  /** true = the phone that owns this session could not be established (older session, several phones): nothing was excluded; review needed. */
+  ownershipReview?: boolean;
 }
 export interface OverallRoute {
   project: { id: string; code: string; name: string };
@@ -293,6 +330,8 @@ export interface OverallRoute {
   sessions: OverallSession[];
   note: string;
 }
+/** Prefix of every overall-route query of a project (used by the tracking socket to reload after a reconnect). */
+export const overallRouteKey = (projectId: string) => [KEY, "overall", projectId] as const;
 /** Every session matching the filters (all pages), one route each. Keeps the previous answer while refreshing (no map flicker). */
 /** `poll`: undefined = refresh once a minute while a session is active, a number = that many ms, false = never. `enabled:false` sends nothing. `keep:false` never shows another query's data meanwhile (Live Track). */
 export const useOverallRoute = (projectId: string, f: SessionFilters, opts: { poll?: number | false; enabled?: boolean; keep?: boolean } = {}) => {
