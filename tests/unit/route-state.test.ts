@@ -61,6 +61,16 @@ test("outstanding batch: summary PENDING, refresh only for a NEW segment beyond 
   assert.equal(needsRefresh(v.event, v.outcome, null), false);
 });
 
+test("late (offline) batch: refresh only when it was opened after the shown answer was built; never for a duplicate", () => {
+  const st = applyRouteEvent(emptyRouteStates(P), ev({ requestId: "v1", status: "COMPLETED", at: "2026-12-22T05:00:00.000Z" }), screen).state;
+  const late = applyRouteEvent(st, { ...ev({ requestId: "rb_late", trigger: "BATCH", status: "PENDING", toAt: "2026-12-22T04:25:00.000Z", at: "2026-12-22T05:10:00.000Z" }), late: true }, screen);
+  assert.equal(late.event?.late, true);
+  assert.equal(needsRefresh(late.event, late.outcome, "2026-12-22T04:50:00.000Z", "2026-12-22T05:00:00.000Z"), true); // inside the range, but newer than the answer
+  assert.equal(needsRefresh(late.event, late.outcome, "2026-12-22T04:50:00.000Z", "2026-12-22T05:20:00.000Z"), false); // answer already includes it
+  assert.equal(needsRefresh(late.event, "DUPLICATE", null, null), false);
+  assert.equal(parseRouteEvent(ev({ requestId: "x", status: "PENDING" }))!.late, false); // older servers: absent = false
+});
+
 test("REST recovery after reconnect: fills what the socket missed, never overwrites a newer socket state", () => {
   let st = emptyRouteStates(P);
   st = applyRouteEvent(st, ev({ requestId: "r3", status: "COMPLETED", at: "2026-12-22T05:10:00.000Z" }), screen).state;

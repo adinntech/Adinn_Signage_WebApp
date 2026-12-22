@@ -15,6 +15,8 @@ export type RouteTrigger = "VIEW" | "BATCH" | "SESSION_END";
 export interface RouteRequestView {
   requestId: string; projectId: string; sessionId: string; trigger: RouteTrigger; scope: string; status: RouteStatus;
   fromAt: string | null; toAt: string | null; inputPoints: number; retryCount: number; failureReason: string | null; resolvedBy: string | null; at: string;
+  /** A batch of late (offline) readings inside an already batched range (older servers: absent = false). */
+  late?: boolean;
 }
 export interface SessionRouteState { requests: Record<string, RouteRequestView> }
 export interface RouteStates { projectId: string; seen: string[]; sessions: Record<string, SessionRouteState> }
@@ -35,7 +37,7 @@ export function parseRouteEvent(raw: unknown): RouteRequestView | null {
   if (!STATUSES.includes(r.status as RouteStatus) || !TRIGGERS.includes(r.trigger as RouteTrigger)) return null;
   const num = (k: string) => (typeof r[k] === "number" && Number.isFinite(r[k]) ? (r[k] as number) : 0);
   return { requestId, projectId, sessionId, trigger: r.trigger as RouteTrigger, scope: str("scope") ?? "ALL", status: r.status as RouteStatus,
-    fromAt: iso(r.fromAt), toAt: iso(r.toAt), inputPoints: num("inputPoints"), retryCount: num("retryCount"), failureReason: str("failureReason"), resolvedBy: str("resolvedBy"), at };
+    fromAt: iso(r.fromAt), toAt: iso(r.toAt), inputPoints: num("inputPoints"), retryCount: num("retryCount"), failureReason: str("failureReason"), resolvedBy: str("resolvedBy"), at, late: r.late === true };
 }
 
 /** Would `next` replace `cur` for the same request? Final states win over PENDING; between equals the later time wins. */
@@ -100,7 +102,9 @@ export function routeSummary(state: RouteStates, sessionId: string): RouteSummar
  * PENDING) that the shown answer does not already cover. A VIEW event is the result of a fetch (never triggers another one), so a
  * page cannot loop; the caller still limits how often it asks.
  */
-export function needsRefresh(e: RouteRequestView | null, outcome: RouteOutcome, coveredTo: string | null) {
+export function needsRefresh(e: RouteRequestView | null, outcome: RouteOutcome, coveredTo: string | null, builtAt: string | null = null) {
   if (!e || outcome !== "ACCEPTED" || e.trigger === "VIEW" || e.status !== "PENDING") return false;
+  // A LATE batch lies inside the shown range: it matters only when it was opened after the shown answer was built.
+  if (e.late) return !builtAt || ms(e.at) > ms(builtAt);
   return !coveredTo || ms(e.toAt) > ms(coveredTo);
 }

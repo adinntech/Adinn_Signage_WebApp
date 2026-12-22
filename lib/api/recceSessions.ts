@@ -141,7 +141,7 @@ export interface SessionRoadRoute {
   usage?: { day: string; requests: number; dailyBudget: number } | null;
   issue: string | null;
   /** Phase 2 metadata of the build that produced this answer (older servers: absent). `coveredTo` = last recorded point it used. */
-  routeState?: { requestId: string; status: "COMPLETED" | "FAILED"; failureReason: string | null; retryCount: number; coveredTo: string | null };
+  routeState?: { requestId: string; status: "COMPLETED" | "FAILED"; failureReason: string | null; retryCount: number; coveredTo: string | null; builtAt?: string | null };
 }
 /** REST recovery of the road-route generation state (metadata only). */
 export interface RoadRouteStateAnswer {

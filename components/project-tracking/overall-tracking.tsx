@@ -168,7 +168,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     return m;
   }, [cached, whole, shown, dayKey, liveOn, autoRoad]);
   const outdated = useMemo(() => roadView && inScope.some((s) => { const r = roadData.get(s.id); const pts = drawn(s); return !!r && roadOutdated(scopeRuns(pts, dayKey).flat(), pts[0]?.at, r); }), [roadView, inScope, roadData, dayKey, drawn]);
-  const coveredTo = useCallback((id: string) => roadData.get(id)?.routeState?.coveredTo ?? null, [roadData]);
+  const coveredTo = useCallback((id: string) => { const rs = roadData.get(id)?.routeState; return { coveredTo: rs?.coveredTo ?? null, builtAt: rs?.builtAt ?? null }; }, [roadData]);
   const lastRefresh = useRef(new Map<string, number>());
   const refreshRef = useRef<(id: string) => void>(() => undefined);
   const onOutstanding = useCallback((id: string) => refreshRef.current(id), []);

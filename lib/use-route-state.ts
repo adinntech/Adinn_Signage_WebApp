@@ -13,7 +13,7 @@ import "@/lib/use-tracking-socket"; // registers the socket factory (setTracking
  * `onOutstanding(sessionId, event)` is called for a NEW outstanding segment (the caller decides whether to fetch a fresh road route).
  * `enabled:false` opens nothing and reads nothing.
  */
-export function useRouteState(projectId: string, sessionIds: string[], enabled: boolean, coveredTo: (sessionId: string) => string | null, onOutstanding: (sessionId: string, e: RouteRequestView) => void) {
+export function useRouteState(projectId: string, sessionIds: string[], enabled: boolean, coveredTo: (sessionId: string) => { coveredTo: string | null; builtAt: string | null }, onOutstanding: (sessionId: string, e: RouteRequestView) => void) {
   const qc = useQueryClient();
   const rest = useRoadRouteStates(projectId, sessionIds, enabled);
   const [sock, setSock] = useState<RouteStates>(() => emptyRouteStates(projectId));
@@ -36,7 +36,8 @@ export function useRouteState(projectId: string, sessionIds: string[], enabled: 
         if (r.state === live.current) return;
         live.current = r.state;
         setSock(r.state);
-        if (r.event && needsRefresh(r.event, r.outcome, cb.current.coveredTo(r.event.sessionId))) cb.current.onOutstanding(r.event.sessionId, r.event);
+        const shown = r.event ? cb.current.coveredTo(r.event.sessionId) : null;
+        if (r.event && shown && needsRefresh(r.event, r.outcome, shown.coveredTo, shown.builtAt)) cb.current.onOutstanding(r.event.sessionId, r.event);
       },
       onRecovered: () => void qc.invalidateQueries({ queryKey: roadStateKey(projectId) }), // REST recovery after a reconnect
     });
