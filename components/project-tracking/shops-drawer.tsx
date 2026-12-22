@@ -1,11 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Layers, Store } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Layers, RotateCcw, Search, Store } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useApprovalView } from "./approval-view";
-import { useTrackingShops, type TrackMember, type TrackShopFilters } from "@/lib/api/projectTracking";
+import { useClientBoards, useTrackingShops, type TrackMember, type TrackShop, type TrackShopFilters } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { ShopPanel } from "./shop-panel";
 import { RED, STATUS } from "./ui";
@@ -14,8 +16,31 @@ const STATS = [
   { label: "Assigned", key: "assigned", Icon: Layers, color: "#2563EB", bg: "#EFF6FF", ring: "#DBEAFE" },
   { label: "Completed", key: "completed", Icon: CircleCheck, color: "#16A34A", bg: "#F0FDF4", ring: "#DCFCE7" },
   { label: "Pending", key: "pending", Icon: Clock, color: "#D97706", bg: "#FFFBEB", ring: "#FEF3C7" },
-  { label: "Rejected", key: "rejected", Icon: CircleX, color: "#DC2626", bg: "#FEF2F2", ring: "#FEE2E2" },
+  { label: "Rework", key: "rejected", Icon: CircleX, color: "#DC2626", bg: "#FEF2F2", ring: "#FEE2E2" },
 ] as const;
+
+// 2026-12-22: member drawer filter. All boards: shop status + client decision; Client approved: as-is / resized; Operations approved: search only.
+type ClientTally = { approved: number; rejected: number; resized: number };
+const ALL_OPTS = [
+  ["", "All shops"], ["completed", "Completed"], ["pending", "Pending (all)"], ["review", "Yet to review"], ["notstarted", "Not started / in progress"],
+  ["rework", "Rework / rejected"], ["c_approved", "Client approved"], ["c_rejected", "Client rejected"], ["c_resized", "Client size changed"],
+] as const;
+const CLIENT_OPTS = [["", "All client approved"], ["c_asis", "Approved as-is"], ["c_resized", "Size changed"]] as const;
+const KPI_FILTER: Record<string, string> = { assigned: "", completed: "completed", pending: "pending", rejected: "rework" };
+function matchStatus(s: TrackShop, st: string, c: ClientTally | undefined) {
+  switch (st) {
+    case "completed": return s.status === "COMPLETED";
+    case "pending": return s.status !== "COMPLETED" && s.status !== "REWORK" && s.status !== "REJECTED";
+    case "review": return s.status === "SUBMITTED";
+    case "notstarted": return s.status === "NOT_STARTED" || s.status === "IN_PROGRESS";
+    case "rework": return s.status === "REWORK" || s.status === "REJECTED";
+    case "c_approved": return !!c?.approved;
+    case "c_rejected": return !!c?.rejected;
+    case "c_resized": return !!c?.resized;
+    case "c_asis": return !!c && c.approved > c.resized;
+    default: return true;
+  }
+}
 
 export type DrawerTarget = { kind: "member"; member: TrackMember } | { kind: "shop"; siteId: string; siteCode: string | null };
 
@@ -31,7 +56,20 @@ export function ShopsDrawer({ projectId, target, onClose }: { projectId: string;
     ? { ...(member.channel === "VENDOR" ? { vendor: member.id } : { staff: member.id }), ...(view && view !== "all" ? { view } : {}), page: 1, limit: 100 }
     : { q: target.kind === "shop" ? (target.siteCode ?? undefined) : undefined, page: 1, limit: 20 };
   const q = useTrackingShops(projectId, filter);
-  const list = (q.data?.items ?? []).filter((s) => member || target.kind !== "shop" || s.siteId === target.siteId);
+  const all = (q.data?.items ?? []).filter((s) => member || target.kind !== "shop" || s.siteId === target.siteId);
+  // Client decisions per shop (approved / rejected / resized boards), for the member filter and the tab marks.
+  const cq = useClientBoards(member ? projectId : null);
+  const tally = new Map<string, ClientTally>((cq.data?.shops ?? []).map((s) => [s.siteId, { approved: s.units.filter((u) => u.status === "APPROVED").length, rejected: s.units.filter((u) => u.status === "REJECTED").length, resized: s.units.filter((u) => u.resized).length }]));
+  const v = view ?? "all";
+  const [flt, setFlt] = useState({ view: v, q: "", st: "" });
+  const f = flt.view === v ? flt : { view: v, q: "", st: "" }; // a new Approval view starts clean
+  const setF = (p: Partial<{ q: string; st: string }>) => setFlt({ ...f, ...p });
+  const reset = () => setFlt({ view: v, q: "", st: "" });
+  const term = f.q.trim().toLowerCase();
+  const list = member ? all.filter((s) => (!term || [s.shopName, s.dealerName, s.siteCode].some((x) => x?.toLowerCase().includes(term))) && matchStatus(s, v === "team" ? "" : f.st, tally.get(s.siteId))) : all;
+  const filtered = !!term || (v !== "team" && !!f.st);
+  const opts = v === "client" ? CLIENT_OPTS : ALL_OPTS;
+  const ct = v === "client" ? all.reduce((a, s) => { const c = tally.get(s.siteId); if (c) { a.approved += c.approved; a.rejected += c.rejected; a.resized += c.resized; } return a; }, { approved: 0, rejected: 0, resized: 0 }) : null;
   const [picked, setPicked] = useState<string | null>(target.kind === "shop" ? target.siteId : null);
   const idx = Math.max(0, list.findIndex((s) => s.siteId === picked));
   const shop = list[idx];
@@ -58,19 +96,47 @@ export function ShopsDrawer({ projectId, target, onClose }: { projectId: string;
         <div className="mb-4 rounded-2xl border border-[#EEF0F3] bg-white p-3 shadow-sm">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {STATS.map(({ label, key, Icon, color: c, bg, ring }) => (
-              <div key={label} className="flex items-center gap-3 rounded-xl px-4 py-3" style={{ background: bg }}>
+              <button
+                key={label}
+                type="button"
+                onClick={() => setF({ st: v === "all" ? KPI_FILTER[key] : "" })}
+                title={v === "all" ? `Show ${label.toLowerCase()} shops` : undefined}
+                className={cn("flex items-center gap-3 rounded-xl px-4 py-3 text-left transition-shadow hover:shadow-md", v === "all" && key !== "assigned" && f.st === KPI_FILTER[key] && "ring-2")}
+                style={{ background: bg, ["--tw-ring-color" as string]: c }}
+              >
                 <span className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: ring }}><Icon className="size-5" style={{ color: c }} aria-hidden /></span>
                 <span className="min-w-0">
                   <span className="block text-2xl font-bold leading-7 tabular-nums" style={{ color: key === "assigned" ? "#111827" : c }}>{member[key]}</span>
                   <span className="block text-sm text-[#6B7280]">{label}</span>
                 </span>
-              </div>
+              </button>
             ))}
           </div>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#9CA3AF]" aria-hidden />
+              <Input aria-label="Search shops" value={f.q} onChange={(e) => setF({ q: e.target.value })} placeholder="Search shop name or code…" className="pl-9" />
+            </div>
+            {v !== "team" && (
+              <div className="sm:w-64">
+                <Select aria-label="Shop status" value={f.st} onChange={(e) => setF({ st: e.target.value })}>
+                  {opts.map(([val, text]) => <option key={val} value={val}>{text}</option>)}
+                </Select>
+              </div>
+            )}
+            <button type="button" onClick={reset} disabled={!filtered} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] hover:bg-[#F9FAFB] disabled:opacity-40"><RotateCcw className="size-4" aria-hidden />Reset</button>
+            <span className="shrink-0 text-sm tabular-nums text-[#6B7280]">{list.length} of {all.length} shops</span>
+          </div>
+          {ct && <p className="mt-2 text-xs text-[#4B5563]">Client: <b className="text-[#047857]">{ct.approved} approved</b> · <b className="text-[#C2410C]">{ct.resized} resized</b> · <b className="text-[#B91C1C]">{ct.rejected} rejected</b> boards</p>}
         </div>
       )}
 
-      {q.isPending ? <RowsSkeleton rows={4} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the shops" /> : list.length === 0 ? <EmptyState icon={Store} title="No shops found" /> : (
+      {q.isPending ? <RowsSkeleton rows={4} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the shops" /> : all.length === 0 ? <EmptyState icon={Store} title="No shops found" /> : list.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#E5E7EB] bg-white p-8 text-center">
+          <p className="text-sm font-medium text-[#374151]">No shops match this filter</p>
+          <button type="button" onClick={reset} className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] hover:bg-[#F9FAFB]"><RotateCcw className="size-4" aria-hidden />Reset</button>
+        </div>
+      ) : (
         <>
           {/* 2026-12-22: a vendor / staff member with one shop also gets its shop tab (the shop name). */}
           {(list.length > 1 || !!member) && (
@@ -93,6 +159,8 @@ export function ShopsDrawer({ projectId, target, onClose }: { projectId: string;
                     >
                       <span className="size-2 rounded-full" style={{ background: active ? "#fff" : STATUS[s.status].color }} aria-hidden />
                       <span className="max-w-44 truncate font-medium">{s.dealerName || s.shopName || s.siteCode}</span>
+                      {s.boards?.total ? <span className={cn("text-xs tabular-nums", active ? "text-white/80" : "text-[#6B7280]")} title="Approved boards / total boards">{v === "client" ? s.boards.client : s.boards.team}/{s.boards.total}</span> : null}
+                      {!!tally.get(s.siteId)?.resized && <span className={cn("rounded-full px-1.5 text-[10px] font-bold", active ? "bg-white/20 text-white" : "bg-[#FFF7ED] text-[#C2410C]")}>Resized</span>}
                     </button>
                   );
                 })}
