@@ -9,6 +9,9 @@ import { allUnits, DecisionChip, nameHasSide, UnitBadge, unitName } from "@/comp
 import { errorMessage } from "@/lib/api";
 import { openSubmissionReport, submissionReportUrl, useSubmissionReports, type RecceReport, type Workspace } from "@/lib/api/recceReview";
 import { fmtAt, RED } from "./ui";
+import { useApprovalView } from "./approval-view";
+import { clientUnitKey } from "./client-approval";
+import { useClientBoards } from "@/lib/api/projectTracking";
 
 /** Shop Information extras of Recce Tracking: the units summary, the sales manager contact and the report PDFs the phone made (all read only). */
 
@@ -17,13 +20,18 @@ const shortName = (n: string) => n.replace(/\s*\(.*\)\s*$/, "").trim() || n;
 
 /** Compact card per unit: board, side + unit number, version, OPS / CS decision and status, with an approval progress bar. */
 export function UnitsSummary({ w }: { w: Workspace }) {
-  const units = allUnits(w);
+  // 2026-12-22: Approval view: team = units approved by Operations / CS, client = units the client approved.
+  const view = useApprovalView();
+  const clientQ = useClientBoards(view === "client" && w.shop?.id ? w.project.id : null);
+  const clientOk = (bk: string, fk?: string | null) => clientQ.data?.shops.find((s) => s.siteId === w.shop?.id)?.units.find((u) => u.key === clientUnitKey(bk, fk))?.status === "APPROVED";
+  const every = allUnits(w);
+  const units = view === "team" ? every.filter((x) => x.unit.status === "APPROVED") : view === "client" ? every.filter((x) => clientOk(x.board.key, x.unit.fieldKey)) : every;
   const approved = units.filter((x) => x.unit.status === "APPROVED").length;
   const pct = units.length ? Math.round((approved / units.length) * 100) : 0;
   return (
     <section className="rounded-2xl border border-[#EEF0F3] bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-base font-bold text-[#111827]"><Layers className="size-4" style={{ color: RED }} aria-hidden />Units{units.length ? ` · ${approved} of ${units.length} approved` : ""}</h3>
+        <h3 className="flex items-center gap-2 text-base font-bold text-[#111827]"><Layers className="size-4" style={{ color: RED }} aria-hidden />Units{view === "client" || view === "team" ? ` · ${units.length} of ${every.length} ${view === "client" ? "client" : "Operations"} approved` : units.length ? ` · ${approved} of ${units.length} approved` : ""}</h3>
         {units.length > 0 && <span className="text-xs font-semibold text-[#6B7280]">{pct}%</span>}
       </div>
       {units.length > 0 && (
@@ -31,7 +39,7 @@ export function UnitsSummary({ w }: { w: Workspace }) {
           <div className="h-full rounded-full bg-[#16A34A] transition-[width]" style={{ width: `${pct}%` }} />
         </div>
       )}
-      {!units.length ? <p className="mt-2 text-xs text-[#6B7280]">No units submitted yet.</p> : (
+      {!units.length ? <p className="mt-2 text-xs text-[#6B7280]">{every.length ? `No ${view === "client" ? "client-approved" : "Operations-approved"} units in this shop.` : "No units submitted yet."}</p> : (
         <ul className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {units.map(({ board, unit }) => {
             const reviews = unit.versions.at(-1)?.reviews ?? [];

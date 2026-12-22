@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
+import { useApprovalView } from "./approval-view";
 import { isRefusalApproved, useTrackingShops, type TrackingOverview, type TrackShop, type TrackShopFilters, type TrackStatus } from "@/lib/api/projectTracking";
 import { cn } from "@/lib/utils";
 import { fmtAt, STATUS, StatusBadge } from "./ui";
@@ -30,7 +31,11 @@ export function ShopsTable({ data, preset, onOpen }: { data: TrackingOverview; p
     const t = setTimeout(() => setF((x) => (x.q === (text.trim() || undefined) ? x : { ...x, q: text.trim() || undefined, page: 1 })), 300);
     return () => clearTimeout(t);
   }, [text]);
-  const q = useTrackingShops(data.project.id, f);
+  // 2026-12-22: the Approval view filters the Shop Details list (not the Approvals tab, which has a preset).
+  const view = useApprovalView();
+  const v = !preset && view && view !== "all" ? view : undefined;
+  useEffect(() => setF((x) => (x.page === 1 ? x : { ...x, page: 1 })), [v]);
+  const q = useTrackingShops(data.project.id, v ? { ...f, view: v } : f);
   const set = (p: Partial<TrackShopFilters>) => setF((x) => ({ ...x, ...p, page: 1 }));
   const dirty = !!text || JSON.stringify({ ...f, q: undefined }) !== JSON.stringify({ ...start, q: undefined });
   const th = "bg-[#F9FAFB] px-3 py-2.5 text-left text-xs font-semibold text-[#4B5563] whitespace-nowrap";
@@ -75,7 +80,7 @@ export function ShopsTable({ data, preset, onOpen }: { data: TrackingOverview; p
           <div className={cn("max-h-[62vh] overflow-auto rounded-xl border border-[#EEF0F3]", q.isFetching && "opacity-70")}>
             <table className="w-full min-w-[980px] text-sm">
               <thead className="sticky top-0 z-[1]">
-                <tr><th className={th}>S.No</th><th className={th}>Shop</th><th className={th}>Location</th><th className={th}>Allocated to</th><th className={th}>Status</th><th className={th}>Photos</th><th className={th}>Submitted</th><th className={th}>CS Approval</th><th className={th}><span className="sr-only">Action</span></th></tr>
+                <tr><th className={th}>S.No</th><th className={th}>Shop</th><th className={th}>Location</th><th className={th}>Allocated to</th><th className={th}>Status</th><th className={th}>Photos</th><th className={th}>Boards</th><th className={th}>Submitted</th><th className={th}>CS Approval</th><th className={th}><span className="sr-only">Action</span></th></tr>
               </thead>
               <tbody className="divide-y divide-[#F3F4F6]">
                 {q.data.items.map((s, i) => (
@@ -86,6 +91,7 @@ export function ShopsTable({ data, preset, onOpen }: { data: TrackingOverview; p
                     <td className="px-3 py-2.5"><span className="block text-[#111827]">{s.team ?? "-"}</span><span className="text-xs text-[#6B7280]">{s.channel === "VENDOR" ? "Vendor" : s.channel === "IN_HOUSE" ? "In-house" : "Not allocated"}</span></td>
                     <td className="px-3 py-2.5">{/* An approved latest refusal replaces the recce status (no contradictory In Progress badge). */}{!isRefusalApproved(s) && <StatusBadge status={s.status} />}{!isRefusalApproved(s) && s.version > 1 && <span className="ml-1 text-[11px] font-semibold text-[#6B7280]">V{s.version}</span>}{s.contact?.required && s.contact.status !== "CONTACT_CONFIRMED" && <span className="mt-1 block" title={s.contact.latestHoldReason?.label ?? undefined}><ContactBadge status={s.contact.status} /></span>}{s.refusal && <span className={cn("block", !isRefusalApproved(s) && "mt-1")} title={s.refusal.reasonLabel}><RefusalBadge status={s.refusal.status} /></span>}</td>
                     <td className="px-3 py-2.5 tabular-nums text-[#374151]">{s.version ? `${s.photoCount}${s.expectedPhotos ? ` / ${s.expectedPhotos}` : ""}` : "-"}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs">{s.boards?.total ? (v === "client" ? <span className="font-semibold text-[#047857]">{s.boards.client} of {s.boards.total} client approved</span> : v === "team" ? <span className="font-semibold text-[#047857]">{s.boards.team} of {s.boards.total} Ops approved</span> : <span className="text-[#374151]">{s.boards.team} / {s.boards.total} Ops · {s.boards.client} client</span>) : "-"}</td>
                     <td className="px-3 py-2.5 text-xs text-[#374151]">{fmtAt(s.submittedAt)}</td>
                     <td className="px-3 py-2.5">{s.cs ? <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", DECISION[s.cs.decision]?.cls)}>{DECISION[s.cs.decision]?.label ?? s.cs.decision}</span> : <span className="text-xs text-[#9CA3AF]">-</span>}</td>
                     <td className="px-3 py-2.5 text-right"><button type="button" onClick={(e) => { e.stopPropagation(); onOpen(s); }} className="rounded-lg border border-[#E5E7EB] px-2.5 py-1 text-xs font-semibold text-[#111827] hover:bg-white">Open</button></td>

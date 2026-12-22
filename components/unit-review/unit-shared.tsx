@@ -1,4 +1,5 @@
 import type { ReviewBoard, ReviewUnit, UnitReviewEntry, UnitStatus, Workspace } from "@/lib/api/recceReview";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /** What the unit review needs from a review workspace (Recce Review and Project Approval both send it). */
@@ -7,6 +8,7 @@ export type UnitWs = Pick<Workspace, "id" | "status" | "me" | "project" | "categ
 };
 
 const REVIEWABLE = ["SUBMITTED", "UNDER_REVIEW"];
+const STAGE_NAME: Record<string, string> = { OPS: "Operations", CS: "Client Servicing" };
 
 /** Display only: "DS-01" → "Double Side - 01", "SS-01" → "Single Side - 01". Other ids stay as they are; the stored id never changes. */
 export const unitName = (u: Pick<ReviewUnit, "unitId" | "key" | "unitNo">) => {
@@ -60,16 +62,16 @@ export const canRevert = (w: UnitWs, u: ReviewUnit) => !!w.me.stage && !w.projec
  * Who decided the unit, as stored: "CS Approved · Approved by Vignesh · 28 Nov 2026, 12:34 PM". Nothing for a unit still
  * waiting (its status badge says Yet to Review). Same for CS and OPS logins.
  */
-export function ReviewerInfo({ unit, compact, className }: { unit: ReviewUnit; compact?: boolean; className?: string }) {
+export function ReviewerInfo({ unit, compact, className, tags }: { unit: ReviewUnit; compact?: boolean; className?: string; /** 2026-12-22: chips shown on the same line as the decision (e.g. the client answer). */ tags?: ReactNode }) {
   const r = latestDecision(unit);
-  if (!r) return null;
+  if (!r) return tags ? <span className={cn("flex flex-wrap items-center gap-1", className)}>{tags}</span> : null;
   const verb = VERB[r.decision]!;
   const who = personName(r.reviewer) ?? "Not recorded";
   return (
     <span className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#6B7280]", className)}>
-      <DecisionChip stage={r.stage} decision={r.decision} />
+      <span className="flex flex-wrap items-center gap-1"><DecisionChip stage={r.stage} decision={r.decision} />{tags}</span>
       {compact ? (
-        <span className="min-w-0 break-words">{who} · {fmtIst(r.decidedAt)}</span>
+        <span className={cn("min-w-0 break-words", tags && "basis-full")}>{who} · {fmtIst(r.decidedAt)}</span>
       ) : (
         <>
           <span><span className="font-medium text-[#374151]">{verb} by:</span> {who}</span>
@@ -90,6 +92,7 @@ export function UnitBadge({ status, className }: { status: UnitStatus; className
 }
 export function DecisionChip({ stage, decision }: { stage: string; decision: string }) {
   const d = DECISION_LOOK[decision] ?? DECISION_LOOK.PENDING!;
-  return <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-bold", d.cls)}>{stage} {d.label}</span>;
+  // 2026-12-22: full stage names (Operations / Client Servicing) instead of OPS / CS.
+  return <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-bold", d.cls)}>{STAGE_NAME[stage] ?? stage} {d.label}</span>;
 }
 export const fmtAt = (d?: string | null) => (d ? new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "-");
