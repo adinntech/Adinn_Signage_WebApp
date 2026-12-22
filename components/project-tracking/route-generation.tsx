@@ -1,6 +1,6 @@
 "use client";
 
-import type { RouteSummary } from "@/lib/route-state";
+import { jobsWaiting, type JobFinalization, type RouteJobs, type RouteSummary } from "@/lib/route-state";
 import { fmtAt } from "./ui";
 
 /** Road-route generation status text (server state only; never a guess from the screen). */
@@ -46,6 +46,35 @@ export function RouteGenerationStatus({ rows }: { rows: { id: string; label: str
           </p>
         ))}
       </div>
+    </div>
+  );
+}
+
+const FINALIZATION_TEXT: Record<JobFinalization, string> = { SESSION_ACTIVE: "Session active", FINALIZING: "Finalizing", FINALIZED: "Finalized" };
+
+/**
+ * Stage 4 route-job queue (metadata only). Shown whenever the server has route jobs on, also with the paid road service OFF: the map then
+ * keeps the raw / cleaned GPS trail. Counts never mean a stored road route.
+ */
+export function RouteJobStatus({ rows }: { rows: { id: string; label: string; j: RouteJobs }[] }) {
+  if (!rows.length) return null;
+  return (
+    <div className="rounded-2xl border border-[#EEF0F3] bg-white p-3 text-xs text-[#374151] shadow-sm" role="status" aria-label="Route batch status">
+      <p className="mb-1 text-sm font-semibold text-[#102449]">Route batch status</p>
+      <div className="space-y-1">
+        {rows.map(({ id, label, j }) => (
+          <p key={id} className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-[#111827]">{label}</span>
+            <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 text-[11px] font-semibold text-[#4B5563]">{FINALIZATION_TEXT[j.finalization]}</span>
+            <span className={jobsWaiting(j) ? "text-[#B45309]" : undefined}>Pending: {jobsWaiting(j)}</span>
+            <span className={j.failed ? "text-[#B91C1C]" : undefined}>Failed: {j.failed}</span>
+            <span>Prepared: {j.ready + j.finalized}</span>
+            <span>Last processed: {j.lastProcessedAt ? `${fmtAt(j.lastProcessedAt)} IST` : "—"}</span>
+            <span>Last route request: {j.lastRequestAt ? `${fmtAt(j.lastRequestAt)} IST` : "—"}</span>
+          </p>
+        ))}
+      </div>
+      <p className="mt-1 text-[11px] text-[#6B7280]">Prepared batches hold GPS references only; the map shows the recorded GPS trail until a road route is loaded.</p>
     </div>
   );
 }

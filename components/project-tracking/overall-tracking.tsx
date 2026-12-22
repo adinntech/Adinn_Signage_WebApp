@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
-import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
+import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadRouteStates, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
 import { shopPinColor } from "@/lib/shop-visit";
@@ -32,7 +32,8 @@ import { LocationStatusPanel, type LocationRow } from "./location-status";
 import { liveMetaOf, mergeLive, referenceTime } from "@/lib/tracking-live";
 import { useTrackingSocket } from "@/lib/use-tracking-socket";
 import { useRouteState } from "@/lib/use-route-state";
-import { RouteGenerationStatus } from "./route-generation";
+import { RouteGenerationStatus, RouteJobStatus } from "./route-generation";
+import { parseRouteJobs } from "@/lib/route-state";
 
 /** Twelve distinguishable colours; with the dashed variant that makes 24 styles. Picked from the session id: never changes on refresh. */
 const PALETTE = ["#2563EB", "#16A34A", "#F97316", "#9333EA", "#DB2777", "#0D9488", "#CA8A04", "#4F46E5", "#DC2626", "#0891B2", "#65A30D", "#7C2D12"];
@@ -174,6 +175,8 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const onOutstanding = useCallback((id: string) => refreshRef.current(id), []);
   const routeIds = useMemo(() => inScopeIds.slice(0, 12), [inScopeIds]);
   const routeGen = useRouteState(projectId, routeIds, road.enabled && !liveOn, coveredTo, onOutstanding);
+  // Stage 4 route-job metadata: the same REST state read (shared query key, never polled, never a road request), also with road routing OFF.
+  const jobStates = useRoadRouteStates(projectId, routeIds, !liveOn);
   const cov = useMemo(() => scopeCoverage(inScope.flatMap((s) => { const r = roadData.get(s.id); return r ? [{ segments: r.segments, gaps: r.gaps }] : []; }), dayKey), [inScope, roadData, dayKey]);
 
   // Colours: one per person + session + IST day over ALL loaded sessions (not only the selection), kept for the life of the page.
@@ -566,6 +569,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         ) : null}
         {entries.length && !liveOn ? <LoadedRoutes rows={entries} map={gmap} resetKey={resetKey} focusId={focusId} onFocus={pickEntry} /> : null}
         {road.enabled && !liveOn && inScope.length ? <RouteGenerationStatus rows={inScope.slice(0, 12).map((s) => ({ id: s.id, label: labelOf(s), r: routeGen.summaries.get(s.id) ?? { status: "NONE", latest: null, lastCompletedAt: null, outstanding: [] } }))} /> : null}
+        {!liveOn ? <RouteJobStatus rows={inScope.slice(0, 12).flatMap((s) => { const j = parseRouteJobs(jobStates.get(s.id)); return j ? [{ id: s.id, label: labelOf(s), j }] : []; })} /> : null}
         {inScope.length && !liveOn ? <CoverageStatus road={road} cov={cov} scope={`${scopeText} · ${inScope.length} session${inScope.length === 1 ? "" : "s"}`} outdated={outdated} perPerson={multi} sampledOnly={road.disabled}
           note={thinnedLoaded ? "Long sessions are drawn with fewer points than recorded; road coverage counts every matched pair, so the drawn road can be shorter than the matched coverage." : null} /> : null}
       </div>}

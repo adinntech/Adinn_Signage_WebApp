@@ -108,3 +108,27 @@ export function needsRefresh(e: RouteRequestView | null, outcome: RouteOutcome, 
   if (e.late) return !builtAt || ms(e.at) > ms(builtAt);
   return !coveredTo || ms(e.toAt) > ms(coveredTo);
 }
+
+/**
+ * Stage 4 (Option 1): route-job queue metadata of one session, from `GET .../road-route/state` (`jobsEnabled` + `jobs`). Counts and times
+ * only: a READY / FINALIZED job means its trusted GPS batch is prepared, NEVER that road geometry is stored (geometry is fetched fresh only
+ * when an authorised map view asks for it). Older servers send no `jobs` -> null (nothing shown).
+ */
+export type JobFinalization = "SESSION_ACTIVE" | "FINALIZING" | "FINALIZED";
+export interface RouteJobs {
+  pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number;
+  lastProcessedAt: string | null; lastRequestAt: string | null; finalization: JobFinalization;
+}
+const FINALIZATIONS: JobFinalization[] = ["SESSION_ACTIVE", "FINALIZING", "FINALIZED"];
+export function parseRouteJobs(answer: unknown): RouteJobs | null {
+  if (!answer || typeof answer !== "object") return null;
+  const a = answer as Record<string, unknown>;
+  if (a.jobsEnabled !== true || !a.jobs || typeof a.jobs !== "object") return null;
+  const j = a.jobs as Record<string, unknown>;
+  const n = (k: string) => (typeof j[k] === "number" && Number.isFinite(j[k]) && (j[k] as number) >= 0 ? Math.floor(j[k] as number) : 0);
+  const finalization = FINALIZATIONS.includes(j.finalization as JobFinalization) ? (j.finalization as JobFinalization) : "SESSION_ACTIVE";
+  return { pending: n("pending"), processing: n("processing"), ready: n("ready"), retryPending: n("retryPending"), failed: n("failed"), finalized: n("finalized"),
+    lastProcessedAt: iso(j.lastProcessedAt), lastRequestAt: iso(j.lastRequestAt), finalization };
+}
+/** Batches still waiting for the worker (PENDING + PROCESSING + RETRY_PENDING). */
+export const jobsWaiting = (j: RouteJobs) => j.pending + j.processing + j.retryPending;

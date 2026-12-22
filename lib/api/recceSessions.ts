@@ -147,6 +147,8 @@ export interface SessionRoadRoute {
 export interface RoadRouteStateAnswer {
   sessionId: string; enabled: boolean; generatedAt: string;
   latest: RouteRequestView | null; lastCompletedAt: string | null; outstanding: RouteRequestView[]; recent: RouteRequestView[];
+  /** Stage 4 route-job queue (older servers: absent). Parse with `parseRouteJobs` (lib/route-state.ts). */
+  jobsEnabled?: boolean; jobs?: unknown;
 }
 export const roadStateKey = (projectId: string, sessionId?: string) => (sessionId ? [KEY, "road-state", projectId, sessionId] : [KEY, "road-state", projectId]);
 /** At most ROAD_MAX_SESSIONS sessions; read on mount and after a socket reconnect (invalidated), never polled. */
