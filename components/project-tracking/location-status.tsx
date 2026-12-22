@@ -1,5 +1,6 @@
 "use client";
 
+import { CAPTURE_LABEL, SERVER_HEALTH_TEXT, type ServerHealth } from "@/lib/tracking-dashboard";
 import { ACCURACY_TEXT, accuracyLabel, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, RAW_STATE_TEXT, type Freshness, type LocationPick } from "@/lib/gps-location";
 import { fmtAt } from "./ui";
 import type { LiveMeta } from "@/lib/tracking-live";
@@ -25,11 +26,13 @@ export interface LocationRow {
   details?: {
     type: "VENDOR" | "IN_HOUSE"; vendorName: string | null; projectLabel: string | null; startedAt: string; endedAt: string | null;
     captureMode: "INTERVAL" | "MOTION" | null; lastHeartbeatAt: string | null; acceptedPoints: number;
+    /** Phase 3e: where the mode came from (phone report or stored grant) and the server-side tracking health. */
+    captureSource?: "DEVICE" | "GRANT" | null; health?: ServerHealth | null;
     jobs: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
     fromAcceptedM: number | null; stationaryMs: number | null;
   } | null;
 }
-const MODE: Record<string, string> = { INTERVAL: "Interval (about every 10 min)", MOTION: "Motion (30 s moving, heartbeat 5 min)" };
+const MODE: Record<string, string> = { INTERVAL: CAPTURE_LABEL.INTERVAL, MOTION: CAPTURE_LABEL.MOTION };
 const minutes = (ms: number) => (ms < 60_000 ? "under 1 min" : `${Math.round(ms / 60_000)} min`);
 export interface SocketStatus { status: TrackingConnection; error: string | null; lastEventAt: number | null }
 
@@ -101,8 +104,9 @@ export function LocationStatusPanel({ rows, refIso, socket }: { rows: LocationRo
                 {r.details ? (<>
                   <p>Person type: {r.details.type === "VENDOR" ? `Vendor${r.details.vendorName ? ` (${r.details.vendorName})` : ""}` : "In-house"}{r.details.projectLabel ? ` · ${r.details.projectLabel}` : ""}</p>
                   <p>Session: started {fmtAt(r.details.startedAt)} IST{r.details.endedAt ? ` · ended ${fmtAt(r.details.endedAt)} IST` : " · running"}</p>
-                  <p>Capture mode: {r.details.captureMode ? MODE[r.details.captureMode] : "Not reported (older app or no batch yet)"}</p>
-                  <p>Last heartbeat: {r.details.lastHeartbeatAt ? `${fmtAt(r.details.lastHeartbeatAt)} IST (status only, not a location)` : "none"}</p>
+                  <p>Capture mode: {r.details.captureMode ? `${MODE[r.details.captureMode]}${r.details.captureSource === "GRANT" ? " (from the tracking grant)" : ""}` : CAPTURE_LABEL.LEGACY}</p>
+                  {r.details.health ? <p>Tracking health: {SERVER_HEALTH_TEXT[r.details.health]}</p> : null}
+                  <p>Last heartbeat: {r.details.lastHeartbeatAt ? `${fmtAt(r.details.lastHeartbeatAt)} IST (status only, not a location)` : r.details.captureMode === "INTERVAL" ? "not used in interval capture" : "none"}</p>
                   <p>Accepted GPS points: {r.details.acceptedPoints.toLocaleString("en-IN")} · Pending uploads: Not available (phone queue not reported)</p>
                   <p>Route batches: {r.details.jobs ? `pending ${r.details.jobs.pending + r.details.jobs.processing + r.details.jobs.retryPending} · failed ${r.details.jobs.failed} · ready ${r.details.jobs.ready} · finalized ${r.details.jobs.finalized}` : "Not available"}</p>
                   <p>Distance from last accepted point: {r.details.fromAcceptedM === null ? "Not available" : r.details.fromAcceptedM === 0 ? "0 m (newest reading is the accepted one)" : `${r.details.fromAcceptedM.toLocaleString("en-IN")} m (newer reading not accepted)`}</p>

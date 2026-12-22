@@ -317,7 +317,9 @@ export interface OverallSession {
   lastLocation: { lat: number; lng: number; accuracy: number; at: string | null; stale: boolean; live: boolean } | null;
   tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null;
     /** Additive (Phase 3d; older servers: absent). Server facts only. */
-    lastSyncAt?: string | null; lastHeartbeatAt?: string | null; captureMode?: "INTERVAL" | "MOTION" | null; motionState?: string | null };
+    lastSyncAt?: string | null; lastHeartbeatAt?: string | null; captureMode?: "INTERVAL" | "MOTION" | null; motionState?: string | null;
+    /** Additive (Phase 3e): mode of the tracking grant that fed this session (stored at grant issue; null = legacy grant / app path). */
+    grantCaptureMode?: "INTERVAL" | "MOTION" | null };
   /** Additive (Phase 3d): route-job counts of this session; null = route jobs off; absent = older server. */
   routeJobs?: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];

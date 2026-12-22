@@ -1,5 +1,6 @@
 "use client";
 
+import { manualNote, timelineSourceText } from "@/lib/tracking-dashboard";
 import { X } from "lucide-react";
 import type { StationaryEpisode, TimelineInterval, TrackAnalysis } from "@/lib/api/recceSessions";
 import { dayKeyIST, haversineM, intervalsInScope, timelineTotals } from "@/lib/tracking-playback";
@@ -11,7 +12,11 @@ const dur = (ms: number) => (ms < 60_000 ? "less than 1 min" : ms < 3_600_000 ? 
 const STAY_COLOR = "#475569";
 
 /** One analysed session as the timeline / stationary views need it. */
-export interface AnalysedSession { id: string; label: string; personName: string; analysis: TrackAnalysis }
+export interface AnalysedSession {
+  id: string; label: string; personName: string; analysis: TrackAnalysis;
+  /** Phase 3e (optional): capture mode of the session (null / absent = not reported) and its manual Current Location captures. */
+  captureMode?: "INTERVAL" | "MOTION" | null; manualPoints?: number;
+}
 export interface StayVisit { session: AnalysedSession; episode: StationaryEpisode }
 export interface StayGroup { id: string; lat: number; lng: number; radiusM: number; visits: StayVisit[] }
 
@@ -109,7 +114,7 @@ export function TravelTimeline({ sessions, day, picked, onPick }: { sessions: An
           <div key={k} className="rounded-xl border border-[#EEF0F3] bg-white p-2.5"><p className="text-[11px] text-[#6B7280]">{k}</p><p className="text-base font-bold tabular-nums text-[#111827]">{v}</p></div>
         ))}
       </div>
-      <p className="text-[11px] text-[#6B7280]">Derived from the accepted 10-minute GPS samples: a place counts as stationary when at least 2 samples stay within {rules.radiusM} m (accuracy ≤ {rules.maxAccuracyM} m); it ends after {rules.exitConfirmation} samples outside; a single sample outside that comes back is treated as GPS jitter. A gap over {rules.maxGapMin} min is Unknown (never counted as travel or stationary). Travel distance is the straight line between samples. Estimates only, never used for payment.{onPick ? " Click a Travel or Stationary row to highlight it on the map." : ""}</p>
+      <p className="text-[11px] text-[#6B7280]">{timelineSourceText(sessions)} counts as stationary when at least 2 samples stay within {rules.radiusM} m (accuracy ≤ {rules.maxAccuracyM} m); it ends after {rules.exitConfirmation} samples outside; a single sample outside that comes back is treated as GPS jitter. A gap over {rules.maxGapMin} min is Unknown (never counted as travel or stationary). Travel distance is the straight line between samples. Estimates only, never used for payment.{manualNote(sessions)}{onPick ? " Click a Travel or Stationary row to highlight it on the map." : ""}</p>
       <div className="max-h-80 overflow-auto rounded-xl border border-[#EEF0F3]">
         <table className="w-full min-w-[720px]">
           <thead><tr className="bg-[#F9FAFB] text-left">{[...(sessions.length > 1 ? ["Session"] : []), "Type", "From", "To", "Duration", "Details"].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr></thead>
@@ -133,3 +138,4 @@ export function TravelTimeline({ sessions, day, picked, onPick }: { sessions: An
     </div>
   );
 }
+

@@ -35,7 +35,7 @@ import { useRouteState } from "@/lib/use-route-state";
 import { RouteGenerationStatus, RouteJobStatus } from "./route-generation";
 import { parseRouteJobs, type RouteJobs } from "@/lib/route-state";
 import { useRouteJobEvents } from "@/lib/use-route-jobs";
-import { applyTrackingFilters, dashboardSummary, distanceFromLastAccepted, jobsOf, NO_TRACKING_FILTERS, stationaryNow, type JobCounts, type TrackingFilters } from "@/lib/tracking-dashboard";
+import { applyTrackingFilters, captureModeOf, dashboardSummary, distanceFromLastAccepted, jobsOf, NO_TRACKING_FILTERS, serverHealthOf, stationaryNow, type JobCounts, type TrackingFilters } from "@/lib/tracking-dashboard";
 import { TrackingFiltersRow, TrackingSummary } from "./tracking-dashboard";
 
 /** Twelve distinguishable colours; with the dashed variant that makes 24 styles. Picked from the session id: never changes on refresh. */
@@ -271,7 +271,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const split = sets.find((x) => x.unsplitReason);
 
   // Stationary places of the selection; hidden during a replay.
-  const analysed = useMemo<AnalysedSession[]>(() => inScope.filter((s) => s.analysis).map((s) => ({ id: s.id, label: labelOf(s), personName: s.person.name, analysis: s.analysis! })), [inScope]);
+  const analysed = useMemo<AnalysedSession[]>(() => inScope.filter((s) => s.analysis).map((s) => ({ id: s.id, label: labelOf(s), personName: s.person.name, analysis: s.analysis!, captureMode: captureModeOf(s).mode, manualPoints: s.manualPoints?.length ?? 0 })), [inScope]);
   const stays = useMemo(() => stayGroups(analysed, dayKey), [analysed, dayKey]);
   const stationary = useMemo(() => stayMarkers(stays), [stays]);
   const stay = stays.find((g) => g.id === stayId) ?? null;
@@ -314,7 +314,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       persistedAt: liveMetaOf(sock.state, s.id)?.receivedAt ? { at: liveMetaOf(sock.state, s.id)!.receivedAt!, via: "socket" as const } : genAt ? { at: genAt, via: "refresh" as const } : null,
       ownership: { review: !!s.ownershipReview, otherPoints: s.otherDevicePoints ?? 0 },
       details: { type: s.person.type, vendorName: s.person.vendorName, projectLabel, startedAt: s.startedAt, endedAt: s.endedAt,
-        captureMode: s.tracking.captureMode ?? null, lastHeartbeatAt: s.tracking.lastHeartbeatAt ?? null, acceptedPoints: s.acceptedPoints,
+        captureMode: captureModeOf(s).mode, captureSource: captureModeOf(s).source, health: serverHealthOf(s), lastHeartbeatAt: s.tracking.lastHeartbeatAt ?? null, acceptedPoints: s.acceptedPoints,
         jobs: jobsOn ? jobsOf(s, fresher(s.id)) : null, fromAcceptedM: distanceFromLastAccepted(pick), stationaryMs: stationaryNow(s) } })), [inScope, sock.state, road.enabled, routeGen, genAt, projectLabel, jobsOn, fresher]);
   const persons = useMemo<MapPerson[]>(() => locRows.flatMap((r) => {
     const out: MapPerson[] = [];

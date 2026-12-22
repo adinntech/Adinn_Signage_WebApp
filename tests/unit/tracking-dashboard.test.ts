@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyRouteJobEvent, emptyJobSeqs, JOB_STATUS_TEXT, parseRouteJobEvent } from "@/lib/route-state";
-import { applyTrackingFilters, dashboardSummary, distanceFromLastAccepted, jobsOf, NO_TRACKING_FILTERS, stationaryNow } from "@/lib/tracking-dashboard";
+import { applyTrackingFilters, CAPTURE_LABEL, captureModeOf, dashboardSummary, distanceFromLastAccepted, jobsOf, manualNote, NO_TRACKING_FILTERS, serverHealthOf, stationaryNow, timelineSourceText } from "@/lib/tracking-dashboard";
 import type { OverallSession } from "@/lib/api/recceSessions";
 
 const P = "p".repeat(24);
@@ -85,4 +85,42 @@ test("job status UI + hook never call the road-route endpoint", async () => {
   assert.equal(/road-route[^/]|fetch\(|api</.test(hook.replace(/\/road-route\/state/g, "")), false);
   const ui = readFileSync(new URL("../../components/project-tracking/tracking-dashboard.tsx", import.meta.url), "utf8");
   for (const bad of ["fetch(", "useMutation", "road-route", "api<"]) assert.equal(ui.includes(bad), false, bad);
+});
+
+// ------------------------------------------------ Phase 3e: capture mode, Route & Travel wording, server health
+
+test("capture mode: the phone's own report wins, then the stored grant mode, else legacy (never guessed)", () => {
+  const t = (o: Record<string, unknown>) => ({ tracking: { health: "TRACKING", lastFixAt: at, failure: null, ...o } }) as unknown as OverallSession;
+  assert.deepEqual(captureModeOf(t({ captureMode: "MOTION", grantCaptureMode: "INTERVAL" })), { mode: "MOTION", source: "DEVICE" });
+  assert.deepEqual(captureModeOf(t({ captureMode: null, grantCaptureMode: "INTERVAL" })), { mode: "INTERVAL", source: "GRANT" });
+  assert.deepEqual(captureModeOf(t({})), { mode: null, source: null }); // older server / legacy grant
+  assert.deepEqual(captureModeOf(t({ captureMode: "FAST", grantCaptureMode: "X" })), { mode: null, source: null });
+  assert.match(CAPTURE_LABEL.MOTION, /30 sec.*50m/);
+  assert.match(CAPTURE_LABEL.INTERVAL, /10-minute/);
+  // the capture filter uses the same rule as the label
+  const list = [sess({ id: "g", tracking: { health: "TRACKING", lastFixAt: at, failure: null, captureMode: null, grantCaptureMode: "INTERVAL" } }), sess({ id: "l", tracking: { health: "TRACKING", lastFixAt: at, failure: null } })];
+  assert.deepEqual(applyTrackingFilters(list, { ...NO_TRACKING_FILTERS, capture: "INTERVAL" }).map((s) => s.id), ["g"]);
+  assert.deepEqual(applyTrackingFilters(list, { ...NO_TRACKING_FILTERS, capture: "UNKNOWN" }).map((s) => s.id), ["l"]);
+});
+
+test("Route & Travel wording follows the capture mode; interval keeps the original text; manual captures named apart", () => {
+  assert.match(timelineSourceText([{ captureMode: "MOTION" }]), /^Accepted GPS points are recorded after validated movement\. Stationary heartbeat is not a GPS point\./);
+  assert.match(timelineSourceText([{ captureMode: "INTERVAL" }]), /^Derived from the accepted 10-minute GPS samples: a place$/);
+  assert.match(timelineSourceText([{}]), /10-minute/); // not reported: existing wording
+  assert.match(timelineSourceText([{ captureMode: "MOTION" }, { captureMode: "INTERVAL" }]), /^Mixed capture modes/);
+  assert.equal(manualNote([{ manualPoints: 0 }]), "");
+  assert.match(manualNote([{ manualPoints: 2 }, {}]), /Manual GPS capture .*2 reading\(s\).*not counted/);
+});
+
+test("server health: only facts the server holds; a fault older than the newest point no longer counts", () => {
+  const h = (tr: Record<string, unknown>, o: Partial<OverallSession> = {}) => serverHealthOf(sess({ id: "h", tracking: { health: "TRACKING", lastFixAt: at, failure: null, ...tr } as OverallSession["tracking"], ...o }));
+  const later = "2026-12-22T05:10:00.000Z", earlier = "2026-12-22T04:50:00.000Z";
+  assert.equal(h({}, { status: "ENDED", endedAt: later } as Partial<OverallSession>), "ENDED");
+  assert.equal(h({ failure: { reason: "PERMISSION_DENIED", at: later } }), "LOCATION_PERMISSION_REQUIRED");
+  assert.equal(h({ failure: { reason: "GPS_DISABLED", at: later } }), "LOCATION_UNAVAILABLE");
+  assert.equal(h({ failure: { reason: "GPS_DISABLED", at: earlier }, lastSyncAt: at }), "SERVER_SYNCED"); // newer point after the fault
+  assert.equal(h({ health: "INTERRUPTED" }), "MONITORING_INTERRUPTED");
+  assert.equal(h({ motionState: "STATIONARY", lastHeartbeatAt: later, lastSyncAt: later }), "STATIONARY");
+  assert.equal(h({ motionState: "STATIONARY", lastHeartbeatAt: earlier, lastSyncAt: at }), "SERVER_SYNCED"); // a newer point beats an old heartbeat
+  assert.equal(h({}), "MONITORING_ACTIVE");
 });
