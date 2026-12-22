@@ -22,18 +22,27 @@ const STATS = [
 // 2026-12-22: member drawer filter. All boards: shop status + client decision; Client approved: as-is / resized; Operations approved: search only.
 type ClientTally = { approved: number; rejected: number; resized: number };
 const ALL_OPTS = [
-  ["", "All shops"], ["completed", "Completed"], ["pending", "Pending (all)"], ["review", "Yet to review"], ["notstarted", "Not started / in progress"],
+  ["", "All shops"], ["completed", "Completed"], ["pending", "Pending – all (review + not started)"], ["review", "Submitted – yet to review"], ["notstarted", "Recce not done yet"],
   ["rework", "Rework / rejected"], ["c_approved", "Client approved"], ["c_rejected", "Client rejected"], ["c_resized", "Client size changed"],
 ] as const;
 const CLIENT_OPTS = [["", "All client approved"], ["c_asis", "Approved as-is"], ["c_resized", "Size changed"]] as const;
 const KPI_FILTER: Record<string, string> = { assigned: "", completed: "completed", pending: "pending", rejected: "rework" };
+// Board-level (same rule as the backend shopBuckets): a shop with one board in rework and one waiting is both pending and rework.
 function matchStatus(s: TrackShop, st: string, c: ClientTally | undefined) {
+  const b = s.boards;
+  const shopRework = s.status === "REWORK" || s.status === "REJECTED";
+  const notDone = s.status === "NOT_STARTED" || s.status === "IN_PROGRESS" || s.status === "NOT_ALLOCATED";
+  const has = !!b?.total;
+  const rework = has ? (b!.rework ?? 0) > 0 : shopRework;
+  const review = has ? (b!.review ?? 0) > 0 : s.status === "SUBMITTED";
+  const completed = has ? b!.team === b!.total : s.status === "COMPLETED";
+  const pending = has ? b!.total - b!.team - (b!.rework ?? 0) > 0 : !completed && !shopRework;
   switch (st) {
-    case "completed": return s.status === "COMPLETED";
-    case "pending": return s.status !== "COMPLETED" && s.status !== "REWORK" && s.status !== "REJECTED";
-    case "review": return s.status === "SUBMITTED";
-    case "notstarted": return s.status === "NOT_STARTED" || s.status === "IN_PROGRESS";
-    case "rework": return s.status === "REWORK" || s.status === "REJECTED";
+    case "completed": return completed;
+    case "pending": return pending;
+    case "review": return review;
+    case "notstarted": return notDone || (has && b!.total - b!.team - (b!.rework ?? 0) - (b!.review ?? 0) > 0);
+    case "rework": return rework;
     case "c_approved": return !!c?.approved;
     case "c_rejected": return !!c?.rejected;
     case "c_resized": return !!c?.resized;
@@ -160,6 +169,7 @@ export function ShopsDrawer({ projectId, target, onClose }: { projectId: string;
                       <span className="size-2 rounded-full" style={{ background: active ? "#fff" : STATUS[s.status].color }} aria-hidden />
                       <span className="max-w-44 truncate font-medium">{s.dealerName || s.shopName || s.siteCode}</span>
                       {s.boards?.total ? <span className={cn("text-xs tabular-nums", active ? "text-white/80" : "text-[#6B7280]")} title="Approved boards / total boards">{v === "client" ? s.boards.client : s.boards.team}/{s.boards.total}</span> : null}
+                      {s.boards?.rework ? <span className={cn("rounded-full px-1.5 text-[10px] font-bold", active ? "bg-white/20 text-white" : "bg-[#FEF2F2] text-[#B91C1C]")}>{s.boards.rework} rework</span> : null}
                       {!!tally.get(s.siteId)?.resized && <span className={cn("rounded-full px-1.5 text-[10px] font-bold", active ? "bg-white/20 text-white" : "bg-[#FFF7ED] text-[#C2410C]")}>Resized</span>}
                     </button>
                   );

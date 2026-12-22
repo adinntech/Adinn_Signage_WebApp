@@ -94,7 +94,7 @@ export interface TrackShop {
   /** Newer servers: the latest refusal is approved (shown instead of the recce status). */
   refusalApproved?: boolean;
   /** 2026-12-22: board units: total / approved by Operations or CS / approved by the client. */
-  boards?: { total: number; team: number; client: number };
+  boards?: { total: number; team: number; client: number; rework?: number; review?: number };
 }
 /** The shop's latest refusal is approved: the shop is resolved as refused, its recce status is not shown. */
 export const isRefusalApproved = (s: Pick<TrackShop, "refusal" | "refusalApproved">) => s.refusalApproved === true || s.refusal?.status === "APPROVED";
