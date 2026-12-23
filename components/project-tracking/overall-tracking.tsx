@@ -423,9 +423,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const onLoad = () => {
     setNotice(null);
     if (!inScope.length) return;
-    if (road.disabled) { say("Road routes are switched off on the server. The map shows the recorded GPS."); return; }
+    if (road.disabled) { say("Road routes are disabled on the server. Recorded GPS is still available."); return; }
     if (allShown && fresh.count > 0 && !multi) { void loadAgain(); return; }
-    if (allShown) { say("The road route is up to date: no new eligible pairs. The newest points stay provisional until more GPS points arrive."); return; }
+    if (allShown) { say("Not enough confirmed GPS points yet. The newest points stay provisional until more GPS points arrive."); return; }
     if (allCached) { markShown(inScopeIds, dayKey); fitLoaded(new Map(cached)); return; } // already answered earlier: show it again, no request
     if (multi) {
       markShown(inScope.filter((s) => cached.has(s.id)).map((s) => s.id), dayKey);
@@ -438,7 +438,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     void loadOne();
   };
   const load = {
-    label: allShown && fresh.count > 0 && !multi ? `Load again (${fresh.count} new pair${fresh.count === 1 ? "" : "s"})` : "Load Road Route",
+    label: road.loading || sending ? "Loading road routes..." : allShown && fresh.count > 0 && !multi ? `Load again (${fresh.count} new pair${fresh.count === 1 ? "" : "s"})` : "Load Road Route",
     disabled: !inScope.length || road.loading || sending || !!qPerson, loading: road.loading || sending, onClick: onLoad,
     hint: !inScope.length ? "Choose a person, session or date that has recorded GPS to load its route." : shownNotice
       ?? (multi ? `${people.length} people selected: each person is confirmed separately before any request.`
