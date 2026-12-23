@@ -61,7 +61,13 @@ export function confirmedRoadPath<P extends Pt>(points: P[], segments: ConfirmSe
   const chord = (a: P, b: P, look: "provisional" | "uncertain" | "recorded") => { rawStart(a); out.push({ ...b, [look]: true } as P & DrawnFlags); };
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!;
-    if (ms(b.at) - ms(a.at) > GAP_MS) { out.push({ ...b, break: true }); continue; } // gap: never joined
+    if (ms(b.at) - ms(a.at) > GAP_MS) { // gap: never joined
+      // The first pair has no earlier step that added its start: without this the session's START point (office, before a long stay) vanished
+      // from the drawn points and the Start marker moved to the first movement point.
+      if (!out.length) out.push(a);
+      out.push({ ...b, break: true });
+      continue;
+    }
     if (ms(b.at) > cut) { chord(a, b, "provisional"); continue; }
     const s = matchOf(segs, a, b);
     const c = s ? classOf(s) : "NOT_LOADED";

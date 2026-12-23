@@ -117,3 +117,19 @@ test("the Track screen never loads a road route by itself (no auto load, no sock
   assert.match(src, /"Load Road Route"/);
   assert.match(src, /Load again \(\$\{fresh\.count\} new pair/);
 });
+
+test("a GPS gap right after START keeps the START point (Start marker stays at the office), still with no line across the gap", () => {
+  // Reported session: START at the office, still for 33 minutes, then movement.
+  const pts = [{ ...pt(0, 9.9), source: "START" }, ...[1992, 2008, 2024, 2063].map((s, i) => ({ ...pt(s, 9.904 + i * 0.001), source: "PERIODIC" }))];
+  for (const cut of [null, provisionalCut(pts, true)]) {
+    const out = confirmedRoadPath(pts, [], { provisionalAfter: cut });
+    assert.equal(out.length, pts.length);
+    assert.equal(out[0]!.source, "START");
+    assert.equal(out[0]!.at, pts[0]!.at);
+    assert.deepEqual(segmentsOf(out, GAP_MS).map((s) => s.length), [1, 4]);
+    assert.ok(splitRuns(out, () => "#000", false).every((r) => r.pts[0]!.at !== pts[0]!.at));
+  }
+  // A gap later in the route neither loses nor repeats a point.
+  const mid = [pt(0, 9.9), pt(30, 9.902), pt(2000, 9.91), pt(4000, 9.92), pt(4030, 9.922)];
+  assert.deepEqual(confirmedRoadPath(mid, [], {}).map((p) => p.at), mid.map((p) => p.at));
+});
