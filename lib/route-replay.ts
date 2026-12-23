@@ -11,7 +11,7 @@ import { dayLabel, GAP_MS, haversineM, segmentsOf, splitRuns, type TrackPoint } 
  *   and stationary waiting never enter the animation. The animation length is a UI duration (`replayDurationMs`), not a travel speed.
  * - Nothing here changes a recorded point, a timestamp or a session duration.
  */
-export type DrawnPoint = TrackPoint & { sampled?: boolean; break?: boolean };
+export type DrawnPoint = TrackPoint & { sampled?: boolean; break?: boolean; provisional?: boolean; uncertain?: boolean; recorded?: boolean; sparse?: boolean };
 
 export interface ReplayRun { color: string; pts: { lat: number; lng: number }[]; cum: number[]; lengthM: number; startM: number }
 export interface ReplayModel { runs: ReplayRun[]; totalM: number }
@@ -23,7 +23,7 @@ export function buildReplayModel(parts: { color: string; points: DrawnPoint[] }[
   for (const part of parts) {
     for (const seg of segmentsOf(part.points, gapMs)) {
       for (const line of splitRuns(seg, () => part.color, true)) {
-        if (line.sampled) continue; // an unmatched chord is never replayed
+        if (line.sampled || line.look === "provisional" || line.look === "uncertain") continue; // an unmatched / provisional / uncertain chord is never replayed
         const pts = line.pts.map((p) => ({ lat: p.lat, lng: p.lng }));
         const cum = [0];
         for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1]! + haversineM(pts[i - 1]!, pts[i]!));
