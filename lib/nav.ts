@@ -58,7 +58,10 @@ export type Permission =
   | "catalog:manage"
   | "inhouse:policy"
   | "inhouse:approve-head"
-  | "inhouse:approve-cmd";
+  | "inhouse:approve-cmd"
+  | "bom:admin"
+  | "bom:design"
+  | "bom:inventory";
 
 export interface NavLeaf {
   label: string;
@@ -171,6 +174,9 @@ export const ROLE_LABELS: Record<string, string> = {
   MANAGEMENT: "Management",
   OPERATION_HEAD: "Operation Head",
   CMD: "CMD",
+  BOM_ADMIN: "BOM Admin",
+  BOM_OPERATIONS: "BOM Operations",
+  BOM_INVENTORY: "BOM Inventory",
 };
 
 export const WORKFLOW = [
@@ -221,6 +227,12 @@ ROLE_NAV.CLIENT_SERVICING = [
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
   { label: "Settings", icon: Settings, href: "/settings" },
 ];
+
+// BOM Studio: the real app runs on its own server. The CRM keeps only the three BOM logins; their one menu item is a launcher that opens BOM Studio already signed in.
+const BOM_LAUNCH: NavItem = { label: "BOM Studio", icon: Boxes, href: "/bom/dashboard", permission: "dashboard:view" };
+ROLE_NAV.BOM_ADMIN = [BOM_LAUNCH];
+ROLE_NAV.BOM_OPERATIONS = [BOM_LAUNCH];
+ROLE_NAV.BOM_INVENTORY = [BOM_LAUNCH];
 
 export function navFor(role: string | undefined, can: (p?: string) => boolean): NavItem[] {
   const own = role ? ROLE_NAV[role] : undefined;

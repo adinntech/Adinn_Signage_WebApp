@@ -31,7 +31,10 @@ export type Role =
   | "FINANCE"
   | "MANAGEMENT"
   | "OPERATION_HEAD"
-  | "CMD";
+  | "CMD"
+  | "BOM_ADMIN"
+  | "BOM_OPERATIONS"
+  | "BOM_INVENTORY";
 
 export interface User {
   id: string;

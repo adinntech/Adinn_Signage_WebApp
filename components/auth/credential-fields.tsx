@@ -64,7 +64,7 @@ const fade = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, exi
  * off = password, on = 4-digit MPIN. Must live inside a react-hook-form <FormProvider> whose values include
  * authMethod/password/mpin/confirm. mode "login": single field. mode "create": strength hints plus a confirmation field.
  */
-export function CredentialFields({ mode, switchLabel, disabled, lastUsed }: { mode: "login" | "create"; switchLabel: string; disabled?: boolean; lastUsed?: "MPIN" | "PASSWORD" | undefined }) {
+export function CredentialFields({ mode, switchLabel, disabled, lastUsed, mpinOnly }: { mode: "login" | "create"; switchLabel: string; disabled?: boolean; lastUsed?: "MPIN" | "PASSWORD" | undefined; /** Only the 4-digit MPIN box: no password, no method switch. */ mpinOnly?: boolean }) {
   const { register, control, watch, setValue, clearErrors, formState } = useFormContext<CredentialValues>();
   const useMpin = watch("authMethod") === "MPIN";
   const password = watch("password");
@@ -80,7 +80,7 @@ export function CredentialFields({ mode, switchLabel, disabled, lastUsed }: { mo
   }
 
   // When the device remembers how the person last signed in, show two options with a "Last used" tag instead of the switch.
-  const chooser = !!lastUsed;
+  const chooser = !!lastUsed && !mpinOnly;
   const options = [
     { key: "MPIN", label: "MPIN", hint: "Quick 4-digit PIN", icon: ShieldCheck },
     { key: "PASSWORD", label: "Password", hint: "Your password", icon: Lock },
@@ -119,7 +119,7 @@ export function CredentialFields({ mode, switchLabel, disabled, lastUsed }: { mo
         </div>
       )}
 
-      {!chooser && <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5 shadow-soft">
+      {!chooser && !mpinOnly && <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5 shadow-soft">
         <div className="flex items-center gap-2.5">
           <span className={cn("flex size-8 items-center justify-center rounded-lg transition", useMpin ? "bg-[var(--accent,#2563EB)] text-white" : "bg-secondary text-primary")}>
             <ShieldCheck className="size-4" aria-hidden />
@@ -147,7 +147,7 @@ export function CredentialFields({ mode, switchLabel, disabled, lastUsed }: { mo
         </button>
       </div>}
 
-      {!create && !chooser && (
+      {!create && !chooser && !mpinOnly && (
         <div className="flex items-baseline justify-between gap-3">
           <span className="text-sm font-semibold text-[#102449] 2xl:text-base">Password / MPIN</span>
           <button type="button" disabled={disabled} onClick={() => toggle(!useMpin)} className="text-sm font-medium text-[var(--accent,#2563EB)] hover:underline disabled:opacity-60 2xl:text-base">

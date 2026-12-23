@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
-import { Briefcase, Crown, ShieldCheck, Handshake, UserCheck, Workflow, type LucideIcon } from "lucide-react";
+import { Boxes, Briefcase, Crown, PencilRuler, ShieldCheck, Handshake, UserCheck, Warehouse, Workflow, type LucideIcon } from "lucide-react";
 import type { Role } from "@/lib/api";
 
 /**
  * Role cards on the web login screen. The backend still checks the selected card against the real role, so
  * this is a navigation choice only. Recce and Vendor (field) logins are mobile-app only and have no card here.
  */
-export type LoginRoleKey = "BD" | "OPERATIONS" | "CLIENT_SERVICING" | "ADMIN" | "OPERATION_HEAD" | "CMD";
+export type LoginRoleKey = "BD" | "OPERATIONS" | "CLIENT_SERVICING" | "ADMIN" | "OPERATION_HEAD" | "CMD" | "BOM_ADMIN" | "BOM_OPERATIONS" | "BOM_INVENTORY";
 
 export interface LoginRoleOption {
   key: LoginRoleKey;
@@ -17,6 +17,10 @@ export interface LoginRoleOption {
   roles: Role[];
   /** Accent colour the sign-in form takes on when this role is selected. */
   accent: string;
+  /** BOM Studio cards: Employee ID + 4-digit MPIN only (no email, no password, no self-registration; the BOM admin resets an MPIN). */
+  mpinOnly?: boolean;
+  /** Example Employee ID shown in the box (BOM cards: the fixed ID of that login). */
+  idExample?: string;
 }
 
 export const LOGIN_ROLES: LoginRoleOption[] = [
@@ -26,6 +30,9 @@ export const LOGIN_ROLES: LoginRoleOption[] = [
   { key: "CLIENT_SERVICING", label: "Client Servicing", hint: "Client communication & approvals", icon: Handshake, roles: ["CLIENT_SERVICING"], accent: "#059669" },
   { key: "ADMIN", label: "Admin", hint: "Admin & management", icon: ShieldCheck, roles: ["SUPER_ADMIN", "MANAGEMENT"], accent: "#102449" },
   { key: "CMD", label: "CMD", hint: "High-amount approvals", icon: Crown, roles: ["CMD"], accent: "#B45309" },
+  { key: "BOM_ADMIN", label: "BOM Admin", hint: "BOM Studio administration", icon: Boxes, roles: ["BOM_ADMIN"], accent: "#0891B2", mpinOnly: true, idExample: "BOMADMIN" },
+  { key: "BOM_OPERATIONS", label: "BOM Operations", hint: "Designer & BOM generation", icon: PencilRuler, roles: ["BOM_OPERATIONS"], accent: "#0E7490", mpinOnly: true, idExample: "BOMOPS" },
+  { key: "BOM_INVENTORY", label: "BOM Inventory", hint: "Materials & checklists", icon: Warehouse, roles: ["BOM_INVENTORY"], accent: "#155E75", mpinOnly: true, idExample: "BOMINV" },
 ];
 
 /**

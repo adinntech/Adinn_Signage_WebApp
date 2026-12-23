@@ -21,6 +21,7 @@ export const ROLE_AREAS: { prefix: string; label: string; roles: string[] }[] = 
   { prefix: "/admin", label: "Admin", roles: ["SUPER_ADMIN", "MANAGEMENT"] },
   { prefix: "/operation-head", label: "Operation Head", roles: ["OPERATION_HEAD", "SUPER_ADMIN"] },
   { prefix: "/cmd", label: "CMD", roles: ["CMD", "SUPER_ADMIN"] },
+  { prefix: "/bom", label: "BOM Studio", roles: ["BOM_ADMIN", "BOM_OPERATIONS", "BOM_INVENTORY", "SUPER_ADMIN"] },
 ];
 
 const inArea = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(prefix + "/");
