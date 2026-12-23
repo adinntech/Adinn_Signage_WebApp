@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
-import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
+import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadRouteStates, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
 import { shopPinColor } from "@/lib/shop-visit";
@@ -26,13 +26,18 @@ import { CoverageStatus } from "./road-coverage";
 import { roadOutdated } from "@/lib/road-scope";
 import { buildDays, dayKeyIST, dayLabel, GAP_MS, markPending, roadScope, runsDistanceM, scopeCoverage, scopeRuns, segmentsOf, timelineTotals, withRoadPath, type Track } from "@/lib/tracking-playback";
 import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
+import { SessionCapture } from "./session-periods";
 import { fmtAt } from "./ui";
 import { ACCURACY_TEXT, actualFix, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, manualIsRecent, newestPerPerson, pickLocation, RAW_STATE_TEXT, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
 import { LocationStatusPanel, type LocationRow } from "./location-status";
 import { liveMetaOf, mergeLive, referenceTime } from "@/lib/tracking-live";
 import { useTrackingSocket } from "@/lib/use-tracking-socket";
 import { useRouteState } from "@/lib/use-route-state";
-import { RouteGenerationStatus } from "./route-generation";
+import { RouteGenerationStatus, RouteJobStatus } from "./route-generation";
+import { parseRouteJobs, type RouteJobs } from "@/lib/route-state";
+import { useRouteJobEvents } from "@/lib/use-route-jobs";
+import { applyTrackingFilters, captureModeOf, dashboardSummary, distanceFromLastAccepted, jobsOf, NO_TRACKING_FILTERS, serverHealthOf, stationaryNow, type JobCounts, type TrackingFilters } from "@/lib/tracking-dashboard";
+import { TrackingFiltersRow, TrackingSummary } from "./tracking-dashboard";
 
 /** Twelve distinguishable colours; with the dashed variant that makes 24 styles. Picked from the session id: never changes on refresh. */
 const PALETTE = ["#2563EB", "#16A34A", "#F97316", "#9333EA", "#DB2777", "#0D9488", "#CA8A04", "#4F46E5", "#DC2626", "#0891B2", "#65A30D", "#7C2D12"];
@@ -123,7 +128,20 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const sock = useTrackingSocket(projectId, restSessions, !!restSessions?.some((s) => s.status === "ACTIVE"));
   const sessions = useMemo(() => (restSessions ? mergeLive(restSessions, sock.state) : restSessions), [restSessions, sock.state]);
   // Live: only what the server says is active right now (a stale cached row of an ended session is dropped).
-  const list = useMemo(() => (liveOn ? (sessions ?? []).filter((s) => s.status === "ACTIVE" && !s.endedAt) : sessions ?? []), [sessions, liveOn]);
+  const baseList = useMemo(() => (liveOn ? (sessions ?? []).filter((s) => s.status === "ACTIVE" && !s.endedAt) : sessions ?? []), [sessions, liveOn]);
+  // Phase 3d: route-job state (metadata only) of up to 12 sessions, active first. REST read, refreshed by `tracking:route-job` events
+  // (debounced) and after a reconnect; never polled and never a road-route request. Independent of the paid road service.
+  const routing = d?.routing ?? null;
+  const jobsOn = !!routing?.routeJobsEnabled;
+  const jobIds = useMemo(() => [...baseList].sort((a, b) => (a.status === b.status ? 0 : a.status === "ACTIVE" ? -1 : 1)).slice(0, 12).map((s) => s.id), [baseList]);
+  const jobStates = useRoadRouteStates(projectId, jobIds, jobsOn && !liveOn);
+  const fresher = useCallback((id: string): RouteJobs | null => parseRouteJobs(jobStates.get(id)), [jobStates]);
+  const jobsLive = jobsOn && !liveOn && baseList.some((s) => s.status === "ACTIVE" || (jobsOf(s, fresher(s.id))?.pending ?? 0) + (jobsOf(s, fresher(s.id))?.processing ?? 0) + (jobsOf(s, fresher(s.id))?.retryPending ?? 0) > 0);
+  useRouteJobEvents(projectId, jobIds, jobsLive);
+  // Capture mode / GPS status / route-job filters: applied ONCE here, so map, person list, summary and details use the same sessions.
+  // Live Track keeps its own rule (every active session; the page filters are ignored there).
+  const [tf, setTf] = useState<TrackingFilters>(NO_TRACKING_FILTERS);
+  const list = useMemo(() => (liveOn ? baseList : applyTrackingFilters(baseList, tf, fresher)), [baseList, liveOn, tf, fresher]);
 
   // Session View selection, always made valid for the current data (a gone person / another person's session / an empty day falls back).
   const [rawSel, setRawSel] = useState<Selection>(EMPTY_SELECTION);
@@ -254,7 +272,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const split = sets.find((x) => x.unsplitReason);
 
   // Stationary places of the selection; hidden during a replay.
-  const analysed = useMemo<AnalysedSession[]>(() => inScope.filter((s) => s.analysis).map((s) => ({ id: s.id, label: labelOf(s), personName: s.person.name, analysis: s.analysis! })), [inScope]);
+  const analysed = useMemo<AnalysedSession[]>(() => inScope.filter((s) => s.analysis).map((s) => ({ id: s.id, label: labelOf(s), personName: s.person.name, analysis: s.analysis!, captureMode: captureModeOf(s).mode, manualPoints: s.manualPoints?.length ?? 0 })), [inScope]);
   const stays = useMemo(() => stayGroups(analysed, dayKey), [analysed, dayKey]);
   const stationary = useMemo(() => stayMarkers(stays), [stays]);
   const stay = stays.find((g) => g.id === stayId) ?? null;
@@ -289,12 +307,16 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   // Server time of the REST answer, moved forward to the server receive time of a newer socket reading (never the browser clock).
   const genAt = d?.generatedAt ?? null;
   const refIso = referenceTime(genAt, sock.state);
+  const projectLabel = d?.project ? `${d.project.code} · ${d.project.name}` : null;
   const locRows = useMemo<LocationRow[]>(() => newestPerPerson(inScope.filter((s) => s.status === "ACTIVE").map((s) => ({ s, personKey: personKeyOf(s.person), pick: pickLocation(s) }))).filter((r) => r.pick.raw || r.pick.trusted)
     .map(({ s, pick }) => ({ sessionId: s.id, label: labelOf(s), personName: s.person.name, pick, health: s.tracking.health, failure: s.tracking.failure?.reason ?? null, lastInterval: s.analysis?.intervals.length ? s.analysis.intervals[s.analysis.intervals.length - 1]!.kind : null,
       live: liveMetaOf(sock.state, s.id), manualAt: (s.manualPoints ?? []).reduce<string | null>((m, p) => (m === null || Date.parse(p.at) > Date.parse(m) ? p.at : m), null),
       route: road.enabled ? routeGen.summaries.get(s.id) ?? null : null,
       persistedAt: liveMetaOf(sock.state, s.id)?.receivedAt ? { at: liveMetaOf(sock.state, s.id)!.receivedAt!, via: "socket" as const } : genAt ? { at: genAt, via: "refresh" as const } : null,
-      ownership: { review: !!s.ownershipReview, otherPoints: s.otherDevicePoints ?? 0 } })), [inScope, sock.state, road.enabled, routeGen, genAt]);
+      ownership: { review: !!s.ownershipReview, otherPoints: s.otherDevicePoints ?? 0 },
+      details: { type: s.person.type, vendorName: s.person.vendorName, projectLabel, startedAt: s.startedAt, endedAt: s.endedAt,
+        captureMode: captureModeOf(s).mode, captureSource: captureModeOf(s).source, health: serverHealthOf(s), lastHeartbeatAt: s.tracking.lastHeartbeatAt ?? null, lastGpsAt: s.tracking.lastGpsAt, acceptedPoints: s.acceptedPoints,
+        jobs: jobsOn ? jobsOf(s, fresher(s.id)) : null, fromAcceptedM: distanceFromLastAccepted(pick), stationaryMs: stationaryNow(s) } })), [inScope, sock.state, road.enabled, routeGen, genAt, projectLabel, jobsOn, fresher]);
   const persons = useMemo<MapPerson[]>(() => locRows.flatMap((r) => {
     const out: MapPerson[] = [];
     const interrupted = r.health === "INTERRUPTED";
@@ -489,6 +511,8 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           ))}
         </div>
       ) : null}
+      {!liveOn && d ? <TrackingSummary s={dashboardSummary(list, refIso, fresher)} roadOn={routing ? routing.roadRouteEnabled : null} jobsOn={routing ? routing.routeJobsEnabled : null} /> : null}
+      {!liveOn && d ? <TrackingFiltersRow value={tf} onChange={setTf} jobsOn={jobsOn} /> : null}
       {!liveOn && d && d.totals.persons > 1 ? <p className="text-xs text-[#6B7280]">Combined session time adds every person&apos;s session time together (two people working one hour = 2 h); it is not the elapsed project time. {d.totals.combinedApplicableMs !== d.totals.combinedFullMs ? `Full length of these sessions: ${hms(d.totals.combinedFullMs)}.` : ""}</p> : null}
       {list.some((s) => s.ownershipReview) ? (
         <p role="alert" className="rounded-lg bg-[#FEF2F2] p-2 text-xs text-[#991B1B]">
@@ -566,6 +590,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         ) : null}
         {entries.length && !liveOn ? <LoadedRoutes rows={entries} map={gmap} resetKey={resetKey} focusId={focusId} onFocus={pickEntry} /> : null}
         {road.enabled && !liveOn && inScope.length ? <RouteGenerationStatus rows={inScope.slice(0, 12).map((s) => ({ id: s.id, label: labelOf(s), r: routeGen.summaries.get(s.id) ?? { status: "NONE", latest: null, lastCompletedAt: null, outstanding: [] } }))} /> : null}
+        {!liveOn && jobsOn ? <RouteJobStatus roadOn={!!routing?.roadRouteEnabled} rows={inScope.slice(0, 12).flatMap((s) => { const j = fresher(s.id) ?? countsOnly(s.routeJobs ?? null, s.status === "ACTIVE"); return j ? [{ id: s.id, label: labelOf(s), j }] : []; })} /> : null}
         {inScope.length && !liveOn ? <CoverageStatus road={road} cov={cov} scope={`${scopeText} · ${inScope.length} session${inScope.length === 1 ? "" : "s"}`} outdated={outdated} perPerson={multi} sampledOnly={road.disabled}
           note={thinnedLoaded ? "Long sessions are drawn with fewer points than recorded; road coverage counts every matched pair, so the drawn road can be shorter than the matched coverage." : null} /> : null}
       </div>}
@@ -599,8 +624,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           </div>
         ) : sub === "route" ? (
           <div className="space-y-2 text-xs">
-            <TravelTimeline sessions={analysed} day={dayKey} picked={hlSession ? hl!.key : null} onPick={pickInterval} />
+            <TravelTimeline sessions={analysed} day={dayKey} />
             <p className="text-[#6B7280]">{d.note} Distances are calculated from every accepted point; the map may draw fewer points for long sessions.</p>
+            <SessionCapture day={dayKey} picked={hlSession ? hl!.key : null} onPick={pickInterval}
+              sessions={(selSession ? [selSession] : scopedList).map((s) => ({ id: s.id, label: labelOf(s), periods: s.periods, periodBasis: s.periodBasis, points: s.points, totalPoints: s.totalPoints, intervals: s.analysis?.intervals }))}
+              pointView={
             <div className="max-h-80 overflow-auto rounded-xl border border-[#EEF0F3]">
               <table className="w-full min-w-[800px]">
                 <thead><tr className="bg-[#F9FAFB] text-left">{["Session", "Captured", "Coordinates", "Accuracy", "Quality", "Leg (est.)", "Sync"].map((h) => <th key={h} className="px-2 py-1.5">{h}</th>)}</tr></thead>
@@ -608,7 +636,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
                   <tr key={`${s.id}-${i}`} className="border-t border-[#F3F4F6]"><td className="px-2 py-1">{labelOf(s)}</td><td className="px-2 py-1">{fmtAt(p.at)}</td><td className="px-2 py-1">{p.lat.toFixed(5)}, {p.lng.toFixed(5)}</td><td className="px-2 py-1">±{Math.round(p.accuracy)} m</td><td className="px-2 py-1">{p.quality === "PREFERRED" ? "Preferred" : p.quality === "ACCEPTABLE" ? "Acceptable" : p.quality === "LOW" ? "Low accuracy" : "-"}</td><td className="px-2 py-1">{i === 0 ? "-" : `${p.legM} m`}</td><td className="px-2 py-1">{p.sync === "DELAYED" ? "Late (offline)" : "On time"}</td></tr>
                 )))}</tbody>
               </table>
-            </div>
+            </div>} />
             {(selSession ? [selSession] : scopedList).filter((s) => s.skippedPoints || s.missingIntervals.length || s.otherDevicePoints).map((s) => (
               <p key={s.id} className="rounded-lg bg-[#FFFBEB] p-2 text-[#92400E]">{labelOf(s)}: {s.otherDevicePoints ? `${s.otherDevicePoints} reading(s) from another phone kept as raw history only (not part of the route); ` : ""}{s.skippedPoints} point(s) not used ({s.skippedBy.poorAccuracy} low accuracy, {s.skippedBy.jump} impossible jump, {s.skippedBy.duplicate} repeated, {s.skippedBy.invalid} invalid){s.missingIntervals.length ? `; ${s.missingIntervals.length} gap(s) without GPS: ${s.missingIntervals.slice(-3).map((g) => `${fmtAt(g.from)} → ${fmtAt(g.to)}`).join("; ")}` : ""}.</p>
             ))}
@@ -642,4 +670,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       </ConfirmDialog>
     </div>
   );
+}
+
+/** Overall-answer counts as a job view (no times: those come only from the per-session REST state). */
+function countsOnly(c: JobCounts | null, active: boolean): RouteJobs | null {
+  if (!c) return null;
+  const waiting = c.pending + c.processing + c.retryPending;
+  return { ...c, lastProcessedAt: null, lastRequestAt: null, finalization: active ? "SESSION_ACTIVE" : waiting ? "FINALIZING" : "FINALIZED" };
 }

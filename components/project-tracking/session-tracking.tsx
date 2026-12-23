@@ -20,6 +20,7 @@ import { CoverageStatus } from "./road-coverage";
 import { roadOutdated } from "@/lib/road-scope";
 import { allSampled, buildDays, roadScope, scopeCoverage, scopeDistance, scopeRuns, withRoadPath, type Track } from "@/lib/tracking-playback";
 import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
+import { SessionCapture } from "./session-periods";
 import { RecceReports } from "./shop-extras";
 import { fmtAt } from "./ui";
 
@@ -389,12 +390,14 @@ export function SessionTracking({ projectId, projectCode, initialSessionId, canF
                 <div><p className="text-xs text-[#6B7280]">Session duration</p><p className="font-semibold tabular-nums">{hms(route.data.sessionDurationMs)}</p></div>
                 <div><p className="text-xs text-[#6B7280]">At same place (estimated)</p><p className="font-semibold">{route.data.stationary.current && route.data.stationary.current.durationMs > 0 ? `about ${mins(route.data.stationary.current.durationMs)}${route.data.stationary.status === "STALE" ? " (up to last point)" : ""}` : "Not established"}</p></div>
               </div>
-              <div className="text-xs"><TravelTimeline sessions={analysed} day={dayKey} picked={hlSession ? hl!.key : null} onPick={history ? pickInterval : undefined} /></div>
+              <div className="text-xs"><TravelTimeline sessions={analysed} day={dayKey} /></div>
               <p className="text-xs text-[#6B7280]">{route.data.distanceNote} {route.data.stationary.note}{route.data.skippedBy ? ` Ignored: ${route.data.skippedBy.poorAccuracy} low accuracy, ${route.data.skippedBy.jump} impossible jump, ${route.data.skippedBy.duplicate} repeated, ${route.data.skippedBy.invalid} invalid.` : ""}</p>
               {route.data.missingIntervals.length ? <p className="rounded-lg bg-[#FFFBEB] p-2 text-xs text-[#92400E]">Incomplete route: {route.data.missingIntervals.length} gap(s) with no GPS ({route.data.missingIntervals.slice(-3).map((g) => `${fmtAt(g.from)} → ${fmtAt(g.to)} (${mins(g.ms)})`).join("; ")}). The line is not a confirmed path across these gaps and the time is not counted as stationary.</p> : null}
               {route.data.stationary.episodes.length ? <p className="text-xs text-[#4B5563]">Stays (estimated): {route.data.stationary.episodes.slice(-5).map((e) => `${fmtAt(e.from)} · ${mins(e.durationMs)}`).join("; ")}</p> : null}
-              <div className="max-h-64 overflow-auto rounded-xl border border-[#EEF0F3]"><table className="w-full text-xs"><thead><tr className="bg-[#F9FAFB] text-left"><th className="px-2 py-1.5">Time</th><th className="px-2 py-1.5">Source</th><th className="px-2 py-1.5">Accuracy</th><th className="px-2 py-1.5">Leg</th><th className="px-2 py-1.5">Sync</th></tr></thead>
-                <tbody>{route.data.points.map((p, i) => <tr key={i} className="border-t border-[#F3F4F6]"><td className="px-2 py-1">{fmtAt(p.at)}</td><td className="px-2 py-1">{p.source}</td><td className="px-2 py-1">±{Math.round(p.accuracy)} m</td><td className="px-2 py-1">{Math.round(p.legM)} m</td><td className="px-2 py-1">{p.sync === "DELAYED" ? "Late (offline)" : "On time"}</td></tr>)}</tbody></table></div>
+              <div className="text-xs"><SessionCapture day={dayKey} picked={hlSession ? hl!.key : null} onPick={history ? pickInterval : undefined}
+                sessions={[{ id: route.data.sessionId, label: analysed[0]?.label ?? "This session", periods: route.data.periods, periodBasis: route.data.periodBasis, points: route.data.points, totalPoints: route.data.totalPoints, intervals: route.data.analysis?.intervals }]}
+                pointView={<div className="max-h-64 overflow-auto rounded-xl border border-[#EEF0F3]"><table className="w-full text-xs"><thead><tr className="bg-[#F9FAFB] text-left"><th className="px-2 py-1.5">Time</th><th className="px-2 py-1.5">Source</th><th className="px-2 py-1.5">Accuracy</th><th className="px-2 py-1.5">Leg</th><th className="px-2 py-1.5">Sync</th></tr></thead>
+                <tbody>{route.data.points.map((p, i) => <tr key={i} className="border-t border-[#F3F4F6]"><td className="px-2 py-1">{fmtAt(p.at)}</td><td className="px-2 py-1">{p.source}</td><td className="px-2 py-1">±{Math.round(p.accuracy)} m</td><td className="px-2 py-1">{Math.round(p.legM)} m</td><td className="px-2 py-1">{p.sync === "DELAYED" ? "Late (offline)" : "On time"}</td></tr>)}</tbody></table></div>} /></div>
             </div>
           )
         ) : sub === "visits" ? (

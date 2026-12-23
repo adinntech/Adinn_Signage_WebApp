@@ -6,6 +6,7 @@ import { answersScope, loadRoads, planTotals, ROAD_MAX_SESSIONS, ROAD_READ_OPTIO
 import { qs } from "./common";
 import { isOpen, type CaptureRequestView } from "@/lib/capture-status";
 import type { RouteRequestView } from "@/lib/route-state";
+import type { EndLocationInfo } from "@/lib/end-location";
 
 /**
  * Recce Sessions + live GPS tracking of ONE project (Recce Operations / Coordinator / Client Servicing read, Operations / Coordinator
@@ -23,7 +24,7 @@ export interface RecceSession {
   assignedShops: { atStart: number | null; atEnd: number | null; current: number };
   status: "ACTIVE" | "ENDED";
   start: { at: string; gps: SessionGps | null };
-  end: { at: string; gps: SessionGps | null; locationUnavailable: { reason: string; attemptedAt: string | null } | null } | null;
+  end: { at: string; gps: SessionGps | null; locationUnavailable: { reason: string; attemptedAt: string | null } | null; /** Automatic End only (additive): how the End location was found. */ locationInfo?: EndLocationInfo | null } | null;
   endKind: "END" | "COMPLETE_END" | "FORCE_END" | "AUTO_END" | null;
   /** Automatic daily End: `effectiveAt` = the cutoff the duration stops at, `processedAt` = when the server closed it. */
   autoEnded?: { reason: string; businessDate: string | null; effectiveAt: string; processedAt: string | null; late: boolean } | null;
@@ -82,7 +83,16 @@ export async function downloadSessionsExcel(projectId: string, code: string, f: 
   saveBlob(blob, fileName ?? `recce-sessions-${code}.xlsx`);
 }
 
-export interface RoutePoint { at: string; receivedAt: string; lat: number; lng: number; accuracy: number; source: "START" | "PERIODIC" | "END"; legM: number; sync: "ON_TIME" | "DELAYED"; verification: string }
+export interface RoutePoint { at: string; receivedAt: string; lat: number; lng: number; accuracy: number; source: "START" | "PERIODIC" | "END"; legM: number; sync: "ON_TIME" | "DELAYED"; verification: string; /** Additive (newer servers). */ quality?: "PREFERRED" | "ACCEPTABLE" | "LOW" | null }
+
+/**
+ * Session Capture (Period View), derived on the server (never stored): chronological Stationary / Movement / Unknown periods of ONE
+ * session. `to: null` + `open` = still running (no invented end). `points` = accepted GPS points in the period (heartbeats never count).
+ * MOTION_STATE = the phone's confirmed states; GPS_TIMELINE = the existing GPS timeline (INTERVAL / older sessions). Older servers: absent.
+ */
+export type CapturePeriodKind = "STATIONARY" | "MOVEMENT" | "UNKNOWN";
+export type CapturePeriodBasis = "MOTION_STATE" | "GPS_TIMELINE";
+export interface CapturePeriod { seq: number; kind: CapturePeriodKind; from: string; to: string | null; open: boolean; durationMs: number; points: number; reason: string | null; episodeId: string | null }
 export interface SessionRoute {
   sessionId: string; status: "ACTIVE" | "ENDED"; startedAt: string; endedAt: string | null;
   points: RoutePoint[]; totalPoints: number; skippedPoints: number; skippedBy?: { invalid: number; poorAccuracy: number; duplicate: number; jump: number }; rules?: { maxAccuracyM: number; maxSpeedKmh: number }; distanceM: number; distanceNote: string;
@@ -92,6 +102,7 @@ export interface SessionRoute {
   sessionDurationMs: number;
   latestAccepted: { at: string; lat: number; lng: number; accuracy: number } | null;
   /** Newer servers: derived travel / stationary / unknown timeline and the cleaned path to draw. */
+  periods?: CapturePeriod[]; periodBasis?: CapturePeriodBasis;
   analysis?: TrackAnalysis;
 }
 /** One derived stationary episode (location classification only: it does not mean the person was not working). */
@@ -147,6 +158,8 @@ export interface SessionRoadRoute {
 export interface RoadRouteStateAnswer {
   sessionId: string; enabled: boolean; generatedAt: string;
   latest: RouteRequestView | null; lastCompletedAt: string | null; outstanding: RouteRequestView[]; recent: RouteRequestView[];
+  /** Stage 4 route-job queue (older servers: absent). Parse with `parseRouteJobs` (lib/route-state.ts). */
+  jobsEnabled?: boolean; jobs?: unknown;
 }
 export const roadStateKey = (projectId: string, sessionId?: string) => (sessionId ? [KEY, "road-state", projectId, sessionId] : [KEY, "road-state", projectId]);
 /** At most ROAD_MAX_SESSIONS sessions; read on mount and after a socket reconnect (invalidated), never polled. */
@@ -313,9 +326,20 @@ export interface OverallSession {
   manualPoints?: { id: string; at: string; lat: number; lng: number; accuracy: number; quality: string | null; syncStatus: "ON_TIME" | "DELAYED"; requestId: string | null }[];
   points: { at: string; lat: number; lng: number; accuracy: number; source: string; legM: number; quality: "PREFERRED" | "ACCEPTABLE" | "LOW" | null; sync: "ON_TIME" | "DELAYED" }[];
   lastLocation: { lat: number; lng: number; accuracy: number; at: string | null; stale: boolean; live: boolean } | null;
-  tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null };
+  tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null;
+    /** Additive (Phase 3d; older servers: absent). Server facts only. */
+    lastSyncAt?: string | null; lastHeartbeatAt?: string | null; captureMode?: "INTERVAL" | "MOTION" | null; motionState?: string | null;
+    /** Additive (Phase 3e): mode of the tracking grant that fed this session (stored at grant issue; null = legacy grant / app path). */
+    grantCaptureMode?: "INTERVAL" | "MOTION" | null;
+    /** Additive (GPS recovery; older servers: absent): last usable GPS reading the phone reported (time only), and a GPS monitoring
+     *  stall = the tracking service still reports but GPS gave no usable reading inside the alert window. */
+    lastGpsAt?: string | null; monitoringStalled?: boolean };
+  /** Additive (Phase 3d): route-job counts of this session; null = route jobs off; absent = older server. */
+  routeJobs?: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];
   analysis?: TrackAnalysis;
+  /** Additive (Session Capture Period View; older servers: absent). `points` above may be thinned; `totalPoints` is the full accepted count. */
+  periods?: CapturePeriod[]; periodBasis?: CapturePeriodBasis; totalPoints?: number;
   /** Readings of ANOTHER phone of the same login kept as raw history only (never route, distance, stationary or live location). Older servers: absent. */
   otherDevicePoints?: number;
   /** true = the phone that owns this session could not be established (older session, several phones): nothing was excluded; review needed. */
@@ -325,6 +349,8 @@ export interface OverallRoute {
   project: { id: string; code: string; name: string };
   filters: { personId: string | null; type: string | null; status: string | null; from: string | null; to: string | null };
   generatedAt: string;
+  /** Additive (Phase 3d): which route features the server runs. Older servers: absent. */
+  routing?: { roadRouteEnabled: boolean; routeJobsEnabled: boolean };
   totals: { sessions: number; persons: number; combinedApplicableMs: number; combinedFullMs: number; distanceM: number; stationaryMs: number };
   truncated: boolean; maxSessions: number;
   sessions: OverallSession[];
@@ -346,3 +372,28 @@ export const useOverallRoute = (projectId: string, f: SessionFilters, opts: { po
     refetchInterval: (q) => (opts.poll !== undefined ? opts.poll : (q.state.data as OverallRoute | undefined)?.sessions.some((s) => s.status === "ACTIVE") ? 60_000 : false),
   });
 };
+
+/* ---------------- Assignment Follow-up + automatic End history (cross project; Recce Operations / Coordinator) ---------------- */
+
+export type FollowUpRow = StartMonitorRow & { project: { id: string; code: string; name: string }; assignedShops: number; assignedAt: string | null; lastAssignedAt: string | null };
+export interface FollowUpFilters { date?: string; projectId?: string; personId?: string; type?: SessionType | ""; started?: "true" | "false" | ""; status?: MonitorStatus | ""; page?: number; limit?: number }
+export interface FollowUp {
+  date: string; timezone: string; schedule: StartMonitor["schedule"]; summary: StartMonitor["summary"];
+  projects: { id: string; code: string; name: string }[];
+  people: { id: string; name: string; type: SessionType; vendorName: string | null }[];
+  rows: FollowUpRow[];
+  meta: { page: number; limit: number; total: number };
+}
+export const useAssignmentFollowUp = (f: FollowUpFilters) =>
+  useQuery({ queryKey: [KEY, "follow-up", f], queryFn: () => api<FollowUp>(`/recce-review/tracking/assignment-follow-up${qs(f)}`), refetchInterval: 60_000, placeholderData: keepPreviousData });
+
+export interface AutoEndRow {
+  sessionId: string; businessDate: string | null;
+  project: { id: string; code: string; name: string; status: string | null };
+  person: { id: string; name: string; type: SessionType; vendorName: string | null };
+  startedAt: string; effectiveEndAt: string; processedAt: string | null; late: boolean; reason: string;
+}
+export interface AutoEndHistory { from: string; to: string; timezone: string; autoEndTime: string; autoEndEnabled: boolean; rows: AutoEndRow[]; meta: { page: number; limit: number; total: number } }
+export interface AutoEndFilters { from?: string; to?: string; projectId?: string; personId?: string; page?: number; limit?: number }
+export const useAutoEndHistory = (f: AutoEndFilters, enabled = true) =>
+  useQuery({ queryKey: [KEY, "auto-end-history", f], queryFn: () => api<AutoEndHistory>(`/recce-review/tracking/auto-end-history${qs(f)}`), enabled, placeholderData: keepPreviousData });

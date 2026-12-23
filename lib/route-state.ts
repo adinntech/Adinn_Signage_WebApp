@@ -9,6 +9,8 @@
  *  - a REST answer never overwrites a newer state of the same request, and never removes a request it does not know yet.
  */
 export const ROUTE_EVENT = "tracking:route-state";
+/** Phase 3d: minimal route-JOB event ({ v, projectId, sessionId, requestId, jobStatus, seq, at }); counts are re-read through REST. */
+export const ROUTE_JOB_EVENT = "tracking:route-job";
 export type RouteStatus = "PENDING" | "COMPLETED" | "FAILED";
 export type RouteTrigger = "VIEW" | "BATCH" | "SESSION_END";
 
@@ -108,3 +110,72 @@ export function needsRefresh(e: RouteRequestView | null, outcome: RouteOutcome, 
   if (e.late) return !builtAt || ms(e.at) > ms(builtAt);
   return !coveredTo || ms(e.toAt) > ms(coveredTo);
 }
+
+/**
+ * Stage 4 (Option 1): route-job queue metadata of one session, from `GET .../road-route/state` (`jobsEnabled` + `jobs`). Counts and times
+ * only: a READY / FINALIZED job means its trusted GPS batch is prepared, NEVER that road geometry is stored (geometry is fetched fresh only
+ * when an authorised map view asks for it). Older servers send no `jobs` -> null (nothing shown).
+ */
+export type JobFinalization = "SESSION_ACTIVE" | "FINALIZING" | "FINALIZED";
+export interface RouteJobs {
+  pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number;
+  lastProcessedAt: string | null; lastRequestAt: string | null; finalization: JobFinalization;
+}
+const FINALIZATIONS: JobFinalization[] = ["SESSION_ACTIVE", "FINALIZING", "FINALIZED"];
+export function parseRouteJobs(answer: unknown): RouteJobs | null {
+  if (!answer || typeof answer !== "object") return null;
+  const a = answer as Record<string, unknown>;
+  if (a.jobsEnabled !== true || !a.jobs || typeof a.jobs !== "object") return null;
+  const j = a.jobs as Record<string, unknown>;
+  const n = (k: string) => (typeof j[k] === "number" && Number.isFinite(j[k]) && (j[k] as number) >= 0 ? Math.floor(j[k] as number) : 0);
+  const finalization = FINALIZATIONS.includes(j.finalization as JobFinalization) ? (j.finalization as JobFinalization) : "SESSION_ACTIVE";
+  return { pending: n("pending"), processing: n("processing"), ready: n("ready"), retryPending: n("retryPending"), failed: n("failed"), finalized: n("finalized"),
+    lastProcessedAt: iso(j.lastProcessedAt), lastRequestAt: iso(j.lastRequestAt), finalization };
+}
+/** Batches still waiting for the worker (PENDING + PROCESSING + RETRY_PENDING). */
+export const jobsWaiting = (j: RouteJobs) => j.pending + j.processing + j.retryPending;
+
+/* ------------------------------------------------ route-job events (Phase 3d) ------------------------------------------------ */
+
+export const JOB_STATUSES = ["PENDING", "PROCESSING", "READY", "RETRY_PENDING", "FAILED", "FINALIZED"] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+export interface RouteJobEvent { projectId: string; sessionId: string; requestId: string; jobStatus: JobStatus; seq: number; at: string }
+export function parseRouteJobEvent(raw: unknown): RouteJobEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (r.v !== 1) return null;
+  const str = (k: string) => (typeof r[k] === "string" && (r[k] as string).length ? (r[k] as string) : null);
+  const projectId = str("projectId"), sessionId = str("sessionId"), requestId = str("requestId"), at = iso(r.at);
+  const seq = typeof r.seq === "number" && Number.isInteger(r.seq) && r.seq >= 0 ? r.seq : null;
+  if (!projectId || !sessionId || !requestId || !at || seq === null || !JOB_STATUSES.includes(r.jobStatus as JobStatus)) return null;
+  return { projectId, sessionId, requestId, jobStatus: r.jobStatus as JobStatus, seq, at };
+}
+/** Highest seq seen per job (requestId) of one project. Bounded: the oldest entries are forgotten first. */
+export interface JobSeqState { projectId: string; seqs: Record<string, number> }
+export const emptyJobSeqs = (projectId: string): JobSeqState => ({ projectId, seqs: {} });
+const MAX_JOBS = 500;
+export type JobOutcome = "ACCEPTED" | "INVALID" | "OTHER_PROJECT" | "NOT_ON_SCREEN" | "STALE";
+/**
+ * A job event is ACCEPTED only when it names this project, a session on screen, and a seq newer than every seq already seen for that job
+ * (a repeat = STALE, an older one arriving late = STALE). An accepted event only tells the caller WHICH session to re-read through REST.
+ */
+export function applyRouteJobEvent(state: JobSeqState, raw: unknown, onScreen: ReadonlySet<string>): { state: JobSeqState; outcome: JobOutcome; event: RouteJobEvent | null } {
+  const e = parseRouteJobEvent(raw);
+  if (!e) return { state, outcome: "INVALID", event: null };
+  if (e.projectId !== state.projectId) return { state, outcome: "OTHER_PROJECT", event: e };
+  if (!onScreen.has(e.sessionId)) return { state, outcome: "NOT_ON_SCREEN", event: e };
+  const cur = state.seqs[e.requestId];
+  if (cur !== undefined && e.seq <= cur) return { state, outcome: "STALE", event: e };
+  const entries = Object.entries({ ...state.seqs, [e.requestId]: e.seq });
+  if (entries.length > MAX_JOBS) entries.splice(0, entries.length - MAX_JOBS);
+  return { state: { ...state, seqs: Object.fromEntries(entries) }, outcome: "ACCEPTED", event: e };
+}
+/** What each job state means on screen. READY / FINALIZED never claim a stored or generated road route. */
+export const JOB_STATUS_TEXT: Record<JobStatus, string> = {
+  PENDING: "Pending — waiting for the worker",
+  PROCESSING: "Processing — preparing the GPS batch",
+  READY: "Ready — GPS batch prepared, geometry not stored",
+  RETRY_PENDING: "Retry pending — will be tried again",
+  FAILED: "Failed — batch could not be prepared",
+  FINALIZED: "Finalized — processing closed, not proof of a generated road route",
+};
