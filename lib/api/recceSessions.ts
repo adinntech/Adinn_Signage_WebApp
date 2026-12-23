@@ -422,3 +422,32 @@ export interface AutoEndHistory { from: string; to: string; timezone: string; au
 export interface AutoEndFilters { from?: string; to?: string; projectId?: string; personId?: string; page?: number; limit?: number }
 export const useAutoEndHistory = (f: AutoEndFilters, enabled = true) =>
   useQuery({ queryKey: [KEY, "auto-end-history", f], queryFn: () => api<AutoEndHistory>(`/recce-review/tracking/auto-end-history${qs(f)}`), enabled, placeholderData: keepPreviousData });
+
+/* ---------------------------------- Project travel distance + session KPIs (read only, no coordinates) ---------------------------------- */
+export interface AnalyticsSession {
+  id: string; ref: string; status: "ACTIVE" | "ENDED"; endKind: string | null; endGroup: "MANUAL" | "AUTO" | "FORCE" | "COMPLETE" | null;
+  startedAt: string; endedAt: string | null; durationMs: number;
+  /** Recorded GPS distance (straight legs between accepted points, gaps over 30 min not counted). null = unavailable, never 0. */
+  recordedM: number | null; roadEstimatedM: number | null;
+  points: number; excluded: number; legs: number; sparseLegs: number; gaps: number; lowAccuracyLegs: number; highAccuracyLegs: number;
+  confidence: "DENSE" | "MIXED" | "SPARSE" | "NONE"; availability: "MEASURED" | "PARTIAL" | "SINGLE_POINT" | "NO_GPS";
+  health: TrackingHealth; lastFixAt: string | null;
+}
+interface AnalyticsTotals { recordedM: number | null; sessions: number; active: number; ended: number; withoutDistance: number; sparseLegs: number; gaps: number; lowAccuracyLegs: number }
+export interface AnalyticsPerson extends AnalyticsTotals { id: string; name: string; type: "IN_HOUSE" | "VENDOR"; login: string | null; vendorId: string | null; vendorName: string | null; sessionsList: AnalyticsSession[] }
+export interface AnalyticsVendor extends AnalyticsTotals { vendorId: string | null; name: string; logins: AnalyticsPerson[] }
+export interface SessionAnalytics {
+  project: { id: string; code: string; name: string }; generatedAt: string; truncated: boolean; maxSessions: number;
+  rules: { gapMinutes: number; sparseSeconds: number; sparseMetres: number; maxAccuracyM: number; lowAccuracyM: number; highAccuracyM: number; roadEstimate: string };
+  summary: { recordedM: number | null; inHouseM: number | null; vendorM: number | null; sessionsWithoutDistance: number; sparseLegs: number; gaps: number; lowAccuracyLegs: number; partialSessions: number;
+    activePersons: number; activeInHouse: number; activeVendor: number; activeSessions: number;
+    ended: number; endedManual: number; endedComplete: number; endedAuto: number; endedForce: number; endedInHouse: number; endedVendor: number;
+    total: number; totalInHouse: number; totalVendor: number };
+  inHouse: AnalyticsPerson[]; vendors: AnalyticsVendor[];
+}
+/** Same filters as the session list (paging ignored). Refreshed with the list (30 s); never calls the road service. */
+export const useSessionAnalytics = (projectId: string | null, f: SessionFilters) => {
+  const { page: _p, limit: _l, ...rest } = f;
+  void _p; void _l;
+  return useQuery({ queryKey: [KEY, "analytics", projectId, rest], queryFn: () => api<SessionAnalytics>(`${B(projectId!)}/sessions/analytics${qs(rest)}`), enabled: !!projectId, placeholderData: keepPreviousData, refetchInterval: 30_000 });
+};

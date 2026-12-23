@@ -1,18 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, CheckCircle2, Clock3, Download, MapPin, Route, Timer } from "lucide-react";
+import { CheckCircle2, Clock3, Download, MapPin, Route, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/date-input";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/ui/states";
-import { downloadSessionsExcel, useRecceSessions, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
+import { downloadSessionsExcel, useRecceSessions, useSessionAnalytics, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
 import { OverallTracking } from "./overall-tracking";
 import { StartMonitorPanel } from "./start-monitor";
 import { useSessionEndedEvents } from "@/lib/use-session-ended";
 import { endLocationNote } from "@/lib/end-location";
 import { fmtAt } from "./ui";
 import { durationHms } from "@/lib/route-replay";
+import { kmText } from "@/lib/session-analytics";
+import { SessionAnalyticsModal, type AnalyticsView } from "./session-analytics";
 
 export const hms = durationHms; // HH:MM:SS, hours never wrapped (lib/route-replay.ts)
 export const HEALTH: Record<TrackingHealth, { label: string; color: string; bg: string }> = {
@@ -36,11 +38,12 @@ const gpsText = (g: { lat: number; lng: number; accuracy: number }) => `${g.lat.
 const Place = ({ g, none }: { g: { lat: number; lng: number; accuracy: number } | null | undefined; none?: string }) =>
   g ? <a href={`https://www.google.com/maps?q=${g.lat},${g.lng}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#2563EB] hover:underline"><MapPin className="size-3.5 shrink-0" aria-hidden />{gpsText(g)}</a> : <span className="text-[#9CA3AF]">{none ?? "-"}</span>;
 
-const Card = ({ icon: Icon, label, value, tone }: { icon: typeof Clock3; label: string; value: string; tone: string }) => (
-  <div className="flex items-center gap-3 rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
+const Card = ({ icon: Icon, label, value, tone, onClick, hint }: { icon: typeof Clock3; label: string; value: string; tone: string; onClick?: () => void; hint?: string }) => (
+  <button type="button" onClick={onClick} title={hint} className="flex items-center gap-3 rounded-2xl border border-[#EEF0F3] bg-white p-4 text-left shadow-sm transition hover:border-[#BFDBFE] hover:shadow-md focus-visible:outline-2 focus-visible:outline-[#2563EB]">
     <span className="grid size-10 place-items-center rounded-xl" style={{ background: `${tone}1A`, color: tone }}><Icon className="size-5" aria-hidden /></span>
-    <div><p className="text-xs font-medium text-[#6B7280]">{label}</p><p className="text-xl font-bold tabular-nums text-[#111827]">{value}</p></div>
-  </div>
+    <div className="min-w-0"><p className="text-xs font-medium text-[#6B7280]">{label}</p><p className="text-xl font-bold tabular-nums text-[#111827]">{value}</p></div>
+    <span className="ml-auto text-[11px] font-semibold text-[#2563EB]">View</span>
+  </button>
 );
 
 /** Recce Sessions tab of /recce-tracking: one row per Start-to-End session of the selected project. */
@@ -49,6 +52,8 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
   const [overall, setOverall] = useState(false);
   const [busy, setBusy] = useState(false);
   const q = useRecceSessions(projectId, f);
+  const a = useSessionAnalytics(projectId, f);
+  const [view, setView] = useState<AnalyticsView | null>(null);
   useSessionEndedEvents(projectId); // automatic End etc.: re-read sessions + monitor when the server closes a session
   const now = useNow();
   const set = (p: Partial<SessionFilters>) => setF((c) => ({ ...c, ...p, page: 1 }));
@@ -59,18 +64,18 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
 
   const drift = d ? Math.max(0, now - new Date(d.generatedAt).getTime()) : 0; // the active sessions kept running since the answer
   const shown = (r: RecceSession) => (r.status === "ACTIVE" ? r.applicableMs + drift : r.applicableMs);
-  const total = d ? d.summary.totalDurationMs + d.summary.active * drift : 0;
   const filtered = !!(f.personId || f.type || f.status || f.from || f.to);
 
   return (
     <div className="space-y-4">
       <StartMonitorPanel projectId={projectId} />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Card icon={Timer} label="Total Recce Duration" value={hms(total)} tone="#2563EB" />
-        <Card icon={Activity} label="Active Sessions" value={String(d?.summary.active ?? 0)} tone="#B45309" />
-        <Card icon={CheckCircle2} label="Ended Sessions" value={String(d?.summary.ended ?? 0)} tone="#047857" />
-        <Card icon={Clock3} label="Total Sessions" value={String(d?.summary.total ?? 0)} tone="#7C3AED" />
+        <Card icon={Route} label="Total Travel Distance (recorded GPS)" value={a.data ? kmText(a.data.summary.recordedM) : a.isError ? "Not available" : "…"} tone="#2563EB" onClick={() => setView("distance")} hint="In-house + vendor; straight lines between accepted GPS points, not the exact road" />
+        <Card icon={Users} label="Active Persons" value={a.data ? String(a.data.summary.activePersons) : "…"} tone="#B45309" onClick={() => setView("active")} hint="People with at least one active session (a person is counted once)" />
+        <Card icon={CheckCircle2} label="Ended Sessions" value={String(d?.summary.ended ?? 0)} tone="#047857" onClick={() => setView("ended")} />
+        <Card icon={Clock3} label="Total Sessions" value={String(d?.summary.total ?? 0)} tone="#7C3AED" onClick={() => setView("total")} />
       </div>
+      <SessionAnalyticsModal view={view} data={a.data} loading={a.isLoading} error={a.isError} onClose={() => setView(null)} />
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">Person
