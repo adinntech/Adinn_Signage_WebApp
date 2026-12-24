@@ -36,6 +36,8 @@ export interface BillEvent {
   action: string;
   version: number | null;
   amount: number | null;
+  /** 2026-12-24: AMOUNT_CHANGED_*: amount before the change. */
+  fromAmount?: number | null;
   reason: string | null;
   by: string | null;
 }
@@ -49,6 +51,9 @@ export interface RecceBill {
   resubmitted: boolean;
   currentVersion: number;
   amount: number;
+  /** 2026-12-24 part approval: claimed amount and the rejected part (null = nothing cut). */
+  claimedAmount?: number | null;
+  cutAmount?: number | null;
   description: string;
   files: BillFile[];
   voice: BillFile[];
@@ -85,11 +90,13 @@ export interface OverflowMoney {
   allocation: number; released: number; pendingRelease: number;
   /** payApproved (2026-12-20): CMD-approved overflow above the allocation, waiting for CMD to release it (2026-12-21). */
   overflow: { count: number; waiting: number; adjustPending: number; adjusted: number; paid: number; payApproved?: number };
+  /** 2026-12-24 (Stage E): CMD-approved petrol: from the cash held (within), from the pending release (adjust), above the allocation (pay), paid. */
+  petrol?: { within: number; adjust: number; pay: number; paid: number };
 }
 /** 2026-12-20: one person's CMD-approved overflow above the allocation, for "Release overflow amount". */
 export interface OverflowPayout {
   userId: string; name: string | null; allocation: number; issued: number; approvedBills: number; approvedCount: number; overflow: number;
-  bills: { id: string; billNo: string; amount: number; overflow: number; approvedAt: string | null }[];
+  bills: { id: string; billNo: string; amount: number; overflow: number; approvedAt: string | null; petrol?: boolean }[];
 }
 export interface CountAmount {
   count: number;
@@ -113,7 +120,7 @@ export interface RecceBillList {
   summary: {
     total: CountAmount;
     pending: CountAmount;
-    rejected: CountAmount;
+    rejected: CountAmount & { partCut?: CountAmount };
     settled: CountAmount;
     /** Approved by Recce Operations (approve = settle): SETTLING + SETTLED, current version of each bill once. Newer servers only. */
     approved?: CountAmount;
@@ -126,7 +133,7 @@ export interface RecceBillList {
     submittedBillsCount: number;
   };
   /** Issued / outstanding suspense of this project from the backend ledger (one person when filtered). Shown as sent. */
-  suspense?: { issued: number; outstanding: number; scope: "PROJECT" | "PERSON"; excess?: ProjectExcess };
+  suspense?: { issued: number; outstanding: number; settled?: number; returned?: number; scope: "PROJECT" | "PERSON"; excess?: ProjectExcess };
   people: { id: string; name: string }[];
   bills: RecceBill[];
   money?: OverflowMoney;
@@ -160,8 +167,8 @@ function useBillAction<T>(fn: (b: T) => Promise<RecceBill>) {
 }
 
 export function useApproveBill() {
-  return useBillAction((b: { id: string; expectedVersion: number }) =>
-    api<RecceBill>(`/cost/recce-bills/${b.id}/approve`, { method: "POST", body: JSON.stringify({ expectedVersion: b.expectedVersion }) }),
+  return useBillAction((b: { id: string; expectedVersion: number; amount?: number; reason?: string }) =>
+    api<RecceBill>(`/cost/recce-bills/${b.id}/approve`, { method: "POST", body: JSON.stringify({ expectedVersion: b.expectedVersion, ...(b.amount != null ? { amount: b.amount, reason: b.reason } : {}) }) }),
   );
 }
 
@@ -247,9 +254,9 @@ export const useApproverCounts = (stage: ApproverStage, projectId?: string) =>
 export interface ApproverPerson {
   id: string; name: string | null; employeeId: string | null; approved: number; issued: number; settled: number; returned: number; outstanding: number;
   /** 2026-12-19 (newer servers): allocation not released yet and the person's overflow. */
-  pendingRelease?: number; overflow?: OverflowMoney["overflow"] | null;
+  pendingRelease?: number; overflow?: OverflowMoney["overflow"] | null; petrol?: OverflowMoney["petrol"] | null;
   /** 2026-12-21 (newer servers): the Operations page figures for this person. */
-  summary?: { submittedBillsCount: number; submittedBillsAmount: number; approved: { count: number; amount: number }; rejected: { count: number; amount: number } };
+  summary?: { submittedBillsCount: number; submittedBillsAmount: number; approved: { count: number; amount: number }; rejected: { count: number; amount: number; partCut?: { count: number; amount: number } } };
   excessAmount?: number | null;
 }
 /** payouts (2026-12-21): CMD-approved overflow waiting for CMD to release it. */
@@ -258,8 +265,8 @@ export const useApproverProject = (projectId: string) =>
   useQuery({ queryKey: [KEY, "approver-project", projectId], queryFn: () => api<ApproverProject>(`/cost/recce-bills/approvals/projects/${projectId}`), enabled: !!projectId });
 
 export function useApproverDecide(stage: ApproverStage) {
-  return useBillAction((b: { id: string; expectedVersion: number; decision: "APPROVE" | "REJECT"; reason?: string }) =>
-    api<RecceBill>(`/cost/recce-bills/${b.id}/${stage.toLowerCase()}`, { method: "POST", body: JSON.stringify({ expectedVersion: b.expectedVersion, decision: b.decision, reason: b.reason }) }),
+  return useBillAction((b: { id: string; expectedVersion: number; decision: "APPROVE" | "REJECT"; reason?: string; amount?: number }) =>
+    api<RecceBill>(`/cost/recce-bills/${b.id}/${stage.toLowerCase()}`, { method: "POST", body: JSON.stringify({ expectedVersion: b.expectedVersion, decision: b.decision, reason: b.reason, ...(b.amount != null ? { amount: b.amount } : {}) }) }),
   );
 }
 

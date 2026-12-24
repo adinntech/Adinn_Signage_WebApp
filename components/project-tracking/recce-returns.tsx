@@ -20,7 +20,7 @@ import { fmtAt } from "./ui";
 const STATUS_VIEW: Record<RecceReturnStatus, { label: string; color: string; bg: string }> = {
   PENDING: { label: "Pending Review", color: "#B45309", bg: "#FFFBEB" },
   POSTING: { label: "Posting", color: "#1D4ED8", bg: "#EFF6FF" },
-  RETURNED: { label: "Approved · Returned", color: "#047857", bg: "#ECFDF5" },
+  RETURNED: { label: "Verified · Returned", color: "#047857", bg: "#ECFDF5" },
   REJECTED: { label: "Rejected", color: "#B42318", bg: "#FEF3F2" },
 };
 const ACTION_LABEL: Record<string, string> = {
@@ -126,7 +126,7 @@ function ReturnHistory({ ret, onOpen }: { ret: RecceReturn; onOpen: (f: ReturnFi
   );
 }
 
-function ReturnCard({ ret, onApprove, onReject, onOpen }: { ret: RecceReturn; onApprove: () => void; onReject: () => void; onOpen: (f: ReturnFile) => void }) {
+function ReturnCard({ ret, onApprove, onReject, onOpen, readOnly }: { ret: RecceReturn; onApprove: () => void; onReject: () => void; onOpen: (f: ReturnFile) => void; readOnly?: boolean }) {
   const [history, setHistory] = useState(false);
   const notFit = ret.status === "PENDING" && ret.balance?.fits === false;
   return (
@@ -157,19 +157,20 @@ function ReturnCard({ ret, onApprove, onReject, onOpen }: { ret: RecceReturn; on
           )}
           {ret.status === "RETURNED" && ret.approval && (
             <p className="text-sm text-[#047857]">
-              Approved by {ret.approval.by ?? "Recce Operations"} on {fmtAt(ret.approval.at)} · posted to suspense{ret.settlementRef ? ` (${ret.settlementRef})` : ""}
+              Verified by {ret.approval.by ?? "Recce Operations"} on {fmtAt(ret.approval.at)} · posted to suspense{ret.settlementRef ? ` (${ret.settlementRef})` : ""}
             </p>
           )}
         </div>
         <div className="flex shrink-0 flex-row items-center gap-2 md:flex-col md:items-end">
           <p className="text-xl font-bold tabular-nums text-[#111827]">{inr(ret.amount)}</p>
-          {ret.status === "PENDING" && (
+          {ret.status === "PENDING" && readOnly && <span className="rounded-full bg-[#FFFBEB] px-2.5 py-0.5 text-xs font-semibold text-[#B45309]">Waiting Operations verification</span>}
+          {ret.status === "PENDING" && !readOnly && (
             <div className="flex gap-2">
               <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" onClick={onReject}>
                 <XCircle className="size-4" aria-hidden />Reject
               </Button>
               <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" onClick={onApprove}>
-                <CheckCircle2 className="size-4" aria-hidden />Approve
+                <CheckCircle2 className="size-4" aria-hidden />Verify
               </Button>
             </div>
           )}
@@ -188,10 +189,14 @@ const REASON_MIN = 5;
 const REASON_MAX = 500;
 
 /** Return Amount tab of /recce-tracking: cash returned by in-house staff on the selected project; approve (= post) or reject each one. */
-export function RecceReturnsPanel({ projectId }: { projectId: string }) {
+/** 2026-12-23: also embedded in Recce Bills (personId given): the person comes from Recce Bills and the money tiles there stay. */
+/** 2026-12-23: readOnly = Operation Head / CMD view (no verify / reject; Operations only). */
+export function RecceReturnsPanel({ projectId, personId, readOnly }: { projectId: string; personId?: string; readOnly?: boolean }) {
   const toast = useToast();
-  const [status, setStatus] = useState<RecceReturnStatus>("PENDING");
-  const [userId, setUserId] = useState("");
+  const [status, setStatus] = useState<RecceReturnStatus | "">(readOnly || personId !== undefined ? "" : "PENDING"); // 2026-12-24: person tab shows all (pending, returned, rejected)
+  const [ownUser, setUserId] = useState("");
+  const embedded = personId !== undefined;
+  const userId = embedded ? personId : ownUser;
   const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
   const q = useRecceReturns(projectId, { status, userId: userId || undefined, ...rangeParams(range) });
   const approve = useApproveReturn();
@@ -232,25 +237,29 @@ export function RecceReturnsPanel({ projectId }: { projectId: string }) {
   return (
     <div className="space-y-4">
       {/* Order: Outstanding, Issued, Settled, Pending Return, Returned, Rejected Return. Every figure is the backend's. */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-        <Tile icon={Wallet} color="#DC2626" label="Outstanding Suspense" amount={d.suspense?.outstanding} sub={money} />
-        <Tile icon={Banknote} color="#2563EB" label="Issued Amount" amount={d.suspense?.issued} sub={money} />
-        <Tile icon={ReceiptIndianRupee} color="#0D9488" label="Settled Amount" amount={d.suspense?.settled} sub={d.suspense?.settled == null ? "Not available" : money} />
+      {/* 2026-12-23: embedded in Recce Bills, its cards already show Pending / Returned / Rejected Return. */}
+      {!embedded && <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
+        {!embedded && <Tile icon={Wallet} color="#DC2626" label="Outstanding Suspense" amount={d.suspense?.outstanding} sub={money} />}
+        {!embedded && <Tile icon={Banknote} color="#2563EB" label="Issued Amount" amount={d.suspense?.issued} sub={money} />}
+        {!embedded && <Tile icon={ReceiptIndianRupee} color="#0D9488" label="Settled Amount" amount={d.suspense?.settled} sub={d.suspense?.settled == null ? "Not available" : money} />}
         <Tile icon={Clock3} color="#F59E0B" label="Pending Return" amount={d.summary.pending.amount} sub={plural(d.summary.pending.count)} highlight={d.summary.pending.count > 0} />
         <Tile icon={Undo2} color="#16A34A" label="Returned Amount" amount={d.suspense?.returned} sub={d.suspense?.returned == null ? "Not available" : `${money} · ${plural(d.summary.returned.count)} approved here`} />
         <Tile icon={XCircle} color="#DC2626" label="Rejected Return" amount={d.summary.rejected.amount} sub={plural(d.summary.rejected.count)} />
-      </div>
+      </div>}
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
-        <div className="mb-4 grid items-start gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)]">
+        {/* 2026-12-24: embedded (no person column) = Bills layout: Status + full-width date range, bottoms aligned. */}
+        <div className={cn("mb-4 grid gap-3", embedded ? "md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] md:items-end" : "items-start md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)]")}>
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Status
-            <Select value={status} onChange={(e) => setStatus(e.target.value as RecceReturnStatus)} aria-label="Return status">
+            <Select value={status} onChange={(e) => setStatus(e.target.value as RecceReturnStatus | "")} aria-label="Return status">
+              <option value="">All status</option>
               <option value="PENDING">Pending review</option>
-              <option value="RETURNED">Approved · Returned</option>
+              <option value="RETURNED">Verified · Returned</option>
               <option value="REJECTED">Rejected</option>
             </Select>
           </label>
+          {!embedded && (
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             In-house person
             <Select value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="In-house person">
@@ -258,9 +267,14 @@ export function RecceReturnsPanel({ projectId }: { projectId: string }) {
               {d.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </label>
+          )}
+          {embedded ? (
+            <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
+          ) : (
           <div className="min-w-0 [&_legend]:mb-1 [&_legend]:h-4">
             <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
           </div>
+          )}
         </div>
 
         {d.returns.length === 0 ? (
@@ -271,6 +285,7 @@ export function RecceReturnsPanel({ projectId }: { projectId: string }) {
               <ReturnCard
                 key={r.id}
                 ret={r}
+                readOnly={readOnly}
                 onApprove={() => setApproving(r)}
                 onReject={() => { setReason(""); setRejecting(r); }}
                 onOpen={(file) => setViewing({ returnId: r.id, file })}
@@ -284,8 +299,8 @@ export function RecceReturnsPanel({ projectId }: { projectId: string }) {
       <ConfirmDialog
         open={!!approving}
         onOpenChange={(o) => !o && !approve.isPending && setApproving(null)}
-        title="Approve this cash return?"
-        confirmLabel="Approve & post"
+        title="Verify this cash return?"
+        confirmLabel="Verify & post"
         loading={approve.isPending}
         onConfirm={doApprove}
       >

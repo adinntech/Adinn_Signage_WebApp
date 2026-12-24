@@ -13,12 +13,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, errorMessage } from "@/lib/api";
 import {
+  useApproverApprovePetrol,
+  useApproverRejectPetrol,
   useRejectPetrol,
   usePetrolClaim,
   usePetrolClaims,
   usePetrolFileUrl,
   useRequestPetrolCorrection,
   useVerifyPetrol,
+  type PetrolApprovalStage,
   type PetrolClaim,
   type PetrolEvidence,
   type PetrolFilter,
@@ -28,6 +31,7 @@ import {
 } from "@/lib/api/petrolClaims";
 import { cn } from "@/lib/utils";
 import { inr } from "./recce-bills";
+import { AmountCut, ApproveAmountModal } from "./approve-amount";
 import { TrackingMap, type MapCommand, type MapPerson } from "./tracking-map";
 import { fmtAt } from "./ui";
 
@@ -50,12 +54,25 @@ const FLAG_LABEL: Record<string, string> = {
   GPS_MOCK: "Mock GPS",
 };
 const MODE_LABEL: Record<string, string> = { WITH_BIKE: "With Bike", PUBLIC_TRANSPORT: "Public Transport", BOTH: "Both (Bike + Public Transport)", BIKE: "Bike (older app)", WITHOUT_BIKE: "Without Bike (older app)" };
-const ACTION_LABEL: Record<string, string> = { VERIFIED: "Verified", CORRECTION_REQUESTED: "Correction requested", REJECTED: "Rejected" };
+const ACTION_LABEL: Record<string, string> = {
+  VERIFIED: "Verified", CORRECTION_REQUESTED: "Correction requested", REJECTED: "Rejected",
+  EVIDENCE_VERIFIED: "Verified by Operations → Operation Head", EVIDENCE_REJECTED: "Rejected by Operations",
+  HEAD_APPROVED: "Approved by Operation Head → CMD", CMD_APPROVED: "Approved by CMD (final)",
+  HEAD_REJECTED: "Rejected by Operation Head", CMD_REJECTED: "Rejected by CMD",
+  AMOUNT_CHANGED_OPS: "Amount changed by Operations", AMOUNT_CHANGED_HEAD: "Amount changed by Operation Head", AMOUNT_CHANGED_CMD: "Amount changed by CMD",
+};
+/** 2026-12-23: approval chain after Operations verify. */
+const STAGE_VIEW: Record<PetrolApprovalStage, { label: string; color: string; bg: string }> = {
+  HEAD: { label: "Waiting Operation Head", color: "#C2410C", bg: "#FFF7ED" },
+  CMD: { label: "Waiting CMD", color: "#7C3AED", bg: "#F5F3FF" },
+  APPROVED: { label: "CMD Approved", color: "#047857", bg: "#ECFDF5" },
+};
+const WHO: Record<"HEAD" | "CMD", string> = { HEAD: "Operation Head", CMD: "CMD" };
 const REASON_MIN = 5;
 const REASON_MAX = 500;
 
 const flagText = (f: string) => FLAG_LABEL[f] ?? f.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
-const km = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? "-" : `${n.toLocaleString("en-IN", { maximumFractionDigits: 1 })} km`);
+const km = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? "-" : `${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })} km`);
 /**
  * Display of the signed difference (odometer amount - engine estimate; the API value stays signed): the amount without a sign and
  * the direction in words. Under half a paisa reads Matched, so a rounding remainder never shows as a negative zero.
@@ -69,7 +86,12 @@ const differenceView = (n: number | null | undefined): { amount: string; directi
 
 function StatusBadge({ c }: { c: PetrolClaim }) {
   const pending = c.state === "RETURN_TRAVEL_PENDING" && c.status === "INCOMPLETE_TRAVEL";
-  const v = pending ? { label: "Return Travel Pending", color: "#B45309", bg: "#FFFBEB" } : STATUS_VIEW[c.status];
+  const stage = c.approval?.stage;
+  const rej = c.status === "REJECTED" && c.approval?.rejectedStage;
+  const v = pending ? { label: "Return Travel Pending", color: "#B45309", bg: "#FFFBEB" }
+    : stage ? STAGE_VIEW[stage]
+    : rej ? { ...STATUS_VIEW.REJECTED, label: `Rejected by ${WHO[rej]}` }
+    : STATUS_VIEW[c.status];
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ color: v.color, background: v.bg }}>
       <span className="size-1.5 rounded-full bg-current" aria-hidden />
@@ -99,7 +121,7 @@ function FlagChips({ flags }: { flags: string[] }) {
 function lockReason(c: PetrolClaim): string | null {
   if (c.status === "PENDING_VERIFICATION") return null;
   if (c.status === "INCOMPLETE_TRAVEL") return "Waiting for return travel / open journey to be closed.";
-  if (c.status === "VERIFIED") return "Already verified.";
+  if (c.status === "VERIFIED") return "Verified · now with the Operation Head / CMD.";
   if (c.status === "CORRECTION_REQUIRED") return "Waiting for the employee to correct the readings.";
   if (c.status === "REJECTED") return "Evidence was rejected.";
   return "Public transport has no odometer evidence to verify.";
@@ -191,6 +213,7 @@ function JourneyCard({ claim, j }: { claim: PetrolClaim; j: PetrolJourney }) {
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-2 px-3 py-2.5 text-left">
         <b className="text-sm text-[#111827]">Journey {j.seq}{j.kind === "RETURN" ? " · Return travel" : ""}</b>
         <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold" style={{ color: v[1] }}>{v[0]}</span>
+        {j.batch != null && <span className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">Approved · batch {j.batch}</span>}
         <span className="ml-auto text-sm tabular-nums text-[#374151]">{km(j.distanceKm)} · {inr(j.amount)}</span>
         {j.flags.length > 0 && <AlertTriangle className="size-4 text-[#C2410C]" aria-label="Has flags" />}
         <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
@@ -227,13 +250,104 @@ function JourneyCard({ claim, j }: { claim: PetrolClaim; j: PetrolJourney }) {
   );
 }
 
-function DetailModal({ row, onClose }: { row: PetrolClaim; onClose: () => void }) {
+/** 2026-12-23: Operations verify -> Operation Head -> CMD, with who / when / remarks of each step. */
+function ChainBox({ c }: { c: PetrolClaim }) {
+  const a = c.approval;
+  if (!a || (!a.stage && !a.rejectedStage)) return null;
+  const ops = c.review?.status === "VERIFIED" || a.stage || a.rejectedStage;
+  const step = (label: string, done: boolean, active: boolean, rejected: boolean, info?: string | null) => (
+    <li className="flex min-w-0 flex-1 items-start gap-2">
+      <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-white", rejected ? "bg-[#DC2626]" : done ? "bg-[#16A34A]" : active ? "bg-[#F97316]" : "bg-[#D1D5DB]")}>
+        {rejected ? <XCircle className="size-3.5" aria-hidden /> : done ? <CheckCircle2 className="size-3.5" aria-hidden /> : <Clock3 className="size-3.5" aria-hidden />}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold text-[#111827]">{label}</span>
+        <span className="block text-xs text-[#6B7280]">{rejected ? "Rejected" : done ? info || "Approved" : active ? "Waiting" : "Not yet"}</span>
+      </span>
+    </li>
+  );
+  const fmt = (x: { by: string | null; at: string; remarks: string | null } | null) => (x ? `${x.by ?? ""} · ${fmtAt(x.at)}${x.remarks ? ` · ${x.remarks}` : ""}` : null);
+  const st = a.settlement;
+  return (
+    <div className="space-y-2">
+      <ol className="flex flex-col gap-3 rounded-lg border border-[#EEF0F3] bg-[#F9FAFB] p-3 sm:flex-row" aria-label="Petrol approval chain">
+        {step("Operations verify", !!ops, false, false, c.review?.by ? `${c.review.by}${c.review.at ? ` · ${fmtAt(c.review.at)}` : ""}` : null)}
+        {step("Operation Head", !!a.head, a.stage === "HEAD", a.rejectedStage === "HEAD", fmt(a.head))}
+        {step("CMD (final)", !!a.cmd, a.stage === "CMD", a.rejectedStage === "CMD", fmt(a.cmd))}
+      </ol>
+      {/* 2026-12-24 (Stage E): how the CMD-approved amount is paid. */}
+      {st && (
+        <div className="flex flex-wrap gap-2 text-xs font-semibold">
+          {st.fromCash > 0 && <span className="rounded-full bg-[#ECFDF5] px-2.5 py-1 text-[#047857]">From cash in hand {inr(st.fromCash)} · settled</span>}
+          {st.fromPendingRelease > 0 && <span className="rounded-full bg-[#F0FDFA] px-2.5 py-1 text-[#0F766E]">From pending release {inr(st.fromPendingRelease)} · {st.pendingReleaseDone ? "paid with the release" : "paid with the next release"}</span>}
+          {st.overflow > 0 && <span className="rounded-full bg-[#FEF3F2] px-2.5 py-1 text-[#B42318]">Petrol overflow {inr(st.overflow)} · {st.overflowPaidAt ? `paid ${fmtAt(st.overflowPaidAt)}` : "waiting CMD release"}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 2026-12-24 batches: approved and paid batches before the claim now (locked; the claim amounts above are the claim now only). */
+function earlierBatches(c: PetrolClaim) {
+  const bs = c.batches ?? [];
+  return c.approval?.stage === "APPROVED" ? bs.slice(0, -1) : bs;
+}
+function EarlierBatches({ c }: { c: PetrolClaim }) {
+  const bs = earlierBatches(c);
+  if (!bs.length) return null;
+  const now = c.journeys.filter((j) => j.batch == null).map((j) => j.seq);
+  return (
+    <div className="space-y-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-sm text-[#065F46]">
+      {bs.map((b) => {
+        const st = b.settlement;
+        const paid = st.overflow > 0 ? (st.overflowPaidAt ? `overflow ${inr(st.overflow)} paid` : `overflow ${inr(st.overflow)} waiting CMD release`) : "";
+        const parts = [st.fromCash ? `from cash ${inr(st.fromCash)}` : "", st.fromPendingRelease ? `from pending release ${inr(st.fromPendingRelease)}` : "", paid].filter(Boolean).join(" · ");
+        return (
+          <p key={b.no}><b>Approved batch {b.no}</b> · Journey {b.journeys.join(", ") || "-"} · <b className="tabular-nums">{inr(b.approved)}</b>{b.claimed > b.approved ? ` of ${inr(b.claimed)}` : ""}{b.cmdAt ? ` · CMD ${fmtAt(b.cmdAt)}` : ""}{parts ? ` · ${parts}` : ""}</p>
+        );
+      })}
+      <p className="text-xs text-[#047857]">Locked. This claim is only for {now.length ? `Journey ${now.join(", ")}` : "the new journeys"}.</p>
+    </div>
+  );
+}
+
+/** Person money for the "to pay" preview: cash in hand and the pending release (rupees). */
+export type PetrolMoney = { cash: number; pendingRelease: number };
+
+/** 2026-12-24: pending petrol in one line — cash in hand first, then pending release, the rest is to pay (preview; backend splits at CMD approval). */
+function PayPreview({ c, money }: { c: PetrolClaim; money?: PetrolMoney }) {
+  const open = ["PENDING_VERIFICATION", "CORRECTION_REQUIRED", "INCOMPLETE_TRAVEL"].includes(c.status) || (c.status === "VERIFIED" && (c.approval?.stage === "HEAD" || c.approval?.stage === "CMD"));
+  if (!money || !open) return null;
+  const amt = c.status === "VERIFIED" ? c.review?.verifiedAmount ?? c.totals.amount : c.totals.amount;
+  if (amt <= 0) return null;
+  const cash = Math.min(amt, Math.max(0, money.cash));
+  const rel = Math.min(amt - cash, Math.max(0, money.pendingRelease));
+  const pay = Math.max(0, amt - cash - rel);
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[#E9D5FF] bg-[#FAF5FF] px-4 py-3 text-sm">
+      <span className="font-semibold text-[#7C3AED]">Petrol claim</span>
+      <b className="tabular-nums text-navy">{inr(amt)}</b>
+      <span className="text-[#6B7280]">− Cash in hand</span><b className="tabular-nums text-[#059669]">{inr(cash)}</b>
+      {rel > 0 && <><span className="text-[#6B7280]">− Pending release</span><b className="tabular-nums text-[#0D9488]">{inr(rel)}</b></>}
+      <span className="text-[#6B7280]">=</span>
+      <b className="tabular-nums text-[#DC2626]">{inr(pay)} to pay</b>
+      <span className="text-[11px] text-[#6B7280]">(petrol overflow, paid after CMD release)</span>
+    </div>
+  );
+}
+
+function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onClose: () => void; approver?: "HEAD" | "CMD"; money?: PetrolMoney }) {
   const toast = useToast();
   const detail = usePetrolClaim(row.id);
   const c = detail.data ?? row; // the row already carries everything but `history`
   const verify = useVerifyPetrol();
   const correct = useRequestPetrolCorrection();
   const reject = useRejectPetrol();
+  const apApprove = useApproverApprovePetrol();
+  const apReject = useApproverRejectPetrol();
+  const [apMode, setApMode] = useState<"approve" | "reject" | null>(null);
+  const myTurn = !!approver && c.approval?.stage === approver;
+  const apBusy = apApprove.isPending || apReject.isPending;
   const [mode, setMode] = useState<"verify" | "correct" | "reject" | null>(null);
   const [reason, setReason] = useState("");
   const [journeyId, setJourneyId] = useState("");
@@ -273,11 +387,15 @@ function DetailModal({ row, onClose }: { row: PetrolClaim; onClose: () => void }
           {c.totals.provisional && <Provisional />}
           <span className="text-xs text-[#6B7280]">Evidence v{c.evidenceVersion}</span>
         </div>
+        <ChainBox c={c} />
+        <EarlierBatches c={c} />
+        {c.review?.verifiedAmount != null && c.status === "VERIFIED" && <AmountCut claimed={c.totals.amount} approved={c.review.verifiedAmount} />}
+        <PayPreview c={c} money={money} />
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Fact label="Odometer distance" value={km(c.totals.distanceKm)} provisional={c.totals.provisional} />
           <Fact label={`Odometer amount (${inr(c.rate.perKm)}/km)`} value={inr(c.totals.amount)} provisional={c.totals.provisional} />
-          <Fact label="Engine Petrol Estimate" value={engineText} />
+          <Fact label="Engine Petrol Estimate" value={engineText} note={c.engine?.routeKm != null ? `Planned route ${km(c.engine.routeKm)} · Round trip` : null} />
           <Fact label="Difference" value={differenceView(c.difference).amount} note={differenceView(c.difference).direction} provisional={c.totals.provisional && c.difference != null} />
         </div>
 
@@ -312,7 +430,7 @@ function DetailModal({ row, onClose }: { row: PetrolClaim; onClose: () => void }
             <ol className="space-y-1.5">
               {[...c.history].reverse().map((h, i) => (
                 <li key={`${h.at}-${i}`} className="text-sm text-[#374151]">
-                  <b>{ACTION_LABEL[h.action] ?? h.action}</b>{h.by ? ` · ${h.by}` : ""}{h.role ? ` (${h.role})` : ""}{h.evidenceVersion != null ? ` · evidence v${h.evidenceVersion}` : ""}
+                  <b>{ACTION_LABEL[h.action] ?? h.action}</b>{h.fromAmount != null && h.amount != null ? ` · ${inr(h.fromAmount)} → ${inr(h.amount)}` : ""}{h.by ? ` · ${h.by}` : ""}{h.role ? ` (${h.role})` : ""}{h.evidenceVersion != null ? ` · evidence v${h.evidenceVersion}` : ""}
                   <span className="block text-xs text-[#6B7280]">{fmtAt(h.at)}</span>
                   {h.reason && <span className="block whitespace-pre-wrap text-xs text-[#B42318]">Reason: {h.reason}</span>}
                 </li>
@@ -321,27 +439,88 @@ function DetailModal({ row, onClose }: { row: PetrolClaim; onClose: () => void }
           </div>
         )}
 
+        {approver ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-[#EEF0F3] pt-3">
+            {myTurn ? (
+              <>
+                <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" disabled={apBusy} onClick={() => { setReason(""); setApMode("approve"); }}><CheckCircle2 className="size-4" aria-hidden />{approver === "CMD" ? "Final approve" : "Approve → CMD"}</Button>
+                <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" disabled={apBusy} onClick={() => { setReason(""); setApMode("reject"); }}><XCircle className="size-4" aria-hidden />Reject</Button>
+              </>
+            ) : (
+              <span className="text-xs text-[#6B7280]">{c.approval?.stage ? STAGE_VIEW[c.approval.stage].label : c.status === "REJECTED" ? "Rejected" : "Not verified by Operations yet"} · nothing to approve here now.</span>
+            )}
+          </div>
+        ) : (
         <div className="flex flex-wrap items-center gap-2 border-t border-[#EEF0F3] pt-3">
           <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" disabled={!!lock || busy} onClick={() => setMode("verify")}><CheckCircle2 className="size-4" aria-hidden />Verify Evidence</Button>
           <Button size="sm" variant="outline" disabled={!!lock || busy} onClick={() => { setReason(""); setJourneyId(c.journeys.find((j) => j.status === "CLOSED")?.id ?? ""); setSide("BOTH"); setMode("correct"); }}>Request Correction</Button>
           <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" disabled={!!lock || busy} onClick={() => { setReason(""); setMode("reject"); }}><XCircle className="size-4" aria-hidden />Reject Evidence</Button>
           {lock && <span className="text-xs text-[#6B7280]">{lock}</span>}
         </div>
+        )}
       </div>
 
-      <ConfirmDialog
-        open={mode === "verify"}
-        onOpenChange={(o) => !o && !busy && close()}
-        title="Verify this odometer evidence?"
-        confirmLabel="Verify Evidence"
-        loading={verify.isPending}
-        onConfirm={submit}
-      >
-        <div className="space-y-1.5 text-sm text-[#374151]">
-          <p><b>{c.employee.name ?? "Employee"}</b> · {km(c.totals.distanceKm)} · {inr(c.totals.amount)}</p>
-          <p className="text-[#6B7280]">Verification only confirms the odometer evidence. It does not change any payment, suspense or Recce Engine figure.</p>
-        </div>
-      </ConfirmDialog>
+      {approver && (
+        <Modal
+          open={apMode === "reject"}
+          onOpenChange={(o) => !o && !apBusy && setApMode(null)}
+          title={apMode === "approve" ? (approver === "CMD" ? "Final approve this petrol claim?" : "Approve and send to CMD?") : "Reject this petrol claim?"}
+          description={`${c.employee.name ?? "Employee"} · ${km(c.totals.distanceKm)} · ${inr(c.review?.verifiedAmount ?? c.totals.amount)}`}
+          className="max-w-md"
+          persistent
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setApMode(null)} disabled={apBusy}>Cancel</Button>
+              <Button
+                variant={apMode === "reject" ? "destructive" : "default"}
+                loading={apBusy}
+                disabled={apMode === "reject" && !reasonOk}
+                onClick={() => {
+                  const fail = (e: unknown) => { toast(errorMessage(e), "error"); detail.refetch(); setApMode(null); };
+                  if (apMode === "approve") apApprove.mutate({ id: c.id, expectedRev: c.rev, ...(reason.trim() ? { remarks: reason.trim() } : {}) }, { onSuccess: () => { toast(approver === "CMD" ? "Petrol claim approved (final)." : "Petrol claim sent to CMD."); setApMode(null); }, onError: fail });
+                  else if (reasonOk) apReject.mutate({ id: c.id, expectedRev: c.rev, reason: reason.trim() }, { onSuccess: () => { toast("Petrol claim rejected."); setApMode(null); }, onError: fail });
+                }}
+              >
+                {apMode === "reject" ? "Reject" : approver === "CMD" ? "Final approve" : "Approve → CMD"}
+              </Button>
+            </>
+          }
+        >
+          <label htmlFor="petrol-ap-reason" className="text-sm font-medium text-[#111827]">{apMode === "reject" ? <>Reason <span className="text-[#DC2626]">*</span></> : "Remarks (optional)"}</label>
+          <Textarea id="petrol-ap-reason" value={reason} maxLength={REASON_MAX} rows={3} onChange={(e) => setReason(e.target.value)} placeholder={apMode === "reject" ? "Shown to the employee in the app" : "Optional note"} className="mt-1.5" />
+          {apMode === "reject" && <p className={cn("mt-1 text-xs", reason.trim().length > 0 && !reasonOk ? "text-[#B42318]" : "text-[#6B7280]")}>{reason.trim().length}/{REASON_MAX} · at least {REASON_MIN} characters</p>}
+        </Modal>
+      )}
+
+      {/* 2026-12-24 part approval: approve with an editable amount (up to the odometer amount, reason when changed). */}
+      {approver && apMode === "approve" && (
+        <ApproveAmountModal
+          title={approver === "CMD" ? "Final approve this petrol claim?" : "Approve and send to CMD?"}
+          description={`${c.employee.name ?? "Employee"} · ${km(c.totals.distanceKm)}`}
+          claimed={c.totals.amount}
+          current={c.review?.verifiedAmount ?? c.totals.amount}
+          confirmLabel={approver === "CMD" ? "Final approve" : "Approve → CMD"}
+          loading={apBusy}
+          onClose={() => setApMode(null)}
+          onConfirm={(amount, why) => apApprove.mutate({ id: c.id, expectedRev: c.rev, ...(amount != null ? { amount, reason: why } : {}) }, {
+            onSuccess: () => { toast(approver === "CMD" ? "Petrol claim approved (final)." : "Petrol claim sent to CMD."); setApMode(null); },
+            onError: (e) => { toast(errorMessage(e), "error"); detail.refetch(); setApMode(null); },
+          })}
+        />
+      )}
+
+      {mode === "verify" && (
+        <ApproveAmountModal
+          title="Verify this odometer evidence?"
+          description={`${c.employee.name ?? "Employee"} · ${km(c.totals.distanceKm)} · sends it to the Operation Head, then CMD`}
+          claimed={c.totals.amount}
+          current={c.totals.amount}
+          confirmLabel="Verify"
+          loading={verify.isPending}
+          onClose={() => !busy && close()}
+          onConfirm={(amount, why) => verify.mutate({ id: c.id, expectedRev: c.rev, ...(amount != null ? { amount, reason: why } : {}) }, { onSuccess: done(amount != null ? `Evidence verified · ${inr(amount)} approved.` : "Evidence verified."), onError })}
+        />
+      )}
 
       <Modal
         open={mode === "correct" || mode === "reject"}
@@ -405,8 +584,16 @@ const CHIPS: { key: keyof NonNullable<ReturnType<typeof usePetrolClaims>["data"]
 ];
 
 /** Petrol Claim tab of /recce-tracking: odometer evidence cross-checked against the Recce Engine petrol estimate. Not a payment. */
-export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
-  const [userId, setUserId] = useState("");
+/** 2026-12-23: also embedded in Recce Bills (personId given): the person comes from Recce Bills. */
+/** 2026-12-23: approver = Operation Head / CMD view (approve / reject at their stage; no Operations actions). */
+export function PetrolClaimsPanel({ projectId, personId, approver, money }: { projectId: string; personId?: string; approver?: "HEAD" | "CMD"; money?: PetrolMoney }) {
+  const toast = useToast();
+  const bulkApprove = useApproverApprovePetrol();
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [ownUser, setUserId] = useState("");
+  const embedded = personId !== undefined;
+  const userId = embedded ? personId : ownUser;
   const [mode, setMode] = useState<PetrolFilter["mode"]>("");
   const [status, setStatus] = useState<PetrolStatus | "">("");
   const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
@@ -422,6 +609,20 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
     setPeople(next);
   }
   const opened = rows.find((r) => r.id === openId) ?? null;
+  const mine = approver ? rows.filter((r) => r.approval?.stage === approver) : [];
+  const mineAmount = mine.reduce((n, r) => n + (r.review?.verifiedAmount ?? r.totals.amount), 0);
+  // One by one (each with its own revision check); failures are listed, the rest go through.
+  const goBulk = async () => {
+    setBulkBusy(true);
+    let done = 0; const failed: string[] = [];
+    for (const r of mine) {
+      try { await bulkApprove.mutateAsync({ id: r.id, expectedRev: r.rev }); done += 1; }
+      catch (e) { failed.push(`${r.employee.name ?? "Employee"}: ${errorMessage(e)}`); }
+    }
+    setBulkBusy(false); setBulkOpen(false);
+    if (done) toast(`${done} petrol claim(s) ${approver === "CMD" ? "approved (final)" : "sent to CMD"}.`);
+    if (failed.length) toast(`Not approved: ${failed.join("; ")}`, "error");
+  };
 
   if (q.isPending) return <div className="space-y-3"><Skeleton className="h-8 w-96 rounded-full" /><Skeleton className="h-48 rounded-2xl" /></div>;
   if (q.isError || !d) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the petrol claims" />;
@@ -429,6 +630,16 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-4">
+      {approver && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#FED7AA] bg-[#FFF7ED] px-3 py-2">
+          <span className="text-sm text-[#9A3412]">Waiting for {approver === "CMD" ? "CMD" : "the Operation Head"}: <b>{mine.length}</b> claim{mine.length === 1 ? "" : "s"} · <b>{inr(mineAmount)}</b></span>
+          <Button size="sm" className="ml-auto bg-[#16A34A] text-white hover:bg-[#15803D]" disabled={!mine.length} loading={bulkBusy} onClick={() => setBulkOpen(true)}>
+            <CheckCircle2 className="size-4" aria-hidden />{approver === "CMD" ? "Final approve all" : "Approve all → CMD"} ({mine.length})
+          </Button>
+        </div>
+      )}
+      {/* 2026-12-24: inside Recce Bills only the table shows (person and Reset are in the Recce Bills filter row). */}
+      {!embedded && (
       <div className="flex flex-wrap gap-2">
         {CHIPS.map((c) => {
           const v = STATUS_VIEW[c.status];
@@ -441,8 +652,12 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
         })}
       </div>
 
-      <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
+      )}
+
+      <div className={embedded ? "" : "rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"}>
+        {!embedded && (
         <div className="mb-4 grid items-start gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,11rem)_minmax(0,13rem)_minmax(0,11rem)_minmax(0,1fr)]">
+          {!embedded && (
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Employee
             <Select value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="Employee">
@@ -450,6 +665,7 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
               {[...people].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </Select>
           </label>
+          )}
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Travel mode
             <Select value={mode ?? ""} onChange={(e) => setMode(e.target.value as PetrolFilter["mode"])} aria-label="Travel mode">
@@ -472,6 +688,7 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
             <DateRangeFilter label="Date range" value={range} onChange={setRange} />
           </div>
         </div>
+        )}
 
         {rows.length === 0 ? (
           <EmptyState icon={Fuel} title="No petrol claims" description={userId || mode || status || range.from || range.to ? "No record matches these filters." : "Odometer evidence from the recce team appears here."} />
@@ -494,7 +711,7 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
                       <td className="px-3 py-2 tabular-nums">{na ? "-" : r.totals.closedJourneys}</td>
                       <td className="px-3 py-2 tabular-nums">{na ? "-" : km(r.totals.distanceKm)}{!na && r.totals.provisional && <Provisional />}</td>
                       <td className="px-3 py-2 tabular-nums">{r.engine?.amount != null ? inr(r.engine.amount) : NA}</td>
-                      <td className="px-3 py-2 tabular-nums">{na ? "-" : inr(r.totals.amount)}{!na && r.totals.provisional && <Provisional />}</td>
+                      <td className="px-3 py-2 tabular-nums">{na ? "-" : inr(r.totals.amount)}{!na && r.totals.provisional && <Provisional />}{r.status === "VERIFIED" && r.review?.cutAmount ? <span className="block text-[11px] font-semibold text-[#B42318]">Approved {inr(r.review.verifiedAmount)} · {inr(r.review.cutAmount)} rejected</span> : null}{earlierBatches(r).length ? <span className="block text-[11px] font-semibold text-[#047857]">+ {inr(earlierBatches(r).reduce((n, b) => n + b.approved, 0))} approved earlier{earlierBatches(r).every((b) => !b.settlement.overflow || b.settlement.overflowPaidAt) ? " (paid)" : ""}</span> : null}</td>
                       <td className="px-3 py-2 tabular-nums">{na ? NA : (() => { const d = differenceView(r.difference); return <>{d.amount}{d.direction && <span className="block text-[11px] font-medium text-[#6B7280]">{d.direction}</span>}</>; })()}</td>
                       <td className="px-3 py-2"><StatusBadge c={r} /></td>
                       <td className="px-3 py-2"><Button size="sm" variant="outline" onClick={() => setOpenId(r.id)}>View Details</Button></td>
@@ -508,7 +725,18 @@ export function PetrolClaimsPanel({ projectId }: { projectId: string }) {
         {q.isFetching && !q.isPending && <p className="mt-2 flex items-center gap-1 text-xs text-[#6B7280]"><Clock3 className="size-3" aria-hidden />Refreshing…</p>}
       </div>
 
-      {opened && <DetailModal key={opened.id} row={opened} onClose={() => setOpenId(null)} />}
+      {opened && <DetailModal key={opened.id} row={opened} approver={approver} money={money} onClose={() => setOpenId(null)} />}
+      {approver && (
+        <ConfirmDialog
+          open={bulkOpen}
+          onOpenChange={(o) => !o && !bulkBusy && setBulkOpen(false)}
+          title={`${approver === "CMD" ? "Final approve" : "Approve and send to CMD"} ${mine.length} petrol claim(s) · ${inr(mineAmount)}?`}
+          description={mine.map((r) => `${r.employee.name ?? "Employee"}: ${inr(r.review?.verifiedAmount ?? r.totals.amount)}`).join("; ")}
+          confirmLabel={approver === "CMD" ? "Final approve all" : "Approve all"}
+          loading={bulkBusy}
+          onConfirm={() => void goBulk()}
+        />
+      )}
     </div>
   );
 }
