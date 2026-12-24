@@ -13,6 +13,7 @@ export type PetrolMode = "BIKE" | "PUBLIC_TRANSPORT" | "BOTH" | "WITH_BIKE" | "W
 export type PetrolState = "TRAVEL_IN_PROGRESS" | "RETURN_TRAVEL_PENDING" | "TRAVEL_COMPLETED";
 export type PetrolStatus = "INCOMPLETE_TRAVEL" | "PENDING_VERIFICATION" | "VERIFIED" | "CORRECTION_REQUIRED" | "REJECTED" | "NOT_APPLICABLE";
 export type PetrolSide = "START" | "END" | "BOTH";
+export type PetrolApprovalStage = "HEAD" | "CMD" | "APPROVED";
 
 export interface PetrolEvidence {
   photo: { id: string; name: string; mimeType: string; size: number };
@@ -64,6 +65,13 @@ export interface PetrolClaim {
     verifiedEvidenceVersion: number | null;
     correction: { journeyId: string; side: PetrolSide; reason: string } | null;
   } | null;
+  /** 2026-12-23: Operations verify -> Operation Head -> CMD (final). stage null = not in the chain. */
+  approval?: {
+    stage: PetrolApprovalStage | null;
+    head: { by: string | null; at: string; remarks: string | null } | null;
+    cmd: { by: string | null; at: string; remarks: string | null } | null;
+    rejectedStage: "HEAD" | "CMD" | null;
+  };
   journeys: PetrolJourney[];
   history?: { at: string; action: string; by: string | null; role: string | null; journeyId: string | null; reason: string | null; evidenceVersion: number | null; amount: number | null }[];
 }
@@ -78,6 +86,7 @@ export interface PetrolClaimList {
     odometerAmount: number;
     difference: number | null;
     comparableEmployees: number;
+    approval?: Record<PetrolApprovalStage, { count: number; amount: number }>;
     counts: { pendingVerification: number; verified: number; correctionRequired: number; rejected: number; incompleteTravel: number };
   };
   rows: PetrolClaim[];
@@ -89,6 +98,7 @@ export interface PetrolFilter {
   status?: PetrolStatus | "";
   from?: string;
   to?: string;
+  stage?: PetrolApprovalStage | "";
 }
 
 export function usePetrolClaims(projectId: string | null, f: PetrolFilter, enabled = true) {
@@ -125,6 +135,12 @@ export const useRequestPetrolCorrection = () =>
   usePetrolAction("request-correction", (b: { id: string; expectedRev: number; reason: string; journeyId: string; side: PetrolSide }) => ({ expectedRev: b.expectedRev, reason: b.reason, journeyId: b.journeyId, side: b.side }));
 export const useRejectPetrol = () =>
   usePetrolAction("reject", (b: { id: string; expectedRev: number; reason: string }) => ({ expectedRev: b.expectedRev, reason: b.reason }));
+
+/** 2026-12-23: Operation Head / CMD decision (the backend takes the stage from the login). */
+export const useApproverApprovePetrol = () =>
+  usePetrolAction("approver-approve", (b: { id: string; expectedRev: number; remarks?: string }) => ({ expectedRev: b.expectedRev, ...(b.remarks ? { remarks: b.remarks } : {}) }));
+export const useApproverRejectPetrol = () =>
+  usePetrolAction("approver-reject", (b: { id: string; expectedRev: number; reason: string }) => ({ expectedRev: b.expectedRev, reason: b.reason }));
 
 export const fetchPetrolFile = (id: string, fileId: string) => apiBlob(`/cost/petrol-claims/${id}/files/${fileId}`);
 

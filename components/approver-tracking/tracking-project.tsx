@@ -24,8 +24,10 @@ import { approverBase } from "@/components/inhouse-approval/approver-dashboard";
 import { addCounts, CountPills, DecisionCell, ProgressCell, td, th, Tile } from "./parts";
 import { ActivityTab, MoneyTab, PeopleTab, ShopsTab } from "./project-records";
 import { RateCardTab } from "./rate-card-tab";
+import { RecceReturnsPanel } from "@/components/project-tracking/recce-returns";
+import { PetrolClaimsPanel } from "@/components/project-tracking/petrol-claims";
 
-type Tab = "overview" | "allocations" | "people" | "vendors" | "shops" | "money" | "rates" | "route" | "versions" | "activity";
+type Tab = "overview" | "allocations" | "people" | "vendors" | "shops" | "money" | "recceBills" | "rates" | "route" | "versions" | "activity";
 const TABS: { key: Tab; label: string; icon: typeof Home }[] = [
   { key: "overview", label: "Overview", icon: LayoutGrid },
   { key: "allocations", label: "Allocations", icon: ListChecks },
@@ -33,6 +35,8 @@ const TABS: { key: Tab; label: string; icon: typeof Home }[] = [
   { key: "vendors", label: "Vendors", icon: Building2 },
   { key: "shops", label: "Shops", icon: Store },
   { key: "money", label: "Money & bills", icon: Wallet },
+  // 2026-12-23: Recce Bills section (Return Amount view only now; money map and petrol approval come next).
+  { key: "recceBills", label: "Recce Bills", icon: IndianRupee },
   { key: "rates", label: "Rate card", icon: ReceiptIndianRupee },
   { key: "route", label: "Route & map", icon: MapPin },
   { key: "versions", label: "Version history", icon: History },
@@ -112,6 +116,20 @@ export function TrackingProject({ stage }: { stage: "HEAD" | "CMD" }) {
       {tab === "vendors" && <Vendors p={p} onShops={showShops} />}
       {tab === "shops" && <ShopsTab p={p} rec={rec} shops={shops} />}
       {tab === "money" && <MoneyTab p={p} rec={rec} />}
+      {tab === "recceBills" && (
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-base font-semibold text-navy">Petrol Claim</h2>
+            <p className="text-xs text-muted-foreground">Bike km from the odometer photos × the petrol rate. Operations verify it, then the Operation Head approves, then CMD gives the final approval.</p>
+          </div>
+          <PetrolClaimsPanel projectId={projectId} approver={stage} />
+          <div className="pt-3">
+            <h2 className="text-base font-semibold text-navy">Return Amount <span className="ml-1 rounded-full bg-[#F3F4F6] px-2 py-0.5 text-xs font-semibold text-[#4B5563]">View only</span></h2>
+            <p className="text-xs text-muted-foreground">Cash the in-house staff returned after their recce, with the payment photo. Operations verify it; nothing to approve here.</p>
+          </div>
+          <RecceReturnsPanel projectId={projectId} readOnly />
+        </section>
+      )}
       {tab === "rates" && <RateCardTab projectId={projectId} />}
       {tab === "route" && (latest ? <PeopleRouteMap projectId={projectId} items={latest.items} shops={shops} origin={cost.data?.project.origin ?? null} /> : <RowsSkeleton rows={6} className="p-4" />)}
       {tab === "versions" && (approval.data && approval.data.versions.length > 0 ? <ApprovalVersions view={approval.data} shops={shops} part="table" title="Approval history (all versions)" /> : <RowsSkeleton rows={6} className="p-4" />)}

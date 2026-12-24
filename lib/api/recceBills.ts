@@ -126,7 +126,7 @@ export interface RecceBillList {
     submittedBillsCount: number;
   };
   /** Issued / outstanding suspense of this project from the backend ledger (one person when filtered). Shown as sent. */
-  suspense?: { issued: number; outstanding: number; scope: "PROJECT" | "PERSON"; excess?: ProjectExcess };
+  suspense?: { issued: number; outstanding: number; settled?: number; returned?: number; scope: "PROJECT" | "PERSON"; excess?: ProjectExcess };
   people: { id: string; name: string }[];
   bills: RecceBill[];
   money?: OverflowMoney;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { RotateCcw, AlertTriangle, Banknote, CheckCircle2, ChevronDown, ChevronRight, Clock3, FileText, History, Hourglass, ImageIcon, Mic, PiggyBank, ReceiptIndianRupee, Send, Wallet, XCircle, type LucideIcon } from "lucide-react";
+import { RotateCcw, AlertTriangle, Banknote, Bike, Bus, Fuel, Undo2, CheckCircle2, ChevronDown, ChevronRight, Clock3, FileText, History, Hourglass, ImageIcon, Mic, ReceiptIndianRupee, XCircle, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateRangeFilter, EMPTY_RANGE, rangeParams, type DateRange } from "@/components/ui/date-range-filter";
@@ -14,8 +14,13 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
 import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useReleaseOverflow, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type OverflowPayout, type PendingRelease, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
 import { useReleaseBalance } from "@/lib/api/inhouseAllowance";
+import { usePetrolClaims, type PetrolClaim } from "@/lib/api/petrolClaims";
+import { useRecceReturns } from "@/lib/api/recceReturns";
 import { cn } from "@/lib/utils";
 import { fmtAt } from "./ui";
+import { RecceReturnsPanel } from "./recce-returns";
+import { PetrolClaimsPanel } from "./petrol-claims";
+import { MoneyMap } from "./money-map";
 
 /** Amounts arrive in rupees from the backend; shown as sent (never recalculated here). */
 export const inr = (n: number | null | undefined) =>
@@ -542,6 +547,21 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
   );
 }
 
+/**
+ * 2026-12-23: travel mode of the person(s), from the mobile app's session modes (travel records).
+ * Bike = BIKE / WITH_BIKE / BOTH or any bike journey; Bus = PUBLIC_TRANSPORT / WITHOUT_BIKE / BOTH.
+ */
+const BIKE_MODES = ["BIKE", "WITH_BIKE", "BOTH"];
+const BUS_MODES = ["PUBLIC_TRANSPORT", "WITHOUT_BIKE", "BOTH"];
+function travelOf(rows: PetrolClaim[]) {
+  const modes = rows.flatMap((r) => [r.mode, ...r.sessions.map((s) => s.mode)]);
+  const bike = rows.some((r) => r.journeys.length > 0) || modes.some((m) => BIKE_MODES.includes(m));
+  const bus = modes.some((m) => BUS_MODES.includes(m));
+  return { bike, label: bike && bus ? "Bike + Bus" : bike ? "Bike only" : bus ? "Bus only" : null };
+}
+
+type BillsTab = "bills" | "breakdown" | "petrol" | "returns";
+
 /** Recce Bills tab of /recce-tracking: in-house daily bills of the selected project, approve (= settle) or reject each one. */
 export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const toast = useToast();
@@ -592,30 +612,71 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
 
   // 2026-12-19: Bills / Overflow tabs removed; every bill in one list, the breakdown explains the split.
   const shownBills = d?.bills ?? [];
-  const [view, setView] = useState<"bills" | "breakdown">("bills");
+  // 2026-12-23 (Stage A): one tab row Bills | Breakdown | Petrol Claim (bike / bike + bus only) | Return Amount (only once a return exists).
+  const [tab, setTab] = useState<BillsTab>("bills");
+  const petrol = usePetrolClaims(projectId, { userId: userId || undefined });
+  const ret = useRecceReturns(projectId, { userId: userId || undefined });
+  const travel = travelOf(petrol.data?.rows ?? []);
+  const rs = ret.data?.summary;
+  const showPetrol = travel.bike;
+  const showReturns = (rs?.total.count ?? 0) > 0;
+  const active: BillsTab = (tab === "petrol" && !showPetrol) || (tab === "returns" && !showReturns) ? "bills" : tab;
+  const onBills = active === "bills" || active === "breakdown";
+  // Petrol amount by claim status (backend amounts per record; verified uses the verified amount when sent).
+  const pa = petrol.data?.summary.approval;
+  const petrolBy = (st: string[]) => (petrol.data?.rows ?? []).filter((r) => st.includes(r.status))
+    .reduce((n, r) => n + (r.status === "VERIFIED" ? r.review?.verifiedAmount ?? r.totals.amount : r.totals.amount), 0);
 
   if (q.isPending) return <div className="space-y-3"><div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-5">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div><Skeleton className="h-48 rounded-2xl" /></div>;
   if (q.isError || !d) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recce bills" />;
 
   return (
     <div className="space-y-4">
-      {/* Fixed order (2026-12-08): Outstanding, Issued, Submitted, Approved, Excess, Rejected. Every figure is the backend's. */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile icon={PiggyBank} color="#102449" label="Total Allocation" amount={d.money?.allocation} sub={money} />
-        <Tile icon={Banknote} color="#2563EB" label="Issued Amount" amount={d.suspense?.issued} sub={money} />
-        <Tile icon={Hourglass} color="#0D9488" label="Pending Release" amount={d.money?.pendingRelease} sub={d.money?.overflow.adjustPending ? `Less approved overflow ${inr(d.money.overflow.adjustPending)}` : money} />
-        <Tile icon={Wallet} color="#DC2626" label="Excess Amount" amount={d.suspense?.outstanding} sub={money} />
-        <Tile icon={ReceiptIndianRupee} color="#F59E0B" label="Submitted Bills & Amount" count={d.summary.submittedBillsCount} amount={d.summary.submittedBillsAmount} highlight={d.summary.submittedBillsCount > 0} />
-        <Tile icon={CheckCircle2} color="#16A34A" label="Approved Amount" count={(d.summary.approved ?? d.summary.settled).count} amount={(d.summary.approved ?? d.summary.settled).amount} />
-        <Tile icon={AlertTriangle} color="#DC2626" label="Overflow Amount" amount={d.suspense?.excess?.excessAmount} sub={d.suspense?.excess ? money : "Not available"} alert={(d.suspense?.excess?.excessAmount ?? 0) > 0} onClick={d.suspense?.excess ? () => setExcessOpen(true) : undefined} />
-        <Tile icon={Send} color="#059669" label="Paid Overflow" amount={d.money?.overflow.paid} sub={d.money?.overflow.payApproved ? `Approved, waiting release ${inr(d.money.overflow.payApproved)}` : d.money?.overflow.waiting ? `Waiting approval ${inr(d.money.overflow.waiting)}` : "Above the allocation · released to the person"} />
-        <Tile icon={XCircle} color="#DC2626" label="Rejected Amount" count={d.summary.rejected.count} amount={d.summary.rejected.amount} />
-      </div>
+      {/* 2026-12-23 order: allocation, first release, pending release, cash in hand; bills, approved, petrol, returned; overflow, paid overflow, rejected. Backend figures. */}
+      {/* 2026-12-23 (Stage B): the cards are now one money mind map. Petrol only for bike / bike + bus, Return only once submitted. */}
+      <MoneyMap
+        key={userId || "all"}
+        allocation={d.money?.allocation}
+        scope={money}
+        badge={userId && travel.label ? (
+          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#F5F3FF] px-2 py-0.5 text-[10px] font-semibold text-[#6D28D9]">
+            {travel.bike && <Bike className="size-3" aria-hidden />}{travel.label !== "Bike only" && <Bus className="size-3" aria-hidden />}{travel.label}
+          </span>
+        ) : undefined}
+        branches={[
+          { key: "release", title: "Release", side: "left", color: "#2563EB", icon: Banknote, total: d.suspense?.issued, totalLabel: "First release issued", leaves: [
+            { key: "first", label: "First Release (Issued)", amount: d.suspense?.issued },
+            { key: "pending", label: "Pending Release", amount: d.money?.pendingRelease, sub: d.money?.overflow.adjustPending ? `Less approved overflow ${inr(d.money.overflow.adjustPending)}` : d.releases?.length ? `${d.releases.filter((r) => r.ready).length}/${d.releases.length} ready to release` : undefined, onClick: d.releases?.length ? () => setReleaseOpen(true) : undefined },
+            { key: "cash", label: "Cash in Hand", amount: d.suspense?.outstanding, sub: "Issued − settled − returned" },
+          ] },
+          { key: "bills", title: "Bills", side: "left", color: "#F59E0B", icon: ReceiptIndianRupee, total: d.summary.submittedBillsAmount, totalLabel: `${d.summary.submittedBillsCount} submitted bill${d.summary.submittedBillsCount === 1 ? "" : "s"}`, leaves: [
+            { key: "sub", label: "Submitted Bills", amount: d.summary.submittedBillsAmount, sub: `${d.summary.submittedBillsCount} bill${d.summary.submittedBillsCount === 1 ? "" : "s"}`, onClick: () => { setTab("bills"); setStatus("PENDING"); } },
+            { key: "ok", label: "Approved Amount", amount: (d.summary.approved ?? d.summary.settled).amount, sub: `${(d.summary.approved ?? d.summary.settled).count} bills`, onClick: () => { setTab("bills"); setStatus("SETTLED"); } },
+            { key: "rej", label: "Rejected Amount", amount: d.summary.rejected.amount, sub: `${d.summary.rejected.count} bills`, alert: true, onClick: () => { setTab("bills"); setStatus("REJECTED"); } },
+          ] },
+          ...(showPetrol && petrol.data ? [{ key: "petrol", title: "Petrol Claim", side: "right" as const, color: "#7C3AED", icon: Fuel, total: petrol.data.summary.odometerAmount, totalLabel: `${petrol.data.summary.odometerDistanceKm} km × ${inr(petrol.data.ratePerKm)}/km`, leaves: [
+            { key: "pp", label: "Petrol Claim Pending", amount: petrolBy(["PENDING_VERIFICATION", "CORRECTION_REQUIRED", "INCOMPLETE_TRAVEL"]) + (pa?.HEAD.amount ?? 0) + (pa?.CMD.amount ?? 0), sub: pa && (pa.HEAD.count || pa.CMD.count) ? `With Operation Head ${inr(pa.HEAD.amount)} · with CMD ${inr(pa.CMD.amount)}` : "Waiting Operations verification", onClick: () => setTab("petrol") },
+            { key: "pv", label: "Petrol CMD Approved", amount: pa?.APPROVED.amount ?? 0, sub: `${pa?.APPROVED.count ?? 0} claim(s) · final approval`, onClick: () => setTab("petrol") },
+            { key: "pr", label: "Petrol Rejected", amount: petrolBy(["REJECTED"]), alert: true, onClick: () => setTab("petrol") },
+          ] }] : []),
+          ...(showReturns && rs ? [{ key: "return", title: "Return Amount", side: "right" as const, color: "#16A34A", icon: Undo2, total: rs.total.amount, totalLabel: `${rs.total.count} return${rs.total.count === 1 ? "" : "s"} submitted`, leaves: [
+            { key: "rp", label: "Pending Return", amount: rs.pending.amount, sub: `${rs.pending.count} · Operations to verify`, onClick: () => setTab("returns") },
+            { key: "rd", label: "Returned Amount", amount: d.suspense?.returned ?? rs.returned.amount, sub: "Cash returned to the company", onClick: () => setTab("returns") },
+            { key: "rr", label: "Rejected Return", amount: rs.rejected.amount, sub: `${rs.rejected.count} return${rs.rejected.count === 1 ? "" : "s"}`, alert: true, onClick: () => setTab("returns") },
+          ] }] : []),
+          { key: "overflow", title: "Overflow", side: "right", color: "#DC2626", icon: AlertTriangle, total: d.suspense?.excess?.excessAmount, totalLabel: "Above the issued cash", leaves: [
+            { key: "ov", label: "Overflow Amount", amount: d.suspense?.excess?.excessAmount, alert: true, sub: d.money?.overflow.waiting ? `Waiting approval ${inr(d.money.overflow.waiting)}` : undefined, onClick: d.suspense?.excess ? () => setExcessOpen(true) : undefined },
+            { key: "po", label: "Paid Overflow", amount: d.money?.overflow.paid, sub: d.money?.overflow.payApproved ? `Approved, waiting release ${inr(d.money.overflow.payApproved)}` : "Released to the person" },
+          ] },
+        ]}
+      />
       {releaseOpen && d.releases && <ReleaseModal rows={d.releases} onClose={() => setReleaseOpen(false)} />}
       {excessOpen && <ExcessModal projectId={projectId} userId={userId} scope={money} onClose={() => setExcessOpen(false)} />}
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
-        <div className="mb-4 grid gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)_auto] md:items-end">
+        {/* 2026-12-23: Status → In-house person → Submitted date → Reset. Status / date only filter the bills. */}
+        <div className={cn("mb-4 grid gap-3 md:items-end", onBills ? "md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)_auto]" : "md:grid-cols-[minmax(0,14rem)_auto]")}>
+          {onBills && (
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Status
             <Select value={status} onChange={(e) => setStatus(e.target.value as BillStatusFilter | "")} aria-label="Bill status">
@@ -630,25 +691,46 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
               <option value="REJECTED">Rejected</option>
             </Select>
           </label>
+          )}
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
-            In-house person
+            <span className="flex items-center gap-1.5">
+              In-house person
+              {userId && travel.label && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F3FF] px-2 py-0.5 text-[11px] font-semibold text-[#6D28D9]" title="Travel mode from the recce app sessions">
+                  {travel.bike && <Bike className="size-3" aria-hidden />}{travel.label !== "Bike only" && <Bus className="size-3" aria-hidden />}{travel.label}
+                </span>
+              )}
+            </span>
             <Select value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="In-house person">
               <option value="">Everyone</option>
               {d.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </label>
-          <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
-          {/* 2026-12-16: one click back to every bill waiting (all people, any date). */}
+          {onBills && <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />}
+          {/* 2026-12-16: one click back to every bill (any date). 2026-12-23: also clears the person. */}
           <div>
-            <Button variant="outline" disabled={status === "" && !userId && !range.from && !range.to} onClick={() => { setStatus(""); setUserId(""); setRange(EMPTY_RANGE); }}>
+            <Button variant="outline" disabled={status === "" && !range.from && !range.to && !userId} onClick={() => { setStatus(""); setRange(EMPTY_RANGE); setUserId(""); }}>
               <RotateCcw className="size-4" aria-hidden />Reset filters
             </Button>
           </div>
         </div>
 
-        {/* 2026-12-18: status chips removed (the Status dropdown covers them); only the actions stay. */}
+        {/* 2026-12-23: Bills | Breakdown | Petrol Claim | Return Amount; bill actions only on the bill tabs. */}
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <BillsViewTabs view={view} onChange={setView} count={shownBills.length} />
+          <div className="inline-flex flex-wrap rounded-xl bg-[#F3F4F6] p-1" role="tablist" aria-label="Bills, breakdown, petrol claim or return amount">
+            {([
+              ["bills", `Bills (${shownBills.length})`, ReceiptIndianRupee, true],
+              ["breakdown", "Breakdown", FileText, true],
+              ["petrol", "Petrol Claim", Fuel, showPetrol],
+              ["returns", `Return Amount (${rs?.total.count ?? 0})`, Undo2, showReturns],
+            ] as const).filter((t) => t[3]).map(([k, label, Icon]) => (
+              <button key={k} type="button" role="tab" aria-selected={active === k} onClick={() => setTab(k)}
+                className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold", active === k ? "bg-[#102449] text-white" : "text-[#374151] hover:bg-white")}>
+                <Icon className="size-4" aria-hidden />{label}
+              </button>
+            ))}
+          </div>
+          {onBills && (
           <span className="ml-auto flex flex-wrap gap-2">
             {!!d.releases?.length && (
               <Button size="sm" variant="outline" className="border-[#99F6E4] text-[#0F766E]" onClick={() => setReleaseOpen(true)}>
@@ -664,9 +746,14 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
             <Button size="sm" variant="outline" disabled={!toVerify.length} loading={verifyMany.isPending} onClick={doVerifyAll}><CheckCircle2 className="size-4" aria-hidden />Verify all shown ({toVerify.length})</Button>
             <Button size="sm" className="bg-[#F97316] text-white hover:bg-[#EA580C]" disabled={!ready?.count} onClick={() => setMoving(true)}>Move to Operation Head ({ready?.count ?? 0} · {inr(ready?.amount ?? 0)})</Button>
           </span>
+          )}
         </div>
 
-        {view === "breakdown" ? (
+        {active === "petrol" ? (
+          <PetrolClaimsPanel key={`pet-${userId}`} projectId={projectId} personId={userId} />
+        ) : active === "returns" ? (
+          <RecceReturnsPanel key={`ret-${userId}`} projectId={projectId} personId={userId} />
+        ) : active === "breakdown" ? (
           <ClaimBreakdown allocation={d.money?.allocation ?? 0} issued={d.suspense?.issued ?? 0} bills={shownBills} />
         ) : shownBills.length === 0 ? (
           <EmptyState icon={ReceiptIndianRupee} title="No bills" description={userId || range.from || range.to || status !== "" ? "No bill matches these filters." : "Bills submitted by the in-house recce team appear here."} />
