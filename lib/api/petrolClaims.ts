@@ -71,6 +71,8 @@ export interface PetrolClaim {
     head: { by: string | null; at: string; remarks: string | null } | null;
     cmd: { by: string | null; at: string; remarks: string | null } | null;
     rejectedStage: "HEAD" | "CMD" | null;
+    /** 2026-12-24 (Stage E): how the CMD-approved amount is paid; null before CMD. */
+    settlement?: { fromCash: number; fromPendingRelease: number; pendingReleaseDone: boolean; overflow: number; overflowPaidAt: string | null } | null;
   };
   journeys: PetrolJourney[];
   history?: { at: string; action: string; by: string | null; role: string | null; journeyId: string | null; reason: string | null; evidenceVersion: number | null; amount: number | null }[];
@@ -87,6 +89,7 @@ export interface PetrolClaimList {
     difference: number | null;
     comparableEmployees: number;
     approval?: Record<PetrolApprovalStage, { count: number; amount: number }>;
+    settlement?: { fromAllocation: number; overflowWaiting: number; overflowPaid: number };
     counts: { pendingVerification: number; verified: number; correctionRequired: number; rejected: number; incompleteTravel: number };
   };
   rows: PetrolClaim[];
@@ -107,6 +110,17 @@ export function usePetrolClaims(projectId: string | null, f: PetrolFilter, enabl
     queryFn: () => api<PetrolClaimList>(`/cost/petrol-claims${qs({ projectId, ...f })}`),
     enabled: !!projectId && enabled,
     placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  });
+}
+
+/** 2026-12-24: projects with petrol claims waiting for the logged-in Operation Head / CMD (Recce Bills page). */
+export interface ApproverPetrolProject { projectId: string; code: string; name: string | null; client: string | null; count: number; amount: number; people: string[] }
+export function useApproverPetrolProjects(enabled = true) {
+  return useQuery({
+    queryKey: [KEY, "approver-projects"],
+    queryFn: () => api<ApproverPetrolProject[]>("/cost/petrol-claims/approvals"),
+    enabled,
     refetchInterval: 60_000,
   });
 }

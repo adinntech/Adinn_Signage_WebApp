@@ -85,11 +85,13 @@ export interface OverflowMoney {
   allocation: number; released: number; pendingRelease: number;
   /** payApproved (2026-12-20): CMD-approved overflow above the allocation, waiting for CMD to release it (2026-12-21). */
   overflow: { count: number; waiting: number; adjustPending: number; adjusted: number; paid: number; payApproved?: number };
+  /** 2026-12-24 (Stage E): CMD-approved petrol: from the cash held (within), from the pending release (adjust), above the allocation (pay), paid. */
+  petrol?: { within: number; adjust: number; pay: number; paid: number };
 }
 /** 2026-12-20: one person's CMD-approved overflow above the allocation, for "Release overflow amount". */
 export interface OverflowPayout {
   userId: string; name: string | null; allocation: number; issued: number; approvedBills: number; approvedCount: number; overflow: number;
-  bills: { id: string; billNo: string; amount: number; overflow: number; approvedAt: string | null }[];
+  bills: { id: string; billNo: string; amount: number; overflow: number; approvedAt: string | null; petrol?: boolean }[];
 }
 export interface CountAmount {
   count: number;
@@ -247,7 +249,7 @@ export const useApproverCounts = (stage: ApproverStage, projectId?: string) =>
 export interface ApproverPerson {
   id: string; name: string | null; employeeId: string | null; approved: number; issued: number; settled: number; returned: number; outstanding: number;
   /** 2026-12-19 (newer servers): allocation not released yet and the person's overflow. */
-  pendingRelease?: number; overflow?: OverflowMoney["overflow"] | null;
+  pendingRelease?: number; overflow?: OverflowMoney["overflow"] | null; petrol?: OverflowMoney["petrol"] | null;
   /** 2026-12-21 (newer servers): the Operations page figures for this person. */
   summary?: { submittedBillsCount: number; submittedBillsAmount: number; approved: { count: number; amount: number }; rejected: { count: number; amount: number } };
   excessAmount?: number | null;

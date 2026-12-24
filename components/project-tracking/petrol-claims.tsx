@@ -264,16 +264,52 @@ function ChainBox({ c }: { c: PetrolClaim }) {
     </li>
   );
   const fmt = (x: { by: string | null; at: string; remarks: string | null } | null) => (x ? `${x.by ?? ""} · ${fmtAt(x.at)}${x.remarks ? ` · ${x.remarks}` : ""}` : null);
+  const st = a.settlement;
   return (
-    <ol className="flex flex-col gap-3 rounded-lg border border-[#EEF0F3] bg-[#F9FAFB] p-3 sm:flex-row" aria-label="Petrol approval chain">
-      {step("Operations verify", !!ops, false, false, c.review?.by ? `${c.review.by}${c.review.at ? ` · ${fmtAt(c.review.at)}` : ""}` : null)}
-      {step("Operation Head", !!a.head, a.stage === "HEAD", a.rejectedStage === "HEAD", fmt(a.head))}
-      {step("CMD (final)", !!a.cmd, a.stage === "CMD", a.rejectedStage === "CMD", fmt(a.cmd))}
-    </ol>
+    <div className="space-y-2">
+      <ol className="flex flex-col gap-3 rounded-lg border border-[#EEF0F3] bg-[#F9FAFB] p-3 sm:flex-row" aria-label="Petrol approval chain">
+        {step("Operations verify", !!ops, false, false, c.review?.by ? `${c.review.by}${c.review.at ? ` · ${fmtAt(c.review.at)}` : ""}` : null)}
+        {step("Operation Head", !!a.head, a.stage === "HEAD", a.rejectedStage === "HEAD", fmt(a.head))}
+        {step("CMD (final)", !!a.cmd, a.stage === "CMD", a.rejectedStage === "CMD", fmt(a.cmd))}
+      </ol>
+      {/* 2026-12-24 (Stage E): how the CMD-approved amount is paid. */}
+      {st && (
+        <div className="flex flex-wrap gap-2 text-xs font-semibold">
+          {st.fromCash > 0 && <span className="rounded-full bg-[#ECFDF5] px-2.5 py-1 text-[#047857]">From cash in hand {inr(st.fromCash)} · settled</span>}
+          {st.fromPendingRelease > 0 && <span className="rounded-full bg-[#F0FDFA] px-2.5 py-1 text-[#0F766E]">From pending release {inr(st.fromPendingRelease)} · {st.pendingReleaseDone ? "paid with the release" : "paid with the next release"}</span>}
+          {st.overflow > 0 && <span className="rounded-full bg-[#FEF3F2] px-2.5 py-1 text-[#B42318]">Petrol overflow {inr(st.overflow)} · {st.overflowPaidAt ? `paid ${fmtAt(st.overflowPaidAt)}` : "waiting CMD release"}</span>}
+        </div>
+      )}
+    </div>
   );
 }
 
-function DetailModal({ row, onClose, approver }: { row: PetrolClaim; onClose: () => void; approver?: "HEAD" | "CMD" }) {
+/** Person money for the "to pay" preview: cash in hand and the pending release (rupees). */
+export type PetrolMoney = { cash: number; pendingRelease: number };
+
+/** 2026-12-24: pending petrol in one line — cash in hand first, then pending release, the rest is to pay (preview; backend splits at CMD approval). */
+function PayPreview({ c, money }: { c: PetrolClaim; money?: PetrolMoney }) {
+  const open = ["PENDING_VERIFICATION", "CORRECTION_REQUIRED", "INCOMPLETE_TRAVEL"].includes(c.status) || (c.status === "VERIFIED" && (c.approval?.stage === "HEAD" || c.approval?.stage === "CMD"));
+  if (!money || !open) return null;
+  const amt = c.status === "VERIFIED" ? c.review?.verifiedAmount ?? c.totals.amount : c.totals.amount;
+  if (amt <= 0) return null;
+  const cash = Math.min(amt, Math.max(0, money.cash));
+  const rel = Math.min(amt - cash, Math.max(0, money.pendingRelease));
+  const pay = Math.max(0, amt - cash - rel);
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[#E9D5FF] bg-[#FAF5FF] px-4 py-3 text-sm">
+      <span className="font-semibold text-[#7C3AED]">Petrol claim</span>
+      <b className="tabular-nums text-navy">{inr(amt)}</b>
+      <span className="text-[#6B7280]">− Cash in hand</span><b className="tabular-nums text-[#059669]">{inr(cash)}</b>
+      {rel > 0 && <><span className="text-[#6B7280]">− Pending release</span><b className="tabular-nums text-[#0D9488]">{inr(rel)}</b></>}
+      <span className="text-[#6B7280]">=</span>
+      <b className="tabular-nums text-[#DC2626]">{inr(pay)} to pay</b>
+      <span className="text-[11px] text-[#6B7280]">(petrol overflow, paid after CMD release)</span>
+    </div>
+  );
+}
+
+function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onClose: () => void; approver?: "HEAD" | "CMD"; money?: PetrolMoney }) {
   const toast = useToast();
   const detail = usePetrolClaim(row.id);
   const c = detail.data ?? row; // the row already carries everything but `history`
@@ -325,6 +361,7 @@ function DetailModal({ row, onClose, approver }: { row: PetrolClaim; onClose: ()
           <span className="text-xs text-[#6B7280]">Evidence v{c.evidenceVersion}</span>
         </div>
         <ChainBox c={c} />
+        <PayPreview c={c} money={money} />
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Fact label="Odometer distance" value={km(c.totals.distanceKm)} provisional={c.totals.provisional} />
@@ -504,7 +541,7 @@ const CHIPS: { key: keyof NonNullable<ReturnType<typeof usePetrolClaims>["data"]
 /** Petrol Claim tab of /recce-tracking: odometer evidence cross-checked against the Recce Engine petrol estimate. Not a payment. */
 /** 2026-12-23: also embedded in Recce Bills (personId given): the person comes from Recce Bills. */
 /** 2026-12-23: approver = Operation Head / CMD view (approve / reject at their stage; no Operations actions). */
-export function PetrolClaimsPanel({ projectId, personId, approver }: { projectId: string; personId?: string; approver?: "HEAD" | "CMD" }) {
+export function PetrolClaimsPanel({ projectId, personId, approver, money }: { projectId: string; personId?: string; approver?: "HEAD" | "CMD"; money?: PetrolMoney }) {
   const toast = useToast();
   const bulkApprove = useApproverApprovePetrol();
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -556,6 +593,8 @@ export function PetrolClaimsPanel({ projectId, personId, approver }: { projectId
           </Button>
         </div>
       )}
+      {/* 2026-12-24: inside Recce Bills only the table shows (person and Reset are in the Recce Bills filter row). */}
+      {!embedded && (
       <div className="flex flex-wrap gap-2">
         {CHIPS.map((c) => {
           const v = STATUS_VIEW[c.status];
@@ -568,7 +607,10 @@ export function PetrolClaimsPanel({ projectId, personId, approver }: { projectId
         })}
       </div>
 
-      <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
+      )}
+
+      <div className={embedded ? "" : "rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"}>
+        {!embedded && (
         <div className="mb-4 grid items-start gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,11rem)_minmax(0,13rem)_minmax(0,11rem)_minmax(0,1fr)]">
           {!embedded && (
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
@@ -601,6 +643,7 @@ export function PetrolClaimsPanel({ projectId, personId, approver }: { projectId
             <DateRangeFilter label="Date range" value={range} onChange={setRange} />
           </div>
         </div>
+        )}
 
         {rows.length === 0 ? (
           <EmptyState icon={Fuel} title="No petrol claims" description={userId || mode || status || range.from || range.to ? "No record matches these filters." : "Odometer evidence from the recce team appears here."} />
@@ -637,7 +680,7 @@ export function PetrolClaimsPanel({ projectId, personId, approver }: { projectId
         {q.isFetching && !q.isPending && <p className="mt-2 flex items-center gap-1 text-xs text-[#6B7280]"><Clock3 className="size-3" aria-hidden />Refreshing…</p>}
       </div>
 
-      {opened && <DetailModal key={opened.id} row={opened} approver={approver} onClose={() => setOpenId(null)} />}
+      {opened && <DetailModal key={opened.id} row={opened} approver={approver} money={money} onClose={() => setOpenId(null)} />}
       {approver && (
         <ConfirmDialog
           open={bulkOpen}

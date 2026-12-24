@@ -43,7 +43,7 @@ const ACTION_LABEL: Record<string, string> = {
   HEAD_APPROVED: "Approved by Operation Head → CMD",
   VERIFIED: "Verified by Operations",
   UNVERIFIED: "Verification undone by Operations",
-  OVERFLOW_ADJUSTED: "Overflow taken off the pending release",
+  OVERFLOW_ADJUSTED: "Overflow paid back with the pending release",
   OVERFLOW_PAID: "Overflow above the allocation released",
 };
 
@@ -54,8 +54,8 @@ const ACTION_LABEL: Record<string, string> = {
 export function OverflowTag({ o }: { o: NonNullable<RecceBill["overflow"]> }) {
   const parts: { text: string; color: string; bg: string }[] = [];
   if (o.adjust > 0) parts.push(o.adjustedAt
-    ? { text: `Overflow ${inr(o.adjust)} · taken off the pending release`, color: "#047857", bg: "#ECFDF5" }
-    : { text: `Overflow ${inr(o.adjust)} · ${o.predicted ? "from the pending release" : "approved, take off the pending release"}`, color: "#B45309", bg: "#FFFBEB" });
+    ? { text: `Overflow ${inr(o.adjust)} · paid back with the pending release`, color: "#047857", bg: "#ECFDF5" }
+    : { text: `Overflow ${inr(o.adjust)} · ${o.predicted ? "paid back with the pending release" : "approved, paid back with the pending release"}`, color: "#B45309", bg: "#FFFBEB" });
   if (o.pay > 0) parts.push(o.paidAt
     ? { text: `Paid overflow ${inr(o.pay)} · above the allocation, paid to the person`, color: "#B42318", bg: "#FEF3F2" }
     : { text: `Overflow ${inr(o.pay)} · above the allocation, ${o.predicted ? "needs CMD approval" : "approved, waiting release"}`, color: "#B42318", bg: "#FEF3F2" });
@@ -96,7 +96,6 @@ export function ClaimBreakdown({ allocation, issued, bills }: {
   const tot = (k: "amount" | "first" | "adj" | "pay") => rows.reduce((n, r) => n + r[k], 0);
   const unadj = live.reduce((n, b) => n + (b.overflow && !b.overflow.adjustedAt ? b.overflow.adjust : 0), 0);
   const pending = Math.max(0, allocation - issued);
-  const left = Math.max(0, pending - unadj);
   const overflow = tot("adj") + tot("pay");
   const cell = "px-3 py-2 text-right tabular-nums";
   if (!rows.length) return <p className="py-6 text-center text-sm text-[#6B7280]">No bills to break down.</p>;
@@ -138,7 +137,7 @@ export function ClaimBreakdown({ allocation, issued, bills }: {
       <dl className="max-w-md space-y-1 text-sm">
         <div className="flex justify-between"><dt className="text-[#4B5563]">Total allocation</dt><dd className="font-semibold tabular-nums text-navy">{inr(allocation)}</dd></div>
         <div className="flex justify-between"><dt className="text-[#4B5563]">First release (issued)</dt><dd className="font-semibold tabular-nums text-[#2563EB]">{inr(issued)}</dd></div>
-        <div className="flex justify-between"><dt className="text-[#4B5563]">Pending release {inr(pending)} − overflow {inr(unadj)}</dt><dd className="font-semibold tabular-nums text-[#B45309]">{inr(left)} left to release</dd></div>
+        <div className="flex justify-between"><dt className="text-[#4B5563]">Pending release{unadj > 0 ? ` (includes overflow ${inr(unadj)} the person already spent)` : ""}</dt><dd className="font-semibold tabular-nums text-[#B45309]">{inr(pending)} to release</dd></div>
         <div className="flex justify-between border-t border-[#E5E7EB] pt-1"><dt className="font-semibold text-[#B42318]">Total overflow (above first release)</dt><dd className="font-bold tabular-nums text-[#B42318]">{inr(overflow)}</dd></div>
         <div className="flex justify-between"><dt className="font-semibold text-[#B42318]">Extra above allocation (paid to the person)</dt><dd className="font-bold tabular-nums text-[#B42318]">{inr(tot("pay"))}</dd></div>
       </dl>
@@ -429,7 +428,7 @@ export function OverflowReleaseModal({ projectId, rows, onClose }: { projectId: 
           <li key={r.userId} className="rounded-xl border border-[#EEF0F3] p-3">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <b className="text-[#111827]">{r.name ?? "In-house staff"}</b>
-              <span className="text-xs text-[#6B7280]">{r.bills.length} bill{r.bills.length === 1 ? "" : "s"} with overflow</span>
+              <span className="text-xs text-[#6B7280]">{r.bills.length} item{r.bills.length === 1 ? "" : "s"} with overflow{r.bills.some((b) => b.petrol) ? " (incl. petrol claim)" : ""}</span>
             </div>
             <div className="grid gap-1 sm:grid-cols-2 sm:gap-x-6">
               {line("Total allocation", r.allocation)}
@@ -483,14 +482,14 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
     if (failed.length) toast(`Not released: ${failed.join("; ")}`, "error");
   };
   const go = () => confirm && release.mutate(confirm.id, {
-    onSuccess: (r) => { toast(`${inr(r.released)} released to ${confirm.name ?? "the person"}${r.adjusted ? ` (overflow ${inr(r.adjusted)} taken off)` : ""}.${r.mail.error ? ` Mail: ${r.mail.error}` : ""}`, r.mail.error ? "error" : undefined); setConfirm(null); },
+    onSuccess: (r) => { toast(`${inr(r.released)} released to ${confirm.name ?? "the person"}${r.adjusted ? ` (includes overflow ${inr(r.adjusted)} paid back)` : ""}.${r.mail.error ? ` Mail: ${r.mail.error}` : ""}`, r.mail.error ? "error" : undefined); setConfirm(null); },
     onError: (e) => { toast(errorMessage(e), "error"); setConfirm(null); },
   });
   const line = (label: string, v: number, strong?: boolean, color?: string) => (
     <div className="flex justify-between gap-3 text-sm"><span className="text-[#4B5563]">{label}</span><span className={cn("tabular-nums", strong && "font-bold")} style={color ? { color } : undefined}>{inr(v)}</span></div>
   );
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title="Release pending amount" description="The balance of each person's allocation, less the overflow CMD already approved above the first release." className="max-w-2xl">
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Release pending amount" description="The balance of each person's allocation. Overflow the person already spent above the first release is paid back in it." className="max-w-2xl">
       {readyRows.length > 1 && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2">
           <span className="text-sm text-[#065F46]">{readyRows.length} locations are ready. Release one by one below, or all of them now.</span>
@@ -514,7 +513,7 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
               {line("First release (issued)", r.firstRelease)}
               {line("Approved bills / returns", r.approvedUsed)}
               {line("Pending balance", r.balance)}
-              {r.adjust > 0 && line("Less: approved overflow", -r.adjust, false, "#B42318")}
+              {r.adjust > 0 && line("Of it: overflow already spent (paid back)", r.adjust, false, "#B45309")}
               {line("Release now", r.net, true, "#0F766E")}
             </div>
             <div className="mt-2 flex justify-end">
@@ -529,7 +528,7 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
         open={!!confirm}
         onOpenChange={(o) => !o && !release.isPending && setConfirm(null)}
         title={`Release ${inr(confirm?.net ?? 0)} to ${confirm?.name ?? "this person"}?`}
-        description={confirm ? `Pending balance ${inr(confirm.balance)}${confirm.adjust ? ` less approved overflow ${inr(confirm.adjust)}` : ""}. The recce app shows the new balance; Accounts get the release mail.` : undefined}
+        description={confirm ? `Pending balance ${inr(confirm.balance)}${confirm.adjust ? `, of it ${inr(confirm.adjust)} pays back the overflow already spent` : ""}. The recce app shows the new balance; Accounts get the release mail.` : undefined}
         confirmLabel="Approve & release"
         loading={release.isPending}
         onConfirm={go}
@@ -553,14 +552,28 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
  */
 const BIKE_MODES = ["BIKE", "WITH_BIKE", "BOTH"];
 const BUS_MODES = ["PUBLIC_TRANSPORT", "WITHOUT_BIKE", "BOTH"];
-function travelOf(rows: PetrolClaim[]) {
+export function travelOf(rows: PetrolClaim[]) {
   const modes = rows.flatMap((r) => [r.mode, ...r.sessions.map((s) => s.mode)]);
   const bike = rows.some((r) => r.journeys.length > 0) || modes.some((m) => BIKE_MODES.includes(m));
   const bus = modes.some((m) => BUS_MODES.includes(m));
-  return { bike, label: bike && bus ? "Bike + Bus" : bike ? "Bike only" : bus ? "Bus only" : null };
+  return { bike, bus, label: bike && bus ? "Bus + Bike" : bike ? "Bike Only" : bus ? "Bus Only" : null };
 }
 
-type BillsTab = "bills" | "breakdown" | "petrol" | "returns";
+/** 2026-12-24: the selected person's travel mode, beside the In-house person dropdown (data from the recce app sessions). */
+export function TravelModeTag({ t, loading, small }: { t: ReturnType<typeof travelOf>; loading?: boolean; small?: boolean }) {
+  const known = !loading && !!t.label;
+  return (
+    <span title="Travel mode from the recce app sessions" aria-label={`Travel mode: ${loading ? "checking" : t.label ?? "Not specified"}`}
+      className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-lg border font-semibold", small ? "mt-1 px-2 py-0.5 text-[10px]" : "h-10 px-3 text-sm",
+        known ? "border-[#C4B5FD] bg-[#F5F3FF] text-[#5B21B6]" : "border-[#E5E7EB] bg-[#F9FAFB] text-[#6B7280]")}>
+      {known && t.bus && <Bus className={small ? "size-3" : "size-4"} style={{ color: "#0D9488" }} aria-hidden />}
+      {known && t.bike && <Bike className={small ? "size-3" : "size-4"} style={{ color: "#7C3AED" }} aria-hidden />}
+      {loading ? "Checking…" : t.label ?? "Not specified"}
+    </span>
+  );
+}
+
+export type BillsTab = "bills" | "breakdown" | "petrol" | "returns";
 
 /** Recce Bills tab of /recce-tracking: in-house daily bills of the selected project, approve (= settle) or reject each one. */
 export function RecceBillsPanel({ projectId }: { projectId: string }) {
@@ -617,6 +630,8 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const petrol = usePetrolClaims(projectId, { userId: userId || undefined });
   const ret = useRecceReturns(projectId, { userId: userId || undefined });
   const travel = travelOf(petrol.data?.rows ?? []);
+  // While the new person's rows load, the previous person's are kept: show "Checking…" instead of a stale mode.
+  const travelLoading = petrol.isPending || petrol.isPlaceholderData;
   const rs = ret.data?.summary;
   const showPetrol = travel.bike;
   const showReturns = (rs?.total.count ?? 0) > 0;
@@ -624,8 +639,14 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const onBills = active === "bills" || active === "breakdown";
   // Petrol amount by claim status (backend amounts per record; verified uses the verified amount when sent).
   const pa = petrol.data?.summary.approval;
+  const ps = petrol.data?.summary.settlement;
   const petrolBy = (st: string[]) => (petrol.data?.rows ?? []).filter((r) => st.includes(r.status))
     .reduce((n, r) => n + (r.status === "VERIFIED" ? r.review?.verifiedAmount ?? r.totals.amount : r.totals.amount), 0);
+  // Pending petrol preview: cash in hand first, then pending release, the rest is the amount to pay.
+  const petrolPending = petrolBy(["PENDING_VERIFICATION", "CORRECTION_REQUIRED", "INCOMPLETE_TRAVEL"]) + (pa?.HEAD.amount ?? 0) + (pa?.CMD.amount ?? 0);
+  const petrolFromCash = Math.min(petrolPending, Math.max(0, d?.suspense?.outstanding ?? 0));
+  const petrolFromRelease = Math.min(petrolPending - petrolFromCash, Math.max(0, d?.money?.pendingRelease ?? 0));
+  const petrolToPay = Math.max(0, petrolPending - petrolFromCash - petrolFromRelease);
 
   if (q.isPending) return <div className="space-y-3"><div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-5">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}</div><Skeleton className="h-48 rounded-2xl" /></div>;
   if (q.isError || !d) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recce bills" />;
@@ -638,15 +659,11 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
         key={userId || "all"}
         allocation={d.money?.allocation}
         scope={money}
-        badge={userId && travel.label ? (
-          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#F5F3FF] px-2 py-0.5 text-[10px] font-semibold text-[#6D28D9]">
-            {travel.bike && <Bike className="size-3" aria-hidden />}{travel.label !== "Bike only" && <Bus className="size-3" aria-hidden />}{travel.label}
-          </span>
-        ) : undefined}
+        badge={userId ? <TravelModeTag t={travel} loading={travelLoading} small /> : undefined}
         branches={[
           { key: "release", title: "Release", side: "left", color: "#2563EB", icon: Banknote, total: d.suspense?.issued, totalLabel: "First release issued", leaves: [
             { key: "first", label: "First Release (Issued)", amount: d.suspense?.issued },
-            { key: "pending", label: "Pending Release", amount: d.money?.pendingRelease, sub: d.money?.overflow.adjustPending ? `Less approved overflow ${inr(d.money.overflow.adjustPending)}` : d.releases?.length ? `${d.releases.filter((r) => r.ready).length}/${d.releases.length} ready to release` : undefined, onClick: d.releases?.length ? () => setReleaseOpen(true) : undefined },
+            { key: "pending", label: "Pending Release", amount: d.money?.pendingRelease, sub: d.money?.overflow.adjustPending ? `Includes overflow ${inr(d.money.overflow.adjustPending)} to pay back` : d.releases?.length ? `${d.releases.filter((r) => r.ready).length}/${d.releases.length} ready to release` : undefined, onClick: d.releases?.length ? () => setReleaseOpen(true) : undefined },
             { key: "cash", label: "Cash in Hand", amount: d.suspense?.outstanding, sub: "Issued − settled − returned" },
           ] },
           { key: "bills", title: "Bills", side: "left", color: "#F59E0B", icon: ReceiptIndianRupee, total: d.summary.submittedBillsAmount, totalLabel: `${d.summary.submittedBillsCount} submitted bill${d.summary.submittedBillsCount === 1 ? "" : "s"}`, leaves: [
@@ -656,7 +673,11 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
           ] },
           ...(showPetrol && petrol.data ? [{ key: "petrol", title: "Petrol Claim", side: "right" as const, color: "#7C3AED", icon: Fuel, total: petrol.data.summary.odometerAmount, totalLabel: `${petrol.data.summary.odometerDistanceKm} km × ${inr(petrol.data.ratePerKm)}/km`, leaves: [
             { key: "pp", label: "Petrol Claim Pending", amount: petrolBy(["PENDING_VERIFICATION", "CORRECTION_REQUIRED", "INCOMPLETE_TRAVEL"]) + (pa?.HEAD.amount ?? 0) + (pa?.CMD.amount ?? 0), sub: pa && (pa.HEAD.count || pa.CMD.count) ? `With Operation Head ${inr(pa.HEAD.amount)} · with CMD ${inr(pa.CMD.amount)}` : "Waiting Operations verification", onClick: () => setTab("petrol") },
-            { key: "pv", label: "Petrol CMD Approved", amount: pa?.APPROVED.amount ?? 0, sub: `${pa?.APPROVED.count ?? 0} claim(s) · final approval`, onClick: () => setTab("petrol") },
+            // 2026-12-24: easy view of the pending petrol — first from cash in hand, then pending release, rest to pay (preview; backend splits at CMD approval).
+            ...(userId && petrolPending > 0 ? [{ key: "ppay", label: "Petrol to Pay", amount: petrolToPay, alert: petrolToPay > 0, sub: `${inr(petrolPending)} − cash in hand ${inr(petrolFromCash)}${petrolFromRelease ? ` − release ${inr(petrolFromRelease)}` : ""}`, onClick: () => setTab("petrol") }] : []),
+            // 2026-12-24 (Stage E): CMD-approved petrol, paid from the allocation (cash held / pending release) or as petrol overflow.
+            { key: "pv", label: "Petrol from Allocation", amount: ps?.fromAllocation ?? 0, sub: `${pa?.APPROVED.count ?? 0} claim(s) CMD approved`, onClick: () => setTab("petrol") },
+            { key: "po", label: "Petrol Overflow", amount: (ps?.overflowWaiting ?? 0) + (ps?.overflowPaid ?? 0), alert: true, sub: ps?.overflowWaiting ? `Waiting CMD release ${inr(ps.overflowWaiting)}` : ps?.overflowPaid ? "Paid to the person" : "Above the allocation", onClick: () => setTab("petrol") },
             { key: "pr", label: "Petrol Rejected", amount: petrolBy(["REJECTED"]), alert: true, onClick: () => setTab("petrol") },
           ] }] : []),
           ...(showReturns && rs ? [{ key: "return", title: "Return Amount", side: "right" as const, color: "#16A34A", icon: Undo2, total: rs.total.amount, totalLabel: `${rs.total.count} return${rs.total.count === 1 ? "" : "s"} submitted`, leaves: [
@@ -664,7 +685,8 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
             { key: "rd", label: "Returned Amount", amount: d.suspense?.returned ?? rs.returned.amount, sub: "Cash returned to the company", onClick: () => setTab("returns") },
             { key: "rr", label: "Rejected Return", amount: rs.rejected.amount, sub: `${rs.rejected.count} return${rs.rejected.count === 1 ? "" : "s"}`, alert: true, onClick: () => setTab("returns") },
           ] }] : []),
-          { key: "overflow", title: "Overflow", side: "right", color: "#DC2626", icon: AlertTriangle, total: d.suspense?.excess?.excessAmount, totalLabel: "Above the issued cash", leaves: [
+          { key: "overflow", title: "Overflow", side: "right", color: "#DC2626", icon: AlertTriangle, total: (d.suspense?.excess?.excessAmount ?? 0) + (d.money?.petrol?.pay ?? 0), totalLabel: d.money?.petrol?.pay ? "Bills + petrol overflow" : "Above the issued cash", leaves: [
+            ...(d.money?.petrol && (d.money.petrol.pay > 0) ? [{ key: "pov", label: "Petrol Overflow", amount: d.money.petrol.pay, alert: true, sub: d.money.petrol.paid >= d.money.petrol.pay ? "Paid to the person" : "Waiting CMD release", onClick: () => setTab("petrol") }] : []),
             { key: "ov", label: "Overflow Amount", amount: d.suspense?.excess?.excessAmount, alert: true, sub: d.money?.overflow.waiting ? `Waiting approval ${inr(d.money.overflow.waiting)}` : undefined, onClick: d.suspense?.excess ? () => setExcessOpen(true) : undefined },
             { key: "po", label: "Paid Overflow", amount: d.money?.overflow.paid, sub: d.money?.overflow.payApproved ? `Approved, waiting release ${inr(d.money.overflow.payApproved)}` : "Released to the person" },
           ] },
@@ -675,7 +697,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
         {/* 2026-12-23: Status → In-house person → Submitted date → Reset. Status / date only filter the bills. */}
-        <div className={cn("mb-4 grid gap-3 md:items-end", onBills ? "md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)_auto]" : "md:grid-cols-[minmax(0,14rem)_auto]")}>
+        <div className={cn("mb-4 grid gap-3 md:items-end", onBills ? "md:grid-cols-[minmax(0,12rem)_minmax(0,22rem)_minmax(0,1fr)_auto]" : "md:grid-cols-[minmax(0,22rem)_auto]")}>
           {onBills && (
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Status
@@ -693,18 +715,16 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
           </label>
           )}
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
-            <span className="flex items-center gap-1.5">
-              In-house person
-              {userId && travel.label && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F3FF] px-2 py-0.5 text-[11px] font-semibold text-[#6D28D9]" title="Travel mode from the recce app sessions">
-                  {travel.bike && <Bike className="size-3" aria-hidden />}{travel.label !== "Bike only" && <Bus className="size-3" aria-hidden />}{travel.label}
-                </span>
-              )}
+            In-house person
+            <span className="flex items-center gap-2">
+              <span className="min-w-0 flex-1">
+                <Select value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="In-house person">
+                  <option value="">Everyone</option>
+                  {d.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </Select>
+              </span>
+              {userId && <TravelModeTag t={travel} loading={travelLoading} />}
             </span>
-            <Select value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="In-house person">
-              <option value="">Everyone</option>
-              {d.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </Select>
           </label>
           {onBills && <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />}
           {/* 2026-12-16: one click back to every bill (any date). 2026-12-23: also clears the person. */}
@@ -750,7 +770,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
         </div>
 
         {active === "petrol" ? (
-          <PetrolClaimsPanel key={`pet-${userId}`} projectId={projectId} personId={userId} />
+          <PetrolClaimsPanel key={`pet-${userId}`} projectId={projectId} personId={userId} money={userId ? { cash: d.suspense?.outstanding ?? 0, pendingRelease: d.money?.pendingRelease ?? 0 } : undefined} />
         ) : active === "returns" ? (
           <RecceReturnsPanel key={`ret-${userId}`} projectId={projectId} personId={userId} />
         ) : active === "breakdown" ? (

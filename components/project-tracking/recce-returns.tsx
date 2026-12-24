@@ -193,7 +193,7 @@ const REASON_MAX = 500;
 /** 2026-12-23: readOnly = Operation Head / CMD view (no verify / reject; Operations only). */
 export function RecceReturnsPanel({ projectId, personId, readOnly }: { projectId: string; personId?: string; readOnly?: boolean }) {
   const toast = useToast();
-  const [status, setStatus] = useState<RecceReturnStatus | "">(readOnly ? "" : "PENDING");
+  const [status, setStatus] = useState<RecceReturnStatus | "">(readOnly || personId !== undefined ? "" : "PENDING"); // 2026-12-24: person tab shows all (pending, returned, rejected)
   const [ownUser, setUserId] = useState("");
   const embedded = personId !== undefined;
   const userId = embedded ? personId : ownUser;
@@ -248,7 +248,8 @@ export function RecceReturnsPanel({ projectId, personId, readOnly }: { projectId
       </div>}
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
-        <div className="mb-4 grid items-start gap-3 md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)]">
+        {/* 2026-12-24: embedded (no person column) = Bills layout: Status + full-width date range, bottoms aligned. */}
+        <div className={cn("mb-4 grid gap-3", embedded ? "md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] md:items-end" : "items-start md:grid-cols-[minmax(0,12rem)_minmax(0,14rem)_minmax(0,1fr)]")}>
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">
             Status
             <Select value={status} onChange={(e) => setStatus(e.target.value as RecceReturnStatus | "")} aria-label="Return status">
@@ -267,9 +268,13 @@ export function RecceReturnsPanel({ projectId, personId, readOnly }: { projectId
             </Select>
           </label>
           )}
+          {embedded ? (
+            <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
+          ) : (
           <div className="min-w-0 [&_legend]:mb-1 [&_legend]:h-4">
             <DateRangeFilter label="Submitted date" value={range} onChange={setRange} />
           </div>
+          )}
         </div>
 
         {d.returns.length === 0 ? (
