@@ -110,7 +110,14 @@ export interface SessionRoute {
 export interface StationaryEpisode {
   id: string; seq: number; center: { lat: number; lng: number }; anchor: { lat: number; lng: number };
   from: string; to: string; durationMs: number; points: number; outliers: number; accuracyM: { min: number; max: number }; radiusM: number; maxSpreadM: number;
+  /** Additive (tracking config v2 rollout): place of the stay, decided on the server. Absent on older servers, null = no known place. */
+  place?: StayPlace | null;
 }
+/** ADINN Factory / Head Office (fixed 50 m zones), an assigned shop (50 m, GPS/MANUAL coordinates only) or several shops in range. */
+export type StayPlace =
+  | { kind: "FACTORY" | "HEAD_OFFICE"; id: string; name: string; distanceM: number }
+  | { kind: "SHOP"; siteId: string; name: string; code: string | null; distanceM: number; basis: "GEOFENCE" | "APP_OPEN" }
+  | { kind: "AMBIGUOUS"; candidates: number };
 export type TimelineInterval =
   | { kind: "STATIONARY"; from: string; to: string; durationMs: number; episodeId: string }
   | { kind: "TRAVEL"; from: string; to: string; durationMs: number; startAt: { lat: number; lng: number }; endAt: { lat: number; lng: number }; distanceM: number; points: number; legs: { toAt: string; m: number }[] }

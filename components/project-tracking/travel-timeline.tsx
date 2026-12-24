@@ -6,6 +6,7 @@ import type { StationaryEpisode, TimelineInterval, TrackAnalysis } from "@/lib/a
 import { dayKeyIST, haversineM, intervalsInScope, timelineTotals } from "@/lib/tracking-playback";
 import type { MapStationary } from "./tracking-map";
 import { fmtAt } from "./ui";
+import { placeBasis, placeLabel, placeLetter } from "@/lib/tracking-places";
 
 const km = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`);
 const dur = (ms: number) => (ms < 60_000 ? "less than 1 min" : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${Math.floor(ms / 3_600_000)} h ${Math.round((ms % 3_600_000) / 60_000)} min`);
@@ -40,7 +41,8 @@ export function stayGroups(sessions: AnalysedSession[], day: string | null): Sta
 }
 export const stayMarkers = (groups: StayGroup[]): MapStationary[] => groups.map((g) => {
   const total = g.visits.reduce((n, v) => n + v.episode.durationMs, 0);
-  return { id: g.id, lat: g.lat, lng: g.lng, radiusM: g.radiusM, color: STAY_COLOR, label: g.visits.length > 1 ? String(g.visits.length) : "P", title: `Stationary location · ${g.visits.length} visit(s) · ${dur(total)}` };
+  const place = g.visits[0]?.episode.place;
+  return { id: g.id, lat: g.lat, lng: g.lng, radiusM: g.radiusM, color: STAY_COLOR, label: g.visits.length > 1 ? String(g.visits.length) : placeLetter(place), title: `${placeLabel(place)} · ${g.visits.length} visit(s) · ${dur(total)}` };
 });
 
 /** Card shown when a stationary marker is clicked: every visit at that place, each with its own observed facts. */
@@ -49,7 +51,7 @@ export function StayCard({ group, onClose }: { group: StayGroup; onClose: () => 
     <div className="max-h-[440px] overflow-auto rounded-2xl border border-[#E5E7EB] bg-white p-3 text-xs shadow-lg">
       <div className="mb-2 flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-[#111827]">Stationary location · {group.visits.length} visit{group.visits.length > 1 ? "s" : ""}</p>
+          <p className="text-sm font-semibold text-[#111827]">{placeLabel(group.visits[0]?.episode.place)} · {group.visits.length} visit{group.visits.length > 1 ? "s" : ""}</p>
           <p className="text-[#6B7280]">{group.lat.toFixed(6)}, {group.lng.toFixed(6)}</p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-[#6B7280] hover:bg-[#F3F4F6]"><X className="size-4" aria-hidden /></button>
@@ -59,6 +61,7 @@ export function StayCard({ group, onClose }: { group: StayGroup; onClose: () => 
           <li key={e.id} className="rounded-xl border border-[#EEF0F3] p-2">
             <p className="font-semibold text-[#111827]">{session.label}</p>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[#374151]">
+              <dt className="text-[#6B7280]">Place</dt><dd>{placeLabel(e.place)}{placeBasis(e.place) ? <span className="block text-[#6B7280]">{placeBasis(e.place)}</span> : null}</dd>
               <dt className="text-[#6B7280]">Person</dt><dd>{session.personName}</dd>
               <dt className="text-[#6B7280]">Session ID</dt><dd className="break-all">{session.id}</dd>
               <dt className="text-[#6B7280]">Episode</dt><dd className="break-all">#{e.seq} · {e.id}</dd>
