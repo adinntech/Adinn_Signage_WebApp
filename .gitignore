@@ -49,4 +49,5 @@ test-results
 *.zip
 
 # Local Claude Code project notes
-/CLAUDE.md
+CLAUDE.md
+.claude/CLAUDE.md
