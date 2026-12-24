@@ -31,6 +31,7 @@ import {
 } from "@/lib/api/petrolClaims";
 import { cn } from "@/lib/utils";
 import { inr } from "./recce-bills";
+import { AmountCut, ApproveAmountModal } from "./approve-amount";
 import { TrackingMap, type MapCommand, type MapPerson } from "./tracking-map";
 import { fmtAt } from "./ui";
 
@@ -58,6 +59,7 @@ const ACTION_LABEL: Record<string, string> = {
   EVIDENCE_VERIFIED: "Verified by Operations → Operation Head", EVIDENCE_REJECTED: "Rejected by Operations",
   HEAD_APPROVED: "Approved by Operation Head → CMD", CMD_APPROVED: "Approved by CMD (final)",
   HEAD_REJECTED: "Rejected by Operation Head", CMD_REJECTED: "Rejected by CMD",
+  AMOUNT_CHANGED_OPS: "Amount changed by Operations", AMOUNT_CHANGED_HEAD: "Amount changed by Operation Head", AMOUNT_CHANGED_CMD: "Amount changed by CMD",
 };
 /** 2026-12-23: approval chain after Operations verify. */
 const STAGE_VIEW: Record<PetrolApprovalStage, { label: string; color: string; bg: string }> = {
@@ -211,6 +213,7 @@ function JourneyCard({ claim, j }: { claim: PetrolClaim; j: PetrolJourney }) {
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-2 px-3 py-2.5 text-left">
         <b className="text-sm text-[#111827]">Journey {j.seq}{j.kind === "RETURN" ? " · Return travel" : ""}</b>
         <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold" style={{ color: v[1] }}>{v[0]}</span>
+        {j.batch != null && <span className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">Approved · batch {j.batch}</span>}
         <span className="ml-auto text-sm tabular-nums text-[#374151]">{km(j.distanceKm)} · {inr(j.amount)}</span>
         {j.flags.length > 0 && <AlertTriangle className="size-4 text-[#C2410C]" aria-label="Has flags" />}
         <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
@@ -280,6 +283,30 @@ function ChainBox({ c }: { c: PetrolClaim }) {
           {st.overflow > 0 && <span className="rounded-full bg-[#FEF3F2] px-2.5 py-1 text-[#B42318]">Petrol overflow {inr(st.overflow)} · {st.overflowPaidAt ? `paid ${fmtAt(st.overflowPaidAt)}` : "waiting CMD release"}</span>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** 2026-12-24 batches: approved and paid batches before the claim now (locked; the claim amounts above are the claim now only). */
+function earlierBatches(c: PetrolClaim) {
+  const bs = c.batches ?? [];
+  return c.approval?.stage === "APPROVED" ? bs.slice(0, -1) : bs;
+}
+function EarlierBatches({ c }: { c: PetrolClaim }) {
+  const bs = earlierBatches(c);
+  if (!bs.length) return null;
+  const now = c.journeys.filter((j) => j.batch == null).map((j) => j.seq);
+  return (
+    <div className="space-y-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-sm text-[#065F46]">
+      {bs.map((b) => {
+        const st = b.settlement;
+        const paid = st.overflow > 0 ? (st.overflowPaidAt ? `overflow ${inr(st.overflow)} paid` : `overflow ${inr(st.overflow)} waiting CMD release`) : "";
+        const parts = [st.fromCash ? `from cash ${inr(st.fromCash)}` : "", st.fromPendingRelease ? `from pending release ${inr(st.fromPendingRelease)}` : "", paid].filter(Boolean).join(" · ");
+        return (
+          <p key={b.no}><b>Approved batch {b.no}</b> · Journey {b.journeys.join(", ") || "-"} · <b className="tabular-nums">{inr(b.approved)}</b>{b.claimed > b.approved ? ` of ${inr(b.claimed)}` : ""}{b.cmdAt ? ` · CMD ${fmtAt(b.cmdAt)}` : ""}{parts ? ` · ${parts}` : ""}</p>
+        );
+      })}
+      <p className="text-xs text-[#047857]">Locked. This claim is only for {now.length ? `Journey ${now.join(", ")}` : "the new journeys"}.</p>
     </div>
   );
 }
@@ -361,6 +388,8 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
           <span className="text-xs text-[#6B7280]">Evidence v{c.evidenceVersion}</span>
         </div>
         <ChainBox c={c} />
+        <EarlierBatches c={c} />
+        {c.review?.verifiedAmount != null && c.status === "VERIFIED" && <AmountCut claimed={c.totals.amount} approved={c.review.verifiedAmount} />}
         <PayPreview c={c} money={money} />
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -401,7 +430,7 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
             <ol className="space-y-1.5">
               {[...c.history].reverse().map((h, i) => (
                 <li key={`${h.at}-${i}`} className="text-sm text-[#374151]">
-                  <b>{ACTION_LABEL[h.action] ?? h.action}</b>{h.by ? ` · ${h.by}` : ""}{h.role ? ` (${h.role})` : ""}{h.evidenceVersion != null ? ` · evidence v${h.evidenceVersion}` : ""}
+                  <b>{ACTION_LABEL[h.action] ?? h.action}</b>{h.fromAmount != null && h.amount != null ? ` · ${inr(h.fromAmount)} → ${inr(h.amount)}` : ""}{h.by ? ` · ${h.by}` : ""}{h.role ? ` (${h.role})` : ""}{h.evidenceVersion != null ? ` · evidence v${h.evidenceVersion}` : ""}
                   <span className="block text-xs text-[#6B7280]">{fmtAt(h.at)}</span>
                   {h.reason && <span className="block whitespace-pre-wrap text-xs text-[#B42318]">Reason: {h.reason}</span>}
                 </li>
@@ -433,7 +462,7 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
 
       {approver && (
         <Modal
-          open={!!apMode}
+          open={apMode === "reject"}
           onOpenChange={(o) => !o && !apBusy && setApMode(null)}
           title={apMode === "approve" ? (approver === "CMD" ? "Final approve this petrol claim?" : "Approve and send to CMD?") : "Reject this petrol claim?"}
           description={`${c.employee.name ?? "Employee"} · ${km(c.totals.distanceKm)} · ${inr(c.review?.verifiedAmount ?? c.totals.amount)}`}
@@ -463,19 +492,35 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
         </Modal>
       )}
 
-      <ConfirmDialog
-        open={mode === "verify"}
-        onOpenChange={(o) => !o && !busy && close()}
-        title="Verify this odometer evidence?"
-        confirmLabel="Verify Evidence"
-        loading={verify.isPending}
-        onConfirm={submit}
-      >
-        <div className="space-y-1.5 text-sm text-[#374151]">
-          <p><b>{c.employee.name ?? "Employee"}</b> · {km(c.totals.distanceKm)} · {inr(c.totals.amount)}</p>
-          <p className="text-[#6B7280]">Verify sends this petrol claim to the Operation Head, then CMD for the final approval.</p>
-        </div>
-      </ConfirmDialog>
+      {/* 2026-12-24 part approval: approve with an editable amount (up to the odometer amount, reason when changed). */}
+      {approver && apMode === "approve" && (
+        <ApproveAmountModal
+          title={approver === "CMD" ? "Final approve this petrol claim?" : "Approve and send to CMD?"}
+          description={`${c.employee.name ?? "Employee"} · ${km(c.totals.distanceKm)}`}
+          claimed={c.totals.amount}
+          current={c.review?.verifiedAmount ?? c.totals.amount}
+          confirmLabel={approver === "CMD" ? "Final approve" : "Approve → CMD"}
+          loading={apBusy}
+          onClose={() => setApMode(null)}
+          onConfirm={(amount, why) => apApprove.mutate({ id: c.id, expectedRev: c.rev, ...(amount != null ? { amount, reason: why } : {}) }, {
+            onSuccess: () => { toast(approver === "CMD" ? "Petrol claim approved (final)." : "Petrol claim sent to CMD."); setApMode(null); },
+            onError: (e) => { toast(errorMessage(e), "error"); detail.refetch(); setApMode(null); },
+          })}
+        />
+      )}
+
+      {mode === "verify" && (
+        <ApproveAmountModal
+          title="Verify this odometer evidence?"
+          description={`${c.employee.name ?? "Employee"} · ${km(c.totals.distanceKm)} · sends it to the Operation Head, then CMD`}
+          claimed={c.totals.amount}
+          current={c.totals.amount}
+          confirmLabel="Verify"
+          loading={verify.isPending}
+          onClose={() => !busy && close()}
+          onConfirm={(amount, why) => verify.mutate({ id: c.id, expectedRev: c.rev, ...(amount != null ? { amount, reason: why } : {}) }, { onSuccess: done(amount != null ? `Evidence verified · ${inr(amount)} approved.` : "Evidence verified."), onError })}
+        />
+      )}
 
       <Modal
         open={mode === "correct" || mode === "reject"}
@@ -666,7 +711,7 @@ export function PetrolClaimsPanel({ projectId, personId, approver, money }: { pr
                       <td className="px-3 py-2 tabular-nums">{na ? "-" : r.totals.closedJourneys}</td>
                       <td className="px-3 py-2 tabular-nums">{na ? "-" : km(r.totals.distanceKm)}{!na && r.totals.provisional && <Provisional />}</td>
                       <td className="px-3 py-2 tabular-nums">{r.engine?.amount != null ? inr(r.engine.amount) : NA}</td>
-                      <td className="px-3 py-2 tabular-nums">{na ? "-" : inr(r.totals.amount)}{!na && r.totals.provisional && <Provisional />}</td>
+                      <td className="px-3 py-2 tabular-nums">{na ? "-" : inr(r.totals.amount)}{!na && r.totals.provisional && <Provisional />}{r.status === "VERIFIED" && r.review?.cutAmount ? <span className="block text-[11px] font-semibold text-[#B42318]">Approved {inr(r.review.verifiedAmount)} · {inr(r.review.cutAmount)} rejected</span> : null}{earlierBatches(r).length ? <span className="block text-[11px] font-semibold text-[#047857]">+ {inr(earlierBatches(r).reduce((n, b) => n + b.approved, 0))} approved earlier{earlierBatches(r).every((b) => !b.settlement.overflow || b.settlement.overflowPaidAt) ? " (paid)" : ""}</span> : null}</td>
                       <td className="px-3 py-2 tabular-nums">{na ? NA : (() => { const d = differenceView(r.difference); return <>{d.amount}{d.direction && <span className="block text-[11px] font-medium text-[#6B7280]">{d.direction}</span>}</>; })()}</td>
                       <td className="px-3 py-2"><StatusBadge c={r} /></td>
                       <td className="px-3 py-2"><Button size="sm" variant="outline" onClick={() => setOpenId(r.id)}>View Details</Button></td>

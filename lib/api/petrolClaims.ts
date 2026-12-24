@@ -38,6 +38,18 @@ export interface PetrolJourney {
   flags: string[];
   closedBy: string | null;
   history: { side: string; replacedAt: string; evidence: PetrolEvidence }[];
+  /** 2026-12-24: the approved batch this journey belongs to (null = in the claim now). */
+  batch?: number | null;
+}
+
+/** 2026-12-24: one CMD-approved batch of journeys and how it was paid. */
+export interface PetrolBatch {
+  no: number;
+  journeys: number[];
+  claimed: number;
+  approved: number;
+  cmdAt: string | null;
+  settlement: { fromCash: number; fromPendingRelease: number; pendingReleaseDone: boolean; overflow: number; overflowPaidAt: string | null };
 }
 
 export interface PetrolClaim {
@@ -51,6 +63,9 @@ export interface PetrolClaim {
   status: PetrolStatus;
   evidenceVersion: number;
   rev: number;
+  /** 2026-12-24 batches: every journey (approved batches too); totals = the claim now. */
+  allTotals?: { distanceKm: number; amount: number };
+  batches?: PetrolBatch[];
   totals: { distanceKm: number; amount: number; closedJourneys: number; openJourneys: number; incompleteJourneys: number; provisional: boolean };
   rate: { perKm: number };
   engine: { amount: number | null; routeKm: number | null; source: string | null; versionNo: number | null } | null;
@@ -62,6 +77,8 @@ export interface PetrolClaim {
     at: string | null;
     remarks: string | null;
     verifiedAmount: number | null;
+    /** 2026-12-24 part approval: odometer amount − approved amount (null = nothing cut). */
+    cutAmount?: number | null;
     verifiedEvidenceVersion: number | null;
     correction: { journeyId: string; side: PetrolSide; reason: string } | null;
   } | null;
@@ -75,7 +92,7 @@ export interface PetrolClaim {
     settlement?: { fromCash: number; fromPendingRelease: number; pendingReleaseDone: boolean; overflow: number; overflowPaidAt: string | null } | null;
   };
   journeys: PetrolJourney[];
-  history?: { at: string; action: string; by: string | null; role: string | null; journeyId: string | null; reason: string | null; evidenceVersion: number | null; amount: number | null }[];
+  history?: { at: string; action: string; by: string | null; role: string | null; journeyId: string | null; reason: string | null; evidenceVersion: number | null; amount: number | null; fromAmount?: number | null }[];
 }
 
 export interface PetrolClaimList {
@@ -144,7 +161,7 @@ function usePetrolAction<T extends { id: string }>(path: string, body: (b: T) =>
 }
 
 export const useVerifyPetrol = () =>
-  usePetrolAction("verify", (b: { id: string; expectedRev: number; remarks?: string }) => ({ expectedRev: b.expectedRev, ...(b.remarks ? { remarks: b.remarks } : {}) }));
+  usePetrolAction("verify", (b: { id: string; expectedRev: number; remarks?: string; amount?: number; reason?: string }) => ({ expectedRev: b.expectedRev, ...(b.remarks ? { remarks: b.remarks } : {}), ...(b.amount != null ? { amount: b.amount, reason: b.reason } : {}) }));
 export const useRequestPetrolCorrection = () =>
   usePetrolAction("request-correction", (b: { id: string; expectedRev: number; reason: string; journeyId: string; side: PetrolSide }) => ({ expectedRev: b.expectedRev, reason: b.reason, journeyId: b.journeyId, side: b.side }));
 export const useRejectPetrol = () =>
@@ -152,7 +169,7 @@ export const useRejectPetrol = () =>
 
 /** 2026-12-23: Operation Head / CMD decision (the backend takes the stage from the login). */
 export const useApproverApprovePetrol = () =>
-  usePetrolAction("approver-approve", (b: { id: string; expectedRev: number; remarks?: string }) => ({ expectedRev: b.expectedRev, ...(b.remarks ? { remarks: b.remarks } : {}) }));
+  usePetrolAction("approver-approve", (b: { id: string; expectedRev: number; remarks?: string; amount?: number; reason?: string }) => ({ expectedRev: b.expectedRev, ...(b.remarks ? { remarks: b.remarks } : {}), ...(b.amount != null ? { amount: b.amount, reason: b.reason } : {}) }));
 export const useApproverRejectPetrol = () =>
   usePetrolAction("approver-reject", (b: { id: string; expectedRev: number; reason: string }) => ({ expectedRev: b.expectedRev, reason: b.reason }));
 

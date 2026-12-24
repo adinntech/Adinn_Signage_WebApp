@@ -21,6 +21,7 @@ import { fmtAt } from "./ui";
 import { RecceReturnsPanel } from "./recce-returns";
 import { PetrolClaimsPanel } from "./petrol-claims";
 import { MoneyMap } from "./money-map";
+import { AmountCut, ApproveAmountModal } from "./approve-amount";
 
 /** Amounts arrive in rupees from the backend; shown as sent (never recalculated here). */
 export const inr = (n: number | null | undefined) =>
@@ -45,6 +46,9 @@ const ACTION_LABEL: Record<string, string> = {
   UNVERIFIED: "Verification undone by Operations",
   OVERFLOW_ADJUSTED: "Overflow paid back with the pending release",
   OVERFLOW_PAID: "Overflow above the allocation released",
+  AMOUNT_CHANGED_OPS: "Amount changed by Operations",
+  AMOUNT_CHANGED_HEAD: "Amount changed by Operation Head",
+  AMOUNT_CHANGED_CMD: "Amount changed by CMD",
 };
 
 /**
@@ -333,7 +337,7 @@ export function BillHistory({ bill, onOpen }: { bill: RecceBill; onOpen: (f: Bil
             <li key={`${e.at}-${i}`} className="text-sm text-[#374151]">
               <b>{ACTION_LABEL[e.action] ?? e.action}</b>
               {e.version != null ? ` · V${e.version}` : ""}
-              {e.amount != null ? ` · ${inr(e.amount)}` : ""}
+              {e.fromAmount != null && e.amount != null ? ` · ${inr(e.fromAmount)} → ${inr(e.amount)}` : e.amount != null ? ` · ${inr(e.amount)}` : ""}
               {e.by ? ` · ${e.by}` : ""}
               <span className="block text-xs text-[#6B7280]">{fmtAt(e.at)}</span>
               {e.reason && <span className="block whitespace-pre-wrap text-xs text-[#B42318]">Reason: {e.reason}</span>}
@@ -363,6 +367,7 @@ function BillCard({ bill, onApprove, onReject, onOpen, onUnverify }: { bill: Rec
           {bill.description ? <p className="whitespace-pre-wrap text-sm text-[#111827]">{bill.description}</p> : <p className="text-sm italic text-[#9CA3AF]">No description</p>}
           <FileChips bill={bill} files={[...bill.files, ...bill.voice]} onOpen={onOpen} />
           {bill.overflow && <OverflowTag o={bill.overflow} />}
+          {bill.status !== "REJECTED" && <AmountCut claimed={bill.claimedAmount} approved={bill.amount} />}
           {bill.status === "REJECTED" && bill.rejection && (
             <p className="rounded-lg bg-[#FEF3F2] px-3 py-2 text-sm text-[#B42318]">
               Rejected{bill.rejection.stage === "HEAD" ? " (Operation Head)" : bill.rejection.stage === "CMD" ? " (CMD)" : ""} by {bill.rejection.by ?? "Recce Operations"} on {fmtAt(bill.rejection.at)}: <span className="whitespace-pre-wrap">{bill.rejection.reason}</span>
@@ -375,7 +380,10 @@ function BillCard({ bill, onApprove, onReject, onOpen, onUnverify }: { bill: Rec
           )}
         </div>
         <div className="flex shrink-0 flex-row items-center gap-2 md:flex-col md:items-end">
-          <p className="text-xl font-bold tabular-nums text-[#111827]">{inr(bill.amount)}</p>
+          <p className="text-right">
+            {bill.claimedAmount != null && bill.claimedAmount > bill.amount && <s className="block text-sm tabular-nums text-[#9CA3AF]">{inr(bill.claimedAmount)}</s>}
+            <span className="text-xl font-bold tabular-nums text-[#111827]">{inr(bill.amount)}</span>
+          </p>
           {bill.status === "PENDING" && (bill.stage ?? "OPS") === "OPS" && (
             <div className="flex gap-2">
               <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" onClick={onReject}>
@@ -601,7 +609,9 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const reasonOk = reason.trim().length >= REASON_MIN && reason.trim().length <= REASON_MAX;
 
   // 2026-12-16: Verify (stays with Operations) -> "Move to Operation Head" sends every verified bill together.
-  const doVerify = (b: RecceBill) => approve.mutate({ id: b.id, expectedVersion: b.currentVersion }, { onSuccess: (x) => toast(`${x.billNo} verified.`), onError: (e) => toast(errorMessage(e), "error") });
+  // 2026-12-24 part approval: Verify opens the amount box (unchanged = full amount; lower = the rest rejected, reason required).
+  const [verifying, setVerifying] = useState<RecceBill | null>(null);
+  const doVerify = (b: RecceBill, amount?: number, why?: string) => approve.mutate({ id: b.id, expectedVersion: b.currentVersion, amount, reason: why }, { onSuccess: (x) => { toast(`${x.billNo} verified${x.cutAmount ? ` · ${inr(x.amount)} approved, ${inr(x.cutAmount)} rejected` : ""}.`); setVerifying(null); }, onError: (e) => toast(errorMessage(e), "error") });
   const toVerify = (q.data?.bills ?? []).filter((b) => b.status === "PENDING" && (b.stage ?? "OPS") === "OPS" && !b.verified);
   const doVerifyAll = () => verifyMany.mutate(toVerify.map((b) => ({ id: b.id, expectedVersion: b.currentVersion })), {
     onSuccess: (r) => toast(`${r.verified} bill(s) verified${r.skipped.length ? `; ${r.skipped.length} skipped (${r.skipped[0]!.reason})` : ""}`, r.skipped.length ? "error" : undefined),
@@ -642,6 +652,8 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const ps = petrol.data?.summary.settlement;
   const petrolBy = (st: string[]) => (petrol.data?.rows ?? []).filter((r) => st.includes(r.status))
     .reduce((n, r) => n + (r.status === "VERIFIED" ? r.review?.verifiedAmount ?? r.totals.amount : r.totals.amount), 0);
+  // 2026-12-24 part approval: the cut part of petrol claims not rejected.
+  const petrolCut = (petrol.data?.rows ?? []).filter((r) => r.status !== "REJECTED").reduce((n, r) => n + (r.review?.cutAmount ?? 0), 0);
   // Pending petrol preview: cash in hand first, then pending release, the rest is the amount to pay.
   const petrolPending = petrolBy(["PENDING_VERIFICATION", "CORRECTION_REQUIRED", "INCOMPLETE_TRAVEL"]) + (pa?.HEAD.amount ?? 0) + (pa?.CMD.amount ?? 0);
   const petrolFromCash = Math.min(petrolPending, Math.max(0, d?.suspense?.outstanding ?? 0));
@@ -669,7 +681,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
           { key: "bills", title: "Bills", side: "left", color: "#F59E0B", icon: ReceiptIndianRupee, total: d.summary.submittedBillsAmount, totalLabel: `${d.summary.submittedBillsCount} submitted bill${d.summary.submittedBillsCount === 1 ? "" : "s"}`, leaves: [
             { key: "sub", label: "Submitted Bills", amount: d.summary.submittedBillsAmount, sub: `${d.summary.submittedBillsCount} bill${d.summary.submittedBillsCount === 1 ? "" : "s"}`, onClick: () => { setTab("bills"); setStatus("PENDING"); } },
             { key: "ok", label: "Approved Amount", amount: (d.summary.approved ?? d.summary.settled).amount, sub: `${(d.summary.approved ?? d.summary.settled).count} bills`, onClick: () => { setTab("bills"); setStatus("SETTLED"); } },
-            { key: "rej", label: "Rejected Amount", amount: d.summary.rejected.amount, sub: `${d.summary.rejected.count} bills`, alert: true, onClick: () => { setTab("bills"); setStatus("REJECTED"); } },
+            { key: "rej", label: "Rejected Amount", amount: d.summary.rejected.amount, sub: `${d.summary.rejected.count} bills${d.summary.rejected.partCut?.amount ? ` · incl. part cut ${inr(d.summary.rejected.partCut.amount)}` : ""}`, alert: true, onClick: () => { setTab("bills"); setStatus(d.summary.rejected.partCut?.count ? "" : "REJECTED"); } },
           ] },
           ...(showPetrol && petrol.data ? [{ key: "petrol", title: "Petrol Claim", side: "right" as const, color: "#7C3AED", icon: Fuel, total: petrol.data.summary.odometerAmount, totalLabel: `${petrol.data.summary.odometerDistanceKm} km × ${inr(petrol.data.ratePerKm)}/km`, leaves: [
             { key: "pp", label: "Petrol Claim Pending", amount: petrolBy(["PENDING_VERIFICATION", "CORRECTION_REQUIRED", "INCOMPLETE_TRAVEL"]) + (pa?.HEAD.amount ?? 0) + (pa?.CMD.amount ?? 0), sub: pa && (pa.HEAD.count || pa.CMD.count) ? `With Operation Head ${inr(pa.HEAD.amount)} · with CMD ${inr(pa.CMD.amount)}` : "Waiting Operations verification", onClick: () => setTab("petrol") },
@@ -678,7 +690,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
             // 2026-12-24 (Stage E): CMD-approved petrol, paid from the allocation (cash held / pending release) or as petrol overflow.
             { key: "pv", label: "Petrol from Allocation", amount: ps?.fromAllocation ?? 0, sub: `${pa?.APPROVED.count ?? 0} claim(s) CMD approved`, onClick: () => setTab("petrol") },
             { key: "po", label: "Petrol Overflow", amount: (ps?.overflowWaiting ?? 0) + (ps?.overflowPaid ?? 0), alert: true, sub: ps?.overflowWaiting ? `Waiting CMD release ${inr(ps.overflowWaiting)}` : ps?.overflowPaid ? "Paid to the person" : "Above the allocation", onClick: () => setTab("petrol") },
-            { key: "pr", label: "Petrol Rejected", amount: petrolBy(["REJECTED"]), alert: true, onClick: () => setTab("petrol") },
+            { key: "pr", label: "Petrol Rejected", amount: petrolBy(["REJECTED"]) + petrolCut, sub: petrolCut ? `incl. part cut ${inr(petrolCut)}` : undefined, alert: true, onClick: () => setTab("petrol") },
           ] }] : []),
           ...(showReturns && rs ? [{ key: "return", title: "Return Amount", side: "right" as const, color: "#16A34A", icon: Undo2, total: rs.total.amount, totalLabel: `${rs.total.count} return${rs.total.count === 1 ? "" : "s"} submitted`, leaves: [
             { key: "rp", label: "Pending Return", amount: rs.pending.amount, sub: `${rs.pending.count} · Operations to verify`, onClick: () => setTab("returns") },
@@ -783,7 +795,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
               <BillCard
                 key={b.id}
                 bill={b}
-                onApprove={() => doVerify(b)}
+                onApprove={() => setVerifying(b)}
                 onUnverify={() => unverify.mutate({ id: b.id }, { onError: (e) => toast(errorMessage(e), "error") })}
                 onReject={() => { setReason(""); setRejecting(b); }}
                 onOpen={(file) => setViewing({ billId: b.id, file })}
@@ -803,6 +815,19 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
         loading={move.isPending}
         onConfirm={doMove}
       />
+
+      {verifying && (
+        <ApproveAmountModal
+          title={`Verify ${verifying.billNo}`}
+          description={`${verifying.user.name ?? "In-house staff"} · claimed ${inr(verifying.claimedAmount ?? verifying.amount)}`}
+          claimed={verifying.claimedAmount ?? verifying.amount}
+          current={verifying.amount}
+          confirmLabel="Verify"
+          loading={approve.isPending}
+          onClose={() => setVerifying(null)}
+          onConfirm={(amount, why) => doVerify(verifying, amount, why)}
+        />
+      )}
 
       <Modal
         open={!!rejecting}

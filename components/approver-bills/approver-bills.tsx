@@ -25,6 +25,7 @@ import { useRecceReturns } from "@/lib/api/recceReturns";
 import { PetrolClaimsPanel } from "@/components/project-tracking/petrol-claims";
 import { RecceReturnsPanel } from "@/components/project-tracking/recce-returns";
 import { BillHistory, BillStatus, ClaimBreakdown, TravelModeTag, travelOf, type BillsTab, FileChips, FileViewer, inr, OverflowReleaseModal, OverflowTag } from "@/components/project-tracking/recce-bills";
+import { AmountCut, ApproveAmountModal } from "@/components/project-tracking/approve-amount";
 import { fmtAt } from "@/components/project-tracking/ui";
 
 /**
@@ -39,6 +40,9 @@ const whoOf = (stage: ApproverStage) => (stage === "HEAD" ? "Operation Head" : "
 
 function Tabs({ stage, tab, setTab, projectId }: { stage: ApproverStage; tab: ApproverTab; setTab: (t: ApproverTab) => void; projectId?: string }) {
   const counts = useApproverCounts(stage, projectId);
+  // 2026-12-24: petrol claims waiting for this approver count in Pending too.
+  const petrolWait = useApproverPetrolProjects(true);
+  const pw = (petrolWait.data ?? []).filter((p) => !projectId || p.projectId === projectId).reduce((a, p) => ({ n: a.n + p.count, amt: a.amt + p.amount }), { n: 0, amt: 0 });
   const TABS: { k: ApproverTab; label: string; tone: string }[] = [
     { k: "pending", label: "Pending", tone: "#F97316" },
     { k: "approved", label: "Approved", tone: "#059669" },
@@ -55,6 +59,7 @@ function Tabs({ stage, tab, setTab, projectId }: { stage: ApproverStage; tab: Ap
             style={on ? { background: t.tone } : undefined}>
             {t.label}
             <span className={cn("rounded-full px-2 py-0.5 text-xs tabular-nums", on ? "bg-white/25" : "bg-[#F3F4F6]")}>{c ? `${c.count} · ${inr(c.amount)}` : "…"}</span>
+            {t.k === "pending" && pw.n > 0 && <span className={cn("rounded-full px-2 py-0.5 text-xs tabular-nums", on ? "bg-white/25" : "bg-[#F5F3FF] text-[#7C3AED]")}>Petrol {pw.n} · {inr(pw.amt)}</span>}
           </button>
         );
       })}
@@ -207,19 +212,27 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
   const groups = useMemo(() => {
     const m = new Map<string, ApproverBill[]>();
     for (const b of data ?? []) m.set(b.user.id, [...(m.get(b.user.id) ?? []), b]);
-    // 2026-12-24: people with a petrol claim or a cash return show too, even without a bill in this tab.
-    for (const r of petrolQ.data?.rows ?? []) if (!m.has(r.employee.id)) m.set(r.employee.id, []);
-    for (const r of retQ.data?.returns ?? []) if (!m.has(r.user.id)) m.set(r.user.id, []);
-    return [...m.entries()];
-  }, [data, petrolQ.data, retQ.data]);
+    // 2026-12-24: people with a petrol claim in this tab show too, even without a bill here: pending = waiting for this
+    // approver, approved = passed this approver, rejected = rejected at / after this approver. Cash returns (view only) in Approved.
+    const later = stage === "HEAD" ? ["CMD", "APPROVED"] : ["APPROVED"];
+    const inTab = (r: NonNullable<typeof petrolQ.data>["rows"][number]) => tab === "pending" ? r.approval?.stage === stage
+      : tab === "approved" ? later.includes(r.approval?.stage ?? "") || (r.batches?.length ?? 0) > 0
+      : r.status === "REJECTED" && (r.approval?.rejectedStage === "CMD" || (stage === "HEAD" && r.approval?.rejectedStage === "HEAD"));
+    for (const r of petrolQ.data?.rows ?? []) if (inTab(r) && !m.has(r.employee.id)) m.set(r.employee.id, []);
+    if (tab === "approved") for (const r of retQ.data?.returns ?? []) if (!m.has(r.user.id)) m.set(r.user.id, []);
+    // People with petrol waiting for this approver first.
+    const waits = (uid: string) => (petrolQ.data?.rows ?? []).some((r) => r.employee.id === uid && r.approval?.stage === stage);
+    return [...m.entries()].sort((x, y) => Number(waits(y[0])) - Number(waits(x[0])));
+  }, [data, petrolQ.data, retQ.data, tab, stage]);
   const nameOf = (uid: string) => (data ?? []).find((b) => b.user.id === uid)?.user.name ?? petrolQ.data?.rows.find((r) => r.employee.id === uid)?.employee.name ?? retQ.data?.returns.find((r) => r.user.id === uid)?.user.name ?? "In-house staff";
   const personOf = (id: string): ApproverPerson | undefined => project.data?.people.find((p) => p.id === id);
   const reasonOk = reason.trim().length >= REASON_MIN;
 
   const done = (msg: string) => { toast(msg); setApproving(null); setRejecting(null); setReason(""); };
-  const doApprove = () => approving && decide.mutate(
-    { id: approving.id, expectedVersion: approving.currentVersion, decision: "APPROVE" },
-    { onSuccess: (b) => done(stage === "HEAD" ? `${b.billNo} approved; sent to CMD.` : `${b.billNo} approved; ${inr(b.amount)} settled.`), onError: (e) => toast(errorMessage(e), "error") },
+  // 2026-12-24 part approval: the Head / CMD may change the amount (up to the claimed amount, reason required).
+  const doApprove = (amount?: number, why?: string) => approving && decide.mutate(
+    { id: approving.id, expectedVersion: approving.currentVersion, decision: "APPROVE", ...(amount != null ? { amount, reason: why } : {}) },
+    { onSuccess: (b) => done(`${stage === "HEAD" ? `${b.billNo} approved; sent to CMD` : `${b.billNo} approved; ${inr(b.amount)} settled`}${b.cutAmount ? ` · ${inr(b.cutAmount)} rejected` : ""}.`), onError: (e) => toast(errorMessage(e), "error") },
   );
   const doReject = () => rejecting && reasonOk && decide.mutate(
     { id: rejecting.id, expectedVersion: rejecting.currentVersion, decision: "REJECT", reason: reason.trim() },
@@ -267,7 +280,8 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
               const showPetrol = travel.bike || pRows.some((r) => r.status !== "NOT_APPLICABLE");
               const retCount = (retQ.data?.returns ?? []).filter((r) => r.user.id === uid).length;
               const waiting = pRows.filter((r) => r.approval?.stage === stage).length;
-              const want = views[uid] ?? "bills";
+              // 2026-12-24: petrol waiting for this approver opens the Petrol Claim tab by itself (until another tab is picked).
+              const want = views[uid] ?? (waiting > 0 ? "petrol" : "bills");
               const view: BillsTab = (want === "petrol" && !showPetrol) || (want === "returns" && !retCount) ? "bills" : want;
               return (
                 <section key={uid} className="overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
@@ -278,7 +292,12 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
                         <span className="flex flex-wrap items-center gap-2">
                           <b className="text-navy">{nameOf(uid)}</b>
                           {pRows.length > 0 && <TravelModeTag t={travel} small />}
-                          {waiting > 0 && <span className="mt-1 rounded-full bg-[#FFF7ED] px-2 py-0.5 text-[10px] font-semibold text-[#C2410C]">Petrol waiting ({waiting})</span>}
+                          {waiting > 0 && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F97316] px-2.5 py-1 text-xs font-bold text-white shadow-sm ring-2 ring-[#FED7AA]">
+                              <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75 motion-reduce:animate-none" /><span className="relative inline-flex size-2 rounded-full bg-white" /></span>
+                              Petrol waiting ({waiting})
+                            </span>
+                          )}
                         </span>
                         <span className="block text-xs text-[#6B7280]">{p?.employeeId ? `Employee ID ${p.employeeId} · ` : ""}{bills.length} bill{bills.length === 1 ? "" : "s"} · {inr(sum(bills))}</span>
                       </span>
@@ -304,7 +323,7 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
                       {([["Approved allowance", p.approved, "#102449"], ["Released (issued)", p.issued, "#2563EB"], ["Pending release", p.pendingRelease ?? 0, "#0D9488"], ["Cleared by bills", p.settled, "#059669"], ["Returned", p.returned, "#6B7280"], ["Balance to clear", p.outstanding, "#DC2626"], ["Overflow waiting", (p.overflow?.waiting ?? 0) + (p.overflow?.adjustPending ?? 0), "#B45309"], ["Paid overflow", p.overflow?.paid ?? 0, "#047857", p.overflow?.payApproved ? `Approved, waiting release ${inr(p.overflow.payApproved)}` : undefined],
                         // 2026-12-24 (Stage E): CMD-approved petrol: paid from the allocation, and above it (petrol overflow).
                         ...(p.petrol && (p.petrol.within + p.petrol.adjust + p.petrol.pay) > 0 ? [["Petrol from allocation", p.petrol.within + p.petrol.adjust, "#7C3AED", p.petrol.adjust ? `Of it ${inr(p.petrol.adjust)} with the pending release` : "From cash in hand"], ["Petrol overflow", p.petrol.pay, "#DC2626", p.petrol.pay ? (p.petrol.paid >= p.petrol.pay ? "Paid to the person" : "Waiting CMD release") : undefined]] : []),
-                        ...(p.summary ? [["Submitted bills", p.summary.submittedBillsAmount, "#B45309", `${p.summary.submittedBillsCount} bill${p.summary.submittedBillsCount === 1 ? "" : "s"}`], ["Approved amount", p.summary.approved.amount, "#16A34A", `${p.summary.approved.count} bill${p.summary.approved.count === 1 ? "" : "s"}`], ["Overflow amount", p.excessAmount ?? 0, "#DC2626", p.excessAmount == null ? "Not available" : undefined], ["Rejected amount", p.summary.rejected.amount, "#DC2626", `${p.summary.rejected.count} bill${p.summary.rejected.count === 1 ? "" : "s"}`]] : [])] as [string, number, string, string?][]).map(([k, v, c, sub]) => (
+                        ...(p.summary ? [["Submitted bills", p.summary.submittedBillsAmount, "#B45309", `${p.summary.submittedBillsCount} bill${p.summary.submittedBillsCount === 1 ? "" : "s"}`], ["Approved amount", p.summary.approved.amount, "#16A34A", `${p.summary.approved.count} bill${p.summary.approved.count === 1 ? "" : "s"}`], ["Overflow amount", p.excessAmount ?? 0, "#DC2626", p.excessAmount == null ? "Not available" : undefined], ["Rejected amount", p.summary.rejected.amount, "#DC2626", `${p.summary.rejected.count} bill${p.summary.rejected.count === 1 ? "" : "s"}${p.summary.rejected.partCut?.amount ? ` · incl. part cut ${inr(p.summary.rejected.partCut.amount)}` : ""}`]] : [])] as [string, number, string, string?][]).map(([k, v, c, sub]) => (
                         <div key={k} className="rounded-xl bg-[#F4F7FC] px-3 py-2"><p className="text-[#6B7280]">{k}</p><p className="text-sm font-bold tabular-nums" style={{ color: c }}>{inr(v)}</p>{sub && <p className="text-[11px] text-[#6B7280]">{sub}</p>}</div>
                       ))}
                       {/* 2026-12-24: pending petrol in one line — cash in hand first, then pending release, the rest is to pay (preview; backend splits at CMD approval). */}
@@ -368,15 +387,18 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
           </div>
         )}
 
-      <ConfirmDialog
-        open={!!approving}
-        onOpenChange={(o) => !o && !decide.isPending && setApproving(null)}
-        title="Approve this bill?"
-        description={approving ? `${approving.billNo} · ${approving.user.name ?? "In-house staff"} · ${inr(approving.amount)}` : undefined}
-        confirmLabel={stage === "HEAD" ? "Approve & send to CMD" : "Approve & settle"}
-        loading={decide.isPending}
-        onConfirm={doApprove}
-      />
+      {approving && (
+        <ApproveAmountModal
+          title="Approve this bill?"
+          description={`${approving.billNo} · ${approving.user.name ?? "In-house staff"}`}
+          claimed={approving.claimedAmount ?? approving.amount}
+          current={approving.amount}
+          confirmLabel={stage === "HEAD" ? "Approve & send to CMD" : "Approve & settle"}
+          loading={decide.isPending}
+          onClose={() => setApproving(null)}
+          onConfirm={(amount, why) => doApprove(amount, why)}
+        />
+      )}
       <ConfirmDialog
         open={!!bulkList}
         onOpenChange={(o) => !o && !bulk.isPending && setBulkList(null)}
@@ -434,6 +456,7 @@ function BillRow({ bill, canAct, ticked, onTick, onApprove, onReject, onOpen }: 
           {bill.description ? <p className="whitespace-pre-wrap text-sm text-[#111827]">{bill.description}</p> : <p className="text-sm italic text-[#9CA3AF]">No description</p>}
           <FileChips bill={bill} files={[...bill.files, ...bill.voice]} onOpen={onOpen} />
           {bill.overflow && <OverflowTag o={bill.overflow} />}
+          {bill.status !== "REJECTED" && <AmountCut claimed={bill.claimedAmount} approved={bill.amount} />}
           <p className="text-xs text-[#6B7280]">
             {bill.opsApproval && <>Operations: {bill.opsApproval.by ?? "-"} ({fmtAt(bill.opsApproval.at)})</>}
             {bill.headApproval && <> · Operation Head: {bill.headApproval.by ?? "-"} ({fmtAt(bill.headApproval.at)})</>}
@@ -446,7 +469,10 @@ function BillRow({ bill, canAct, ticked, onTick, onApprove, onReject, onOpen }: 
           )}
         </div>
         <div className="flex shrink-0 flex-row items-center gap-2 md:flex-col md:items-end">
-          <p className="text-xl font-bold tabular-nums text-[#111827]">{inr(bill.amount)}</p>
+          <p className="text-right">
+            {bill.claimedAmount != null && bill.claimedAmount > bill.amount && <s className="block text-sm tabular-nums text-[#9CA3AF]">{inr(bill.claimedAmount)}</s>}
+            <span className="text-xl font-bold tabular-nums text-[#111827]">{inr(bill.amount)}</span>
+          </p>
           {canAct && (
             <div className="flex gap-2">
               <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" onClick={onReject}>
