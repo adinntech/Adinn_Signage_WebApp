@@ -3,13 +3,16 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { edgeZone } from "@/lib/map-scroll-zones";
 import { GOOGLE_BROWSER_KEY, loadGoogleMaps, PIN_PATH } from "@/components/allocation/google-map-view";
-import { routeMarkerPoints, segmentsOf, splitRuns, undrawnPoints } from "@/lib/tracking-playback";
+import { routeMarkerPoints, segmentsOf, splitRuns, undrawnPoints, type RunLook } from "@/lib/tracking-playback";
 import { lineIcons } from "@/lib/route-replay";
 import { clusterWithAreas, pointLines, type RecordedCluster, type RecordedPoint } from "@/lib/recorded-points";
 import { ACCURACY_CIRCLE_STYLE, accuracyCircleRadius, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
 
 /** Road route still being generated (provisional): amber, dashed. */
 export const PENDING_ROUTE_COLOR = "#F59E0B";
+/** Progressive road route looks (lib/route-confirmation.ts): provisional = blue dashed, uncertain = grey dashed. */
+export const PROVISIONAL_ROUTE_COLOR = "#2563EB";
+export const UNCERTAIN_ROUTE_COLOR = "#9CA3AF";
 
 /**
  * The Project Live Tracking map. One map instance for the whole screen: it is created once, markers and the route line are updated in
@@ -230,7 +233,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       seen.add(r.id);
       const sel = r.id === selectedRouteId;
       const last = r.points[r.points.length - 1];
-      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { pending?: boolean }).pending ? 1 : 0), 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}|${!!r.numbered}|${!!r.arrows}|${r.endTone ?? ""}|${r.startTitle ?? ""}|${r.endTitle ?? ""}|${recorded.length > 0}`;
+      const sig = `${r.color}|${r.colorKey ?? ""}|${r.dashed}|${sel}|${faded}|${r.points.length}|${r.points.reduce((n, p) => n + ((p as { sampled?: boolean }).sampled ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { break?: boolean }).break ? 1 : 0), 0)}|${r.points.reduce((n, p) => n + ((p as { pending?: boolean }).pending ? 1 : 0), 0)}|${r.points.reduce((n, p) => { const f = p as { provisional?: boolean; uncertain?: boolean; recorded?: boolean; sparse?: boolean }; return n + (f.provisional ? 1 : 0) + (f.uncertain ? 1000 : 0) + (f.recorded ? 1_000_000 : 0) + (f.sparse ? 1_000_000_000 : 0); }, 0)}|${last ? `${key(last.lat)},${key(last.lng)},${last.at}` : ""}|${r.start ? key(r.start.lat) : ""}|${r.end ? key(r.end.lat) : ""}|${!!r.hideSampled}|${r.pointMarkers !== false}|${!!r.numbered}|${!!r.arrows}|${r.endTone ?? ""}|${r.startTitle ?? ""}|${r.endTitle ?? ""}|${recorded.length > 0}`;
       const cur = multi.current.get(r.id);
       if (cur?.sig === sig) continue;
       cur?.objs.forEach((o) => o.setMap(null));
@@ -238,12 +241,16 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       for (const seg of segmentsOf(r.points, gapMs)) {
         if (seg.length < 2) continue;
         // A run of segments with the same day colour and the same kind; a pair the road service could not resolve (`sampled`) is dashed.
-        const line = (pts: typeof seg, runColor: string, sampled: boolean, pending = false) => {
-          // Dashed for Live Track (the caller sets it) and for a PENDING road route (amber, provisional); confirmed road / cleaned / unmatched are solid.
-          const dashed = !!r.dashed || pending;
-          const color = pending ? PENDING_ROUTE_COLOR : runColor;
-          const icons = lineIcons({ dashed, arrows: !!r.arrows && !sampled && !pending, faded, arrowPath: google.maps.SymbolPath.FORWARD_CLOSED_ARROW });
-          const pl = new google.maps.Polyline({ map, path: pts.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: color, strokeOpacity: dashed ? 0 : faded ? 0.25 : 0.9, strokeWeight: r.arrows && !sampled && !pending ? 5 : sel ? 6 : 4, clickable: true, zIndex: sel ? 8 : 5, ...(icons.length ? { icons: icons as unknown as google.maps.IconSequence[] } : {}) });
+        const line = (pts: typeof seg, runColor: string, sampled: boolean, pending = false, look: RunLook = "") => {
+          // Dashed: the caller's route flag, a PENDING road route (amber), a provisional pair (blue) and an uncertain pair (grey).
+          // Solid: road-aligned road / cleaned GPS; lighter solid: suggested road (sparse GPS, LOW); thin: recorded line not loaded yet.
+          const dashed = !!r.dashed || pending || look === "provisional" || look === "uncertain";
+          const color = pending ? PENDING_ROUTE_COLOR : look === "provisional" ? PROVISIONAL_ROUTE_COLOR : look === "uncertain" ? UNCERTAIN_ROUTE_COLOR : runColor;
+          const arrows = !!r.arrows && !sampled && !pending && look === "";
+          const icons = lineIcons({ dashed, arrows, faded, arrowPath: google.maps.SymbolPath.FORWARD_CLOSED_ARROW });
+          const opacity = dashed ? 0 : faded ? 0.25 : look === "sparse" ? 0.45 : look === "recorded" ? 0.7 : 0.9;
+          const weight = look === "recorded" ? 2.5 : arrows ? 5 : sel ? 6 : 4;
+          const pl = new google.maps.Polyline({ map, path: pts.map((p) => ({ lat: p.lat, lng: p.lng })), strokeColor: color, strokeOpacity: opacity, strokeWeight: weight, clickable: true, zIndex: look === "provisional" ? 7 : sel ? 8 : 5, ...(icons.length ? { icons: icons as unknown as google.maps.IconSequence[] } : {}) });
           // Click -> the nearer drawn piece (two consecutive vertices): its middle time lies inside exactly one recorded pair.
           pl.addListener("click", (e: google.maps.PolyMouseEvent) => {
             const cb = pickSegRef.current;
@@ -263,7 +270,7 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
           });
           objs.push(pl);
         };
-        for (const run of splitRuns(seg as (typeof seg[number] & { sampled?: boolean; break?: boolean; pending?: boolean })[], (at) => (r.colorOf ? r.colorOf(at) : r.color), !!r.hideSampled)) line(run.pts, run.color, run.sampled, run.pending);
+        for (const run of splitRuns(seg as (typeof seg[number] & { sampled?: boolean; break?: boolean; pending?: boolean; provisional?: boolean; uncertain?: boolean; recorded?: boolean; sparse?: boolean })[], (at) => (r.colorOf ? r.colorOf(at) : r.color), !!r.hideSampled)) line(run.pts, run.color, run.sampled, run.pending, run.look);
       }
       const end = (p: { lat: number; lng: number }, text: string) => new google.maps.Marker({ map, position: p, zIndex: 45, clickable: false, title: text === "S" ? (r.startTitle ?? `${r.label} · Start`) : (r.endTitle ?? `${r.label} · End`), icon: text === "S" ? START_ICON() : END_ICON(r.endTone ?? "stop") });
       // A recorded point with no line through it (alone between GPS gaps) still gets a small dot, so no accepted point is invisible.

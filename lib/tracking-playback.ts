@@ -183,7 +183,13 @@ export interface RoadSeg { fromAt: string; toAt: string; kind: "ROAD" | "UNRESOL
 export const ROAD_JOIN_M = 2;
 /** A drawn vertex: `estimated` = provider road geometry, `sampled` = the straight chord ENDING here is sampled GPS, `break` = no line from the previous vertex. */
 /** `pending` (Phase 2) = a recorded pair whose road route is still being generated: drawn amber dashed, never as a road and never hidden. */
-export type DrawnFlags = { endAt?: string; estimated?: true; sampled?: true; break?: true; pending?: true };
+/**
+ * Progressive road route looks (lib/route-confirmation.ts), each on the END point of its pair: `provisional` (newest points of a running
+ * session, blue dashed), `uncertain` (grey dashed), `recorded` (not loaded: thin recorded line); `sparse` on SUGGESTED road vertices.
+ */
+export type DrawnFlags = { endAt?: string; estimated?: true; sampled?: true; break?: true; pending?: true; provisional?: true; uncertain?: true; recorded?: true; sparse?: true };
+export type RunLook = "" | "provisional" | "uncertain" | "recorded" | "sparse";
+const lookOf = (p: { provisional?: boolean; uncertain?: boolean; recorded?: boolean; sparse?: boolean }): RunLook => (p.provisional ? "provisional" : p.uncertain ? "uncertain" : p.recorded ? "recorded" : p.sparse ? "sparse" : "");
 
 /**
  * The line drawn in the Estimated Road Route view. Only ACCEPTED provider geometry is drawn solid, exactly as returned (first to last
@@ -306,17 +312,17 @@ export function segmentsOf<P extends { at: string }>(points: P[], gapMs: number)
  * With `hideSampled`, a sampled chord is left out and ENDS the polyline (the next starts at its far end): roads on either side are never joined.
  * A vertex with `break` (independently snapped leg, idle pair, start of a chord) also starts a new polyline: nothing is drawn up to it.
  */
-export function splitRuns<P extends { at: string; endAt?: string; sampled?: boolean; break?: boolean; pending?: boolean }>(seg: P[], colorAt: (at: string) => string, hideSampled: boolean) {
-  const out: { pts: P[]; color: string; sampled: boolean; pending: boolean }[] = [];
+export function splitRuns<P extends { at: string; endAt?: string; sampled?: boolean; break?: boolean; pending?: boolean; provisional?: boolean; uncertain?: boolean; recorded?: boolean; sparse?: boolean }>(seg: P[], colorAt: (at: string) => string, hideSampled: boolean) {
+  const out: { pts: P[]; color: string; sampled: boolean; pending: boolean; look: RunLook }[] = [];
   if (seg.length < 2) return out;
-  const styleOf = (p: P) => ({ col: colorAt(p.endAt ?? p.at), sampled: !!p.sampled, pending: !!p.pending });
-  const push = (pts: P[], st: ReturnType<typeof styleOf>) => out.push({ pts, color: st.col, sampled: st.sampled, pending: st.pending });
+  const styleOf = (p: P) => ({ col: colorAt(p.endAt ?? p.at), sampled: !!p.sampled, pending: !!p.pending, look: lookOf(p) });
+  const push = (pts: P[], st: ReturnType<typeof styleOf>) => out.push({ pts, color: st.col, sampled: st.sampled, pending: st.pending, look: st.look });
   let cur = [seg[0]!];
   let st = styleOf(seg[1]!);
   for (let i = 1; i < seg.length; i++) {
     const c = styleOf(seg[i]!);
     if (seg[i]!.break || (hideSampled && c.sampled)) { if (cur.length > 1) push(cur, st); cur = [seg[i]!]; st = i + 1 < seg.length ? styleOf(seg[i + 1]!) : c; continue; }
-    if (c.col !== st.col || c.sampled !== st.sampled || c.pending !== st.pending) { push(cur, st); cur = [seg[i - 1]!]; st = c; }
+    if (c.col !== st.col || c.sampled !== st.sampled || c.pending !== st.pending || c.look !== st.look) { push(cur, st); cur = [seg[i - 1]!]; st = c; }
     cur.push(seg[i]!);
   }
   if (cur.length > 1) push(cur, st);

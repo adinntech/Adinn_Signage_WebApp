@@ -3,6 +3,7 @@ import { useCallback, useMemo } from "react";
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiBlob, saveBlob } from "@/lib/api";
 import { answersScope, loadRoads, planTotals, ROAD_MAX_SESSIONS, ROAD_READ_OPTIONS, roadKey, type RoadPlan } from "@/lib/road-scope";
+import { loadRange, mergeRoadAnswers } from "@/lib/route-confirmation";
 import { qs } from "./common";
 import { isOpen, type CaptureRequestView } from "@/lib/capture-status";
 import type { RouteRequestView } from "@/lib/route-state";
@@ -109,7 +110,14 @@ export interface SessionRoute {
 export interface StationaryEpisode {
   id: string; seq: number; center: { lat: number; lng: number }; anchor: { lat: number; lng: number };
   from: string; to: string; durationMs: number; points: number; outliers: number; accuracyM: { min: number; max: number }; radiusM: number; maxSpreadM: number;
+  /** Additive (tracking config v2 rollout): place of the stay, decided on the server. Absent on older servers, null = no known place. */
+  place?: StayPlace | null;
 }
+/** ADINN Factory / Head Office (fixed 50 m zones), an assigned shop (50 m, GPS/MANUAL coordinates only) or several shops in range. */
+export type StayPlace =
+  | { kind: "FACTORY" | "HEAD_OFFICE"; id: string; name: string; distanceM: number }
+  | { kind: "SHOP"; siteId: string; name: string; code: string | null; distanceM: number; basis: "GEOFENCE" | "APP_OPEN" }
+  | { kind: "AMBIGUOUS"; candidates: number };
 export type TimelineInterval =
   | { kind: "STATIONARY"; from: string; to: string; durationMs: number; episodeId: string }
   | { kind: "TRAVEL"; from: string; to: string; durationMs: number; startAt: { lat: number; lng: number }; endAt: { lat: number; lng: number }; distanceM: number; points: number; legs: { toAt: string; m: number }[] }
@@ -140,6 +148,11 @@ export interface RoadSegment {
   /** Phase 2 (older servers: absent). CONFIRMED = solid road; PENDING = amber dashed provisional; FAILED / UNAVAILABLE = a gap; STATIONARY = no line. */
   state?: "CONFIRMED" | "PENDING" | "FAILED" | "UNAVAILABLE" | "STATIONARY";
   segmentId?: string;
+  /** Progressive Load (confirmed=1): Road-aligned (dense GPS) / Suggested (sparse GPS, LOW) / Uncertain / Not loaded. Older servers: absent. */
+  routeClass?: "ROAD_ALIGNED" | "SUGGESTED" | "UNCERTAIN" | "NOT_LOADED" | null;
+  support?: "DENSE" | "SPARSE" | null;
+  /** Classified from a stored permanent outcome of the same endpoints (no request was sent for it). */
+  cached?: boolean;
 }
 /** Estimated road route (presentation only, server-side road service; disabled = `enabled:false`). Never used for money. */
 export interface SessionRoadRoute {
@@ -153,6 +166,9 @@ export interface SessionRoadRoute {
   issue: string | null;
   /** Phase 2 metadata of the build that produced this answer (older servers: absent). `coveredTo` = last recorded point it used. */
   routeState?: { requestId: string; status: "COMPLETED" | "FAILED"; failureReason: string | null; retryCount: number; coveredTo: string | null; builtAt?: string | null };
+  /** Progressive Load answer (confirmed=1). `mock` = the server's MOCK provider (local testing only). */
+  confirmed?: boolean; mock?: boolean;
+  confirmation?: { buffer: number; ended: boolean; confirmedTo: string | null; provisionalFrom: string | null; points: number; eligiblePairs: number; eligibleAfterRange: number; remaining: number };
 }
 /** REST recovery of the road-route generation state (metadata only). */
 export interface RoadRouteStateAnswer {
@@ -199,7 +215,8 @@ export const ROAD_DISCLOSURE = "This route is reconstructed between recorded GPS
  */
 export function useRoadScope(projectId: string, visible: string[], targets: { id: string; stamp: string }[], day: string | null, active: boolean, cap: number = ROAD_MAX_SESSIONS) {
   const qc = useQueryClient();
-  const fetcher = useCallback((id: string, d: string | null) => api<SessionRoadRoute>(`${B(projectId)}/sessions/${id}/road-route${qs({ day: d })}`), [projectId]);
+  // Always the progressive Load (confirmed=1): only eligible pairs are routed; the provisional tail of a running session is never sent.
+  const fetcher = useCallback((id: string, d: string | null, range?: { fromAt: string; toAt: string }) => { const r = range ?? loadRange(d); return api<SessionRoadRoute>(`${B(projectId)}/sessions/${id}/road-route${qs({ day: d, confirmed: "1", fromAt: r.fromAt, toAt: r.toAt })}`); }, [projectId]);
   const answers = useQueries({ queries: visible.map((id) => ({ ...ROAD_READ_OPTIONS, queryKey: roadKey(projectId, id, day), queryFn: () => fetcher(id, day) })) });
   const stamp = answers.map((a) => `${a.dataUpdatedAt}:${a.fetchStatus}:${a.status}`).join(",");
   const ids = visible.join(",");
@@ -233,6 +250,21 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
     for (const id of ids) { const r = qc.getQueryData<SessionRoadRoute>(roadKey(projectId, id, day)); if (r && r.enabled && answersScope(r, id, day)) answers.set(id, r); }
     return { ids, failed, loaded: [...answers.keys()], answers };
   };
+  /**
+   * "Load again (N new pairs)": for each session, only the pairs from `fromAt` on are asked (the server routes eligible pairs whose END is
+   * after it) and the answer is merged into the one already in this page. Explicit button only.
+   */
+  const loadNew = async (fromById: Map<string, string>) => {
+    const ids = [...fromById.keys()].slice(0, ROAD_MAX_SESSIONS);
+    const rs = await Promise.allSettled(ids.map(async (id) => {
+      const fresh = await fetcher(id, day, { fromAt: new Date(new Date(fromById.get(id)!).getTime() - 1).toISOString(), toAt: loadRange(day).toAt });
+      if (!answersScope(fresh, id, day)) throw new Error("The server answered for another selection.");
+      qc.setQueryData<SessionRoadRoute>(roadKey(projectId, id, day), (old) => mergeRoadAnswers(old && answersScope(old, id, day) ? old : null, fresh));
+      return id;
+    }));
+    void qc.invalidateQueries({ queryKey: [KEY, "road-plan"] });
+    return { loaded: rs.flatMap((r) => (r.status === "fulfilled" ? [r.value] : [])), failed: rs.filter((r) => r.status === "rejected").length };
+  };
   /** Fresh road route for these sessions only (Phase 2: a new outstanding segment arrived). The same running request is shared. */
   const reload = async (ids: string[]) => {
     const failed = await loadRoads(qc, projectId, ids.slice(0, ROAD_MAX_SESSIONS), day, fetcher, true);
@@ -241,7 +273,7 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
   };
   const targetIds = new Set(asked.map((t) => t.id));
   return {
-    data, whole, load, reload, stamp,
+    data, whole, load, loadNew, reload, stamp,
     loading: answers.some((a, i) => a.isFetching && targetIds.has(visible[i]!)),
     failed: answers.some((a, i) => a.isError && targetIds.has(visible[i]!)),
     /** The server has road estimation switched off. */
@@ -350,7 +382,7 @@ export interface OverallRoute {
   filters: { personId: string | null; type: string | null; status: string | null; from: string | null; to: string | null };
   generatedAt: string;
   /** Additive (Phase 3d): which route features the server runs. Older servers: absent. */
-  routing?: { roadRouteEnabled: boolean; routeJobsEnabled: boolean };
+  routing?: { roadRouteEnabled: boolean; routeJobsEnabled: boolean; roadProvider?: "GOOGLE_ROUTES" | "MOCK" | null; confirmBuffer?: number };
   totals: { sessions: number; persons: number; combinedApplicableMs: number; combinedFullMs: number; distanceM: number; stationaryMs: number };
   truncated: boolean; maxSessions: number;
   sessions: OverallSession[];
@@ -397,3 +429,32 @@ export interface AutoEndHistory { from: string; to: string; timezone: string; au
 export interface AutoEndFilters { from?: string; to?: string; projectId?: string; personId?: string; page?: number; limit?: number }
 export const useAutoEndHistory = (f: AutoEndFilters, enabled = true) =>
   useQuery({ queryKey: [KEY, "auto-end-history", f], queryFn: () => api<AutoEndHistory>(`/recce-review/tracking/auto-end-history${qs(f)}`), enabled, placeholderData: keepPreviousData });
+
+/* ---------------------------------- Project travel distance + session KPIs (read only, no coordinates) ---------------------------------- */
+export interface AnalyticsSession {
+  id: string; ref: string; status: "ACTIVE" | "ENDED"; endKind: string | null; endGroup: "MANUAL" | "AUTO" | "FORCE" | "COMPLETE" | null;
+  startedAt: string; endedAt: string | null; durationMs: number;
+  /** Recorded GPS distance (straight legs between accepted points, gaps over 30 min not counted). null = unavailable, never 0. */
+  recordedM: number | null; roadEstimatedM: number | null;
+  points: number; excluded: number; legs: number; sparseLegs: number; gaps: number; lowAccuracyLegs: number; highAccuracyLegs: number;
+  confidence: "DENSE" | "MIXED" | "SPARSE" | "NONE"; availability: "MEASURED" | "PARTIAL" | "SINGLE_POINT" | "NO_GPS";
+  health: TrackingHealth; lastFixAt: string | null;
+}
+interface AnalyticsTotals { recordedM: number | null; sessions: number; active: number; ended: number; withoutDistance: number; sparseLegs: number; gaps: number; lowAccuracyLegs: number }
+export interface AnalyticsPerson extends AnalyticsTotals { id: string; name: string; type: "IN_HOUSE" | "VENDOR"; login: string | null; vendorId: string | null; vendorName: string | null; sessionsList: AnalyticsSession[] }
+export interface AnalyticsVendor extends AnalyticsTotals { vendorId: string | null; name: string; logins: AnalyticsPerson[] }
+export interface SessionAnalytics {
+  project: { id: string; code: string; name: string }; generatedAt: string; truncated: boolean; maxSessions: number;
+  rules: { gapMinutes: number; sparseSeconds: number; sparseMetres: number; maxAccuracyM: number; lowAccuracyM: number; highAccuracyM: number; roadEstimate: string };
+  summary: { recordedM: number | null; inHouseM: number | null; vendorM: number | null; sessionsWithoutDistance: number; sparseLegs: number; gaps: number; lowAccuracyLegs: number; partialSessions: number;
+    activePersons: number; activeInHouse: number; activeVendor: number; activeSessions: number;
+    ended: number; endedManual: number; endedComplete: number; endedAuto: number; endedForce: number; endedInHouse: number; endedVendor: number;
+    total: number; totalInHouse: number; totalVendor: number };
+  inHouse: AnalyticsPerson[]; vendors: AnalyticsVendor[];
+}
+/** Same filters as the session list (paging ignored). Refreshed with the list (30 s); never calls the road service. */
+export const useSessionAnalytics = (projectId: string | null, f: SessionFilters) => {
+  const { page: _p, limit: _l, ...rest } = f;
+  void _p; void _l;
+  return useQuery({ queryKey: [KEY, "analytics", projectId, rest], queryFn: () => api<SessionAnalytics>(`${B(projectId!)}/sessions/analytics${qs(rest)}`), enabled: !!projectId, placeholderData: keepPreviousData, refetchInterval: 30_000 });
+};
