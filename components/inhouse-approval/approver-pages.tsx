@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { useApprovalSummary, type QueueTab } from "@/lib/api/planApproval";
 import { cn } from "@/lib/utils";
+import { InhouseMailHistory } from "@/components/inhouse-allowance/mail-history";
 import { ApprovalDetail } from "./approval-detail";
 import { ApprovalQueue, TAB_TITLE } from "./approval-queue";
 import { approverBase } from "./approver-dashboard";
@@ -15,11 +16,13 @@ const BADGE: Record<QueueTab, string> = { pending: "bg-approval text-white", cmd
 export function ApproverQueuePage({ stage }: { stage: "HEAD" | "CMD" }) {
   const { tab } = useParams<{ tab: string }>();
   const summary = useApprovalSummary();
-  if (!TABS.includes(tab as QueueTab)) notFound();
   const base = approverBase(stage);
+  // 2026-12-24: CMD only: the allowance mails sent to Accounts after the approvals.
+  const mails = stage === "CMD" && tab === "mails";
+  if (!mails && !TABS.includes(tab as QueueTab)) notFound();
   // CMD works only on what the Operation Head already approved: no Head-pending section.
   const order = stage === "CMD" ? (["cmd", "approved", "rejected"] as QueueTab[]) : TABS;
-  if (!order.includes(tab as QueueTab)) notFound();
+  if (!mails && !order.includes(tab as QueueTab)) notFound();
   return (
     <div className="mx-auto max-w-7xl space-y-4">
       <h1 className="text-xl font-bold text-navy">Recce allocation approvals</h1>
@@ -33,8 +36,11 @@ export function ApproverQueuePage({ stage }: { stage: "HEAD" | "CMD" }) {
             </Link>
           );
         })}
+        {stage === "CMD" && (
+          <Link href={`${base}/approvals/mails`} aria-current={mails ? "page" : undefined} className={cn("inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-semibold", mails ? "border-royal bg-[#eef4ff] text-royal" : "border-border text-muted-foreground hover:text-navy")}>Mail history</Link>
+        )}
       </nav>
-      <ApprovalQueue tab={tab as QueueTab} detailHref={(id) => `${base}/projects/${id}`} />
+      {mails ? <InhouseMailHistory source="CMD_APPROVAL" /> : <ApprovalQueue tab={tab as QueueTab} detailHref={(id) => `${base}/projects/${id}`} />}
     </div>
   );
 }

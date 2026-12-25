@@ -422,7 +422,7 @@ export function OverflowReleaseModal({ projectId, rows, onClose }: { projectId: 
   const release = useReleaseOverflow();
   const [confirm, setConfirm] = useState<OverflowPayout | null>(null);
   const go = () => confirm && release.mutate({ projectId, userId: confirm.userId }, {
-    onSuccess: (r) => { toast(`Overflow ${inr(r.released)} released to ${confirm.name ?? "the person"} (${r.bills.join(", ")}).`); setConfirm(null); if (rows.length <= 1) onClose(); },
+    onSuccess: (r) => { toast(`Overflow ${inr(r.released)} released to ${confirm.name ?? "the person"} (${r.bills.join(", ")}).${r.mail.sent ? ` Mail sent to Accounts (${r.mail.requestId}).` : ` Mail to Accounts failed${r.mail.error ? `: ${r.mail.error}` : ""}. Resend it from Mail history.`}`, r.mail.sent ? undefined : "error"); setConfirm(null); if (rows.length <= 1) onClose(); },
     onError: (e) => { toast(errorMessage(e), "error"); setConfirm(null); },
   });
   const line = (label: string, v: number, strong?: boolean, color?: string) => (

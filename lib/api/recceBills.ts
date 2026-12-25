@@ -192,8 +192,8 @@ export function useUnverifyBill() {
 export function useReleaseOverflow() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: { projectId: string; userId: string }) => api<{ released: number; bills: string[]; mail: { sent: number; pending?: boolean } }>("/cost/recce-bills/overflow/release", { method: "POST", body: JSON.stringify(b) }),
-    onSettled: () => qc.invalidateQueries({ queryKey: [KEY] }),
+    mutationFn: (b: { projectId: string; userId: string }) => api<{ released: number; bills: string[]; mail: { sent: number; requestId?: string; error?: string } }>("/cost/recce-bills/overflow/release", { method: "POST", body: JSON.stringify(b) }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: [KEY] }); qc.invalidateQueries({ queryKey: ["inhouse-mails"] }); },
   });
 }
 

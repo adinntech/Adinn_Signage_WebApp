@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { InhouseMailHistory } from "@/components/inhouse-allowance/mail-history";
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Eye, FileText, Fuel, History, ReceiptIndianRupee, Undo2, RotateCcw, Search, UserRound, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -428,6 +429,8 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
         <p className="mt-1 text-xs text-[#6B7280]">At least {REASON_MIN} characters · {reason.length}/{REASON_MAX}</p>
       </Modal>
       {viewing && <FileViewer billId={viewing.billId} file={viewing.file} fetcher={fetchApproverBillFile} onClose={() => setViewing(null)} />}
+      {/* 2026-12-24: CMD: the overflow release mails of this project (sent / failed, resend). */}
+      {stage === "CMD" && <InhouseMailHistory source="OVERFLOW_RELEASE" projectId={projectId} title="Mail history · overflow release" />}
     </div>
   );
 }
