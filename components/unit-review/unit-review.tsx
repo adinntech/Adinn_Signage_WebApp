@@ -160,7 +160,7 @@ function UnitDetail({ w, board, unit, actions }: { w: UnitWs; board: ReviewBoard
       </div>
       <div className="pt-4">
         {tab === "photos" && <Photos w={w} unit={unit} onZoom={setZoom} />}
-        {tab === "measure" && <Measure unit={unit} />}
+        {tab === "measure" && <Measure unit={unit} board={board} />}
         {tab === "versions" && <Versions w={w} unit={unit} onZoom={setZoom} />}
         {tab === "client" && client && <ClientBoardPanel projectId={w.project.id} siteId={client.siteId} unitKey={client.key} title={`${board.name} – ${unitName(unit)}`} canDecide={!!user && CLIENT_DECIDERS.has(user.role)} />}
       </div>
@@ -249,7 +249,7 @@ function Photos({ w, unit, onZoom }: { w: UnitWs; unit: ReviewUnit; onZoom: (p: 
   );
 }
 
-function Measure({ unit }: { unit: ReviewUnit }) {
+function Measure({ unit, board }: { unit: ReviewUnit; board: ReviewBoard }) {
   const v = unit.versions.at(-1);
   const prev = unit.versions.at(-2);
   const m = v?.measurement ?? unit.measurement;
@@ -281,6 +281,17 @@ function Measure({ unit }: { unit: ReviewUnit }) {
           </ul>
         ) : <p className="text-xs text-[#9CA3AF]">No answers recorded for this unit.</p>}
       </div>
+      {/* 2026-12-26: what the field person typed on the phone: the board's text note and the unit's additional site remarks. */}
+      {(board.notes?.trim() || unit.remarks?.trim() || unit.notes?.trim()) && (
+        <div>
+          <h4 className="mb-1.5 text-sm font-semibold text-[#111827]">Notes &amp; Remarks</h4>
+          <dl className="divide-y divide-[#F3F4F6] rounded-lg border border-[#F3F4F6]">
+            {([["Text note", board.notes], ["Unit note", unit.notes], ["Additional site remarks", unit.remarks]] as const).filter(([, v]) => v?.trim()).map(([k, v]) => (
+              <div key={k} className="grid gap-1 px-3 py-2 text-sm sm:grid-cols-[12rem_1fr]"><dt className="text-[#6B7280]">{k}</dt><dd className="whitespace-pre-wrap break-words font-medium text-[#111827]">{v}</dd></div>
+            ))}
+          </dl>
+        </div>
+      )}
     </div>
   );
 }

@@ -255,6 +255,8 @@ export interface ReviewUnit {
   measurement: UnitMeasurement | null;
   answers: UnitAnswer[];
   notes: string;
+  /** 2026-12-26: the field person's "Additional site remarks" of this unit (newer servers). */
+  remarks?: string;
   photos: WsPhoto[];
   versions: UnitVersion[];
 }
@@ -268,6 +270,8 @@ export interface ReviewBoard {
   sided: string | null;
   condition: string | null;
   position: string | null;
+  /** 2026-12-26: the board's text note from the phone (newer servers). */
+  notes?: string;
   units: ReviewUnit[];
 }
 export interface UnitSummary {
