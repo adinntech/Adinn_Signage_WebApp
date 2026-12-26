@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiUpload } from "@/lib/api";
+import { api } from "@/lib/api";
 
 export interface InhouseBank { name: string; mobile: string; accountHolderName: string; accountNumber: string; ifsc: string; bankName: string }
 export interface InhousePerson { id: string; name: string; email: string | null; employeeId: string | null; phone: string | null; isActive: boolean; bank: InhouseBank | null }
@@ -25,28 +25,30 @@ export function useSaveInhouseBank() {
   });
 }
 
-export interface AllowanceDraftInput { projectId: string; userId: string; rows: AllowanceLine[]; account?: InhouseBank }
-export interface AllowanceMailDraft {
-  to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; total: number;
-  variables: [string, string | null][];
-  mail: { enabled: boolean; identities: string[] };
-}
-export interface AllowanceMailInput extends AllowanceDraftInput { to: string[]; cc: string[]; bcc: string[]; from?: string; subject: string; body: string; requestKey: string }
-
-/** The compose screen's starting values (recipients from Mail settings, subject, message, variables). */
-export const useAllowanceMailDraft = () => useMutation({ mutationFn: (b: AllowanceDraftInput) => api<AllowanceMailDraft>(`${P}/mail-draft`, { method: "POST", body: JSON.stringify(b) }) });
-
-/** Sends the written mail: the mail as JSON in "data", the documents as "files". */
-export function useSendAllowance() {
+/** 2026-12-24: To / Cc / Bcc of the CMD approval and overflow release mails (INHOUSE_ALLOWANCE routing). */
+export interface AllowanceRecipients { to: string[]; cc: string[]; bcc: string[]; isDefault?: boolean }
+export const useAllowanceRecipients = () => useQuery({ queryKey: [...KEY, "recipients"], queryFn: () => api<AllowanceRecipients>(`${P}/recipients`) });
+export function useSaveAllowanceRecipients() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ files, ...mail }: AllowanceMailInput & { files: File[] }) => {
-      const fd = new FormData();
-      fd.append("data", JSON.stringify(mail));
-      files.forEach((f) => fd.append("files", f));
-      return apiUpload<AllowanceRequest>(`${P}/requests`, fd);
-    },
+    mutationFn: (b: { to: string[]; cc: string[]; bcc: string[] }) => api<AllowanceRecipients>(`${P}/recipients`, { method: "PUT", body: JSON.stringify(b) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
+/** 2026-12-24 (CMD): the CMD approval / overflow release mails, sent or failed, with resend. */
+export type InhouseMailSource = "CMD_APPROVAL" | "OVERFLOW_RELEASE";
+export interface InhouseMail {
+  id: string; projectId: string; projectCode: string | null; projectName: string | null; people: string[]; userIds?: string[]; amount: number;
+  to: string[]; cc: string[]; status: "SENT" | "FAILED"; error: string | null; sentAt: string | null; createdAt: string | null; attempts: number; resentAt: string | null; canResend: boolean;
+}
+export const useInhouseMails = (source: InhouseMailSource, projectId?: string) =>
+  useQuery({ queryKey: ["inhouse-mails", source, projectId ?? "all"], queryFn: () => api<InhouseMail[]>(`/inhouse-mails?source=${source}${projectId ? `&projectId=${projectId}` : ""}`) });
+export function useResendInhouseMail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<{ sent: boolean }>(`/inhouse-mails/${encodeURIComponent(id)}/resend`, { method: "POST" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["inhouse-mails"] }),
   });
 }
 

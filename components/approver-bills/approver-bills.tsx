@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Eye, FileText, Fuel, History, ReceiptIndianRupee, Undo2, RotateCcw, Search, UserRound, XCircle } from "lucide-react";
+import { InhouseMailHistory } from "@/components/inhouse-allowance/mail-history";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Clock, Eye, FileText, Fuel, History, ReceiptIndianRupee, RefreshCw, Undo2, RotateCcw, Search, UserRound, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -65,6 +66,13 @@ function Tabs({ stage, tab, setTab, projectId }: { stage: ApproverStage; tab: Ap
       })}
     </div>
   );
+}
+
+/** 2026-12-25: "25 Dec 2026, 05:30 PM" in India. */
+function istStamp(s?: string | null) {
+  if (!s) return null;
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).formatToParts(new Date(s)).map((x) => [x.type, x.value]));
+  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${String(p.dayPeriod ?? "").toUpperCase()}`;
 }
 
 /* ------------------------------------------------------------------ project table */
@@ -207,6 +215,14 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
   const canAct = tab === "pending";
   // 2026-12-21: CMD releases the CMD-approved overflow above the allocation (moved from Operations).
   const [payoutOpen, setPayoutOpen] = useState(false);
+  // 2026-12-25 (CMD): main tabs Allocation | Mail history, kept in ?view= (the bill status stays in ?tab=).
+  const [mainView, setMainView] = useState<"allocation" | "mails">(() => (stage === "CMD" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "mails" ? "mails" : "allocation"));
+  const pickView = (v: "allocation" | "mails") => {
+    setMainView(v);
+    const u = new URL(window.location.href);
+    if (v === "mails") u.searchParams.set("view", "mails"); else u.searchParams.delete("view");
+    window.history.replaceState(window.history.state, "", u.toString());
+  };
   const payouts = stage === "CMD" ? (project.data?.payouts ?? []) : [];
 
   const groups = useMemo(() => {
@@ -263,9 +279,18 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
         )}
         {payoutOpen && !!payouts.length && <OverflowReleaseModal projectId={projectId} rows={payouts} onClose={() => setPayoutOpen(false)} />}
       </div>
-      <Tabs stage={stage} tab={tab} setTab={(t) => { setTab(t); setTicked({}); }} projectId={projectId} />
+      {stage === "CMD" && (
+        <div role="tablist" aria-label="Section" className="flex gap-1 border-b border-[#E5E7EB]">
+          {([["allocation", "Allocation"], ["mails", "Mail History"]] as const).map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={mainView === k} onClick={() => pickView(k)}
+              className={cn("-mb-px border-b-2 px-4 py-2 text-sm font-semibold", mainView === k ? "border-royal text-royal" : "border-transparent text-[#6B7280] hover:text-navy")}>{label}</button>
+          ))}
+        </div>
+      )}
+      {mainView === "allocation" && <Tabs stage={stage} tab={tab} setTab={(t) => { setTab(t); setTicked({}); }} projectId={projectId} />}
 
-      {isLoading ? <RowsSkeleton />
+      {mainView === "mails" ? <InhouseMailHistory source="OVERFLOW_RELEASE" projectId={projectId} people={(project.data?.people ?? []).map((x) => ({ id: x.id, name: x.name ?? "In-house staff" }))} />
+        : isLoading ? <RowsSkeleton />
         : isError ? <ErrorState onRetry={() => refetch()} title="Could not load the recce bills" />
         : !groups.length ? <EmptyState icon={ReceiptIndianRupee} title="No bills" description={tab === "pending" ? `No bill or petrol claim of this project is waiting for the ${who}.` : `No ${tab} bills on this project.`} />
         : (
@@ -301,8 +326,17 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
                         </span>
                         <span className="block text-xs text-[#6B7280]">{p?.employeeId ? `Employee ID ${p.employeeId} · ` : ""}{bills.length} bill{bills.length === 1 ? "" : "s"} · {inr(sum(bills))}</span>
                       </span>
+                      {/* 2026-12-25: last submitted / updated as tags on the right. */}
+                      <span className="hidden shrink-0 flex-wrap items-center justify-end gap-2 sm:flex">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-2.5 py-1 text-xs text-[#1E40AF] ring-1 ring-[#BFDBFE]"><Clock className="size-3.5" aria-hidden />Last Submitted <b className="tabular-nums">{istStamp(p?.lastSubmittedAt) ?? "Not submitted"}</b></span>
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-xs text-[#047857] ring-1 ring-[#A7F3D0]"><RefreshCw className="size-3.5" aria-hidden />Last Updated <b className="tabular-nums">{istStamp(p?.lastUpdatedAt) ?? "Not available"}</b></span>
+                      </span>
                       <ChevronDown className={cn("size-5 shrink-0 text-[#6B7280] transition-transform", isOpen && "rotate-180")} aria-hidden />
                     </button>
+                    <span className="flex w-full flex-wrap gap-1.5 sm:hidden">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-2.5 py-1 text-xs text-[#1E40AF] ring-1 ring-[#BFDBFE]"><Clock className="size-3.5" aria-hidden />Submitted <b className="tabular-nums">{istStamp(p?.lastSubmittedAt) ?? "Not submitted"}</b></span>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-xs text-[#047857] ring-1 ring-[#A7F3D0]"><RefreshCw className="size-3.5" aria-hidden />Updated <b className="tabular-nums">{istStamp(p?.lastUpdatedAt) ?? "Not available"}</b></span>
+                    </span>
                     {canAct && bills.length > 0 && (
                       <>
                         <label className="inline-flex items-center gap-2 text-sm font-medium text-navy">

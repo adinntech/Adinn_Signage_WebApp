@@ -1,33 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, FileText, Landmark, Mail, Paperclip, Plus, Send, SplitSquareHorizontal, Trash2, UploadCloud, UserRound, X } from "lucide-react";
+import { Landmark, Mail, Send, SplitSquareHorizontal } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { MailCompose, type MailValues } from "@/components/mail/mail-compose";
+import { EmailTagInput } from "@/components/mail/email-tag-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DateInput, isPastDate } from "@/components/ui/date-input";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
-import { SearchSelect, type SearchOption } from "@/components/ui/search-select";
-import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage, fieldErrorsOf } from "@/lib/api";
 import { useBalanceReleases, useReleaseBalance, type BalanceRelease } from "@/lib/api/inhouseAllowance";
-import { useAllowanceRequests, useInhousePeople, useAllowanceMailDraft, useSaveInhouseBank, useSendAllowance, type AllowanceLine, type AllowanceMailDraft, type InhouseBank, type InhousePerson } from "@/lib/api/inhouseAllowance";
-import { useProjects } from "@/lib/api/projects";
+import { useAllowanceRecipients, useAllowanceRequests, useInhousePeople, useSaveAllowanceRecipients, useSaveInhouseBank, type InhouseBank, type InhousePerson } from "@/lib/api/inhouseAllowance";
 import { showMobile } from "@/lib/input-format";
-import { MAIL_ATTACH_ACCEPT, MAIL_ATTACH_MAX_MB, MAIL_ATTACH_TYPES_TEXT, mailAttachmentProblem } from "@/lib/mail-attachments";
 import { isMobile, normalizeMobile } from "@/lib/validation";
 
 const rupees = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const when = (s?: string) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-");
 const EMPTY_BANK: InhouseBank = { name: "", mobile: "", accountHolderName: "", accountNumber: "", ifsc: "", bankName: "" };
 const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
-const newKey = () => `ia-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-const emptyLine = (): AllowanceLine & { id: number } => ({ id: Math.random(), fromDate: "", toDate: "", description: "", days: 1, perDay: 0 });
 
 /** Client-side check; the server repeats it. Returns field -> message. */
 function checkBank(b: InhouseBank, prefix = ""): Record<string, string> {
@@ -59,12 +52,12 @@ function BankFields({ value, onChange, errors, idp }: { value: InhouseBank; onCh
 /** Recce Operations: the account details of each in-house login, and the Labour Food Allowance & Transport request mailed to Accounts. */
 export function InhouseAllowancePage() {
   const [tab, setTab] = useState<"send" | "people" | "sent" | "balance">("send");
-  const tabs = [["send", "New request", Send], ["people", "Account details", Landmark], ["sent", "Sent requests", Mail], ["balance", "Balance releases", SplitSquareHorizontal]] as const;
+  const tabs = [["send", "Mail recipients", Send], ["people", "Account details", Landmark], ["sent", "Sent requests", Mail], ["balance", "Balance releases", SplitSquareHorizontal]] as const;
   return (
     <div className="space-y-4">
       <header>
         <h1 className="text-2xl font-bold text-[#0f172a]">In-house Allowance</h1>
-        <p className="mt-1 text-sm text-[#1e40af]">Save the account details of each in-house recce login, then mail the Labour Food Allowance &amp; Transport Expenses request to Accounts. This mail is separate from every other request mail.</p>
+        <p className="mt-1 text-sm text-[#1e40af]">Save the account details of each in-house recce login, and set who gets the allowance mails. The mails go to Accounts by themselves when CMD approves the allocation and when CMD releases the overflow.</p>
       </header>
       <div className="flex gap-2 border-b border-border">
         {tabs.map(([k, label, Icon]) => (
@@ -73,7 +66,7 @@ export function InhouseAllowancePage() {
           </button>
         ))}
       </div>
-      {tab === "send" && <SendForm onSent={() => setTab("sent")} goPeople={() => setTab("people")} />}
+      {tab === "send" && <RecipientsTab />}
       {tab === "people" && <PeopleTab />}
       {tab === "sent" && <SentTab />}
       {tab === "balance" && <BalanceTab />}
@@ -131,177 +124,40 @@ function PeopleTab() {
   );
 }
 
-function SendForm({ onSent, goPeople }: { onSent: () => void; goPeople: () => void }) {
+/** 2026-12-24: who gets the CMD approval and the overflow release mails (no manual mail any more). */
+function RecipientsTab() {
   const toast = useToast();
-  const people = useInhousePeople();
-  const send = useSendAllowance();
-  const draftMail = useAllowanceMailDraft();
-  const [composing, setComposing] = useState<AllowanceMailDraft | null>(null);
-  const [pq, setPq] = useState("");
-  const [project, setProject] = useState<SearchOption | null>(null);
-  const projects = useProjects({ q: pq, limit: 10 });
-  const [userId, setUserId] = useState("");
-  const [lines, setLines] = useState([emptyLine()]);
-  const [other, setOther] = useState(false);
-  const [bank, setBank] = useState<InhouseBank>(EMPTY_BANK);
+  const q = useAllowanceRecipients();
+  const save = useSaveAllowanceRecipients();
+  const [v, setV] = useState<{ to: string[]; cc: string[]; bcc: string[] } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [key, setKey] = useState(newKey);
-  const [files, setFiles] = useState<File[]>([]);
-
-  const person = people.data?.find((p) => p.id === userId);
-  const total = lines.reduce((n, l) => n + Math.round(l.days * l.perDay * 100) / 100, 0);
-  const patch = (id: number, p: Partial<AllowanceLine>) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...p } : l)));
-  const needsBank = other || !person?.bank;
-
+  if (q.isPending) return <RowsSkeleton rows={3} className="p-4" />;
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the recipients" />;
+  const cur = v ?? { to: q.data.to, cc: q.data.cc, bcc: q.data.bcc };
+  const dirty = !!v && JSON.stringify(v) !== JSON.stringify({ to: q.data.to, cc: q.data.cc, bcc: q.data.bcc });
   function submit() {
-    const e: Record<string, string> = {};
-    if (!project) e.project = "Choose the project";
-    if (!userId) e.user = "Choose the in-house person";
-    lines.forEach((l, i) => {
-      if (!l.fromDate) e[`from${i}`] = "From date";
-      else if (isPastDate(l.fromDate)) e[`from${i}`] = ""; // the date box shows the message itself
-      if (!l.toDate || l.toDate < l.fromDate) e[`to${i}`] = "To date";
-      else if (isPastDate(l.toDate)) e[`to${i}`] = "";
-      if (l.description.trim().length < 2) e[`desc${i}`] = "Enter what it is for";
-      if (!(l.days >= 1)) e[`days${i}`] = "Days";
-    });
-    if (needsBank && userId) Object.assign(e, checkBank(bank, "b-"));
-    setErrors(e);
-    if (Object.keys(e).length) return;
-    draftMail.mutate({ projectId: project!.value, userId, rows: payloadLines(), ...(needsBank ? { account: bank } : {}) }, {
-      onSuccess: (d) => { setComposing(d); setErrors({}); },
+    if (!cur.to.length) return setErrors({ to: "Enter at least one recipient" });
+    setErrors({});
+    save.mutate(cur, {
+      onSuccess: () => { toast("Recipients saved"); setV(null); },
       onError: (err) => { const fe = fieldErrorsOf(err); if (Object.keys(fe).length) setErrors(fe); else toast(errorMessage(err), "error"); },
     });
   }
-  const payloadLines = () => lines.map((l) => ({ fromDate: l.fromDate, toDate: l.toDate, description: l.description, days: l.days, perDay: l.perDay }));
-  const draftKey = `inhouse-allowance-draft:${project?.value}:${userId}`;
-  const saveDraft = async (m: MailValues) => { localStorage.setItem(draftKey, JSON.stringify(m)); };
-  const sendMail = async (m: MailValues) => {
-    try {
-      const r = await send.mutateAsync({ projectId: project!.value, userId, rows: payloadLines(), ...(needsBank ? { account: bank } : {}), to: m.to, cc: m.cc, bcc: m.bcc, ...(m.from ? { from: m.from } : {}), subject: m.subject, body: m.body, requestKey: key, files });
-      localStorage.removeItem(draftKey);
-      toast(`Mail sent to Accounts (${r.requestId})`);
-      setKey(newKey()); setLines([emptyLine()]); setFiles([]); setComposing(null); onSent();
-    } catch (err) { toast(errorMessage(err), "error"); }
-  };
-
-  if (composing) {
-    let saved: MailValues | null = null;
-    try { saved = JSON.parse(localStorage.getItem(draftKey) ?? "null"); } catch { saved = null; }
-    return (
+  return (
+    <section className="max-w-3xl rounded-xl border border-border bg-surface p-4">
+      <h2 className="flex items-center gap-2 font-semibold"><Mail className="size-4 text-royal" aria-hidden />Mail recipients</h2>
+      <p className="mb-4 mt-1 text-sm text-muted-foreground">These addresses get the allowance mail when CMD approves the in-house allocation, and the overflow mail when CMD releases the overflow amount. The mails go by themselves.</p>
+      {q.data.isDefault && !v && <p className="mb-3 rounded-lg bg-[#fff7ed] px-3 py-2 text-sm text-[#b45309]">Not saved yet: the default recipients are shown. Save them once.</p>}
       <div className="space-y-3">
-        <Button variant="ghost" onClick={() => setComposing(null)}><ArrowLeft className="mr-1 size-4" />Back to the allowance details</Button>
-        <MailCompose
-          key={draftKey}
-          initial={saved ?? { to: composing.to, cc: composing.cc, bcc: composing.bcc, subject: composing.subject, body: composing.body }}
-          identities={composing.mail.identities}
-          mailEnabled={composing.mail.enabled}
-          variables={composing.variables}
-          attachments={<AttachmentPanel files={files} onChange={setFiles} />}
-          footerNote="The allowance table and the account details are added to the mail below your message."
-          busy={send.isPending}
-          sendLabel="Send Mail"
-          onSend={sendMail}
-          onSaveDraft={saveDraft}
-        />
+        <Field label="To" htmlFor="ia-to" required error={errors.to}><EmailTagInput id="ia-to" value={cur.to} onChange={(to) => setV({ ...cur, to })} placeholder="Type an email and press Enter" max={20} invalid={!!errors.to} /></Field>
+        <Field label="Cc" htmlFor="ia-cc" error={errors.cc}><EmailTagInput id="ia-cc" value={cur.cc} onChange={(cc) => setV({ ...cur, cc })} placeholder="Optional" max={20} invalid={!!errors.cc} /></Field>
+        <Field label="Bcc" htmlFor="ia-bcc" error={errors.bcc}><EmailTagInput id="ia-bcc" value={cur.bcc} onChange={(bcc) => setV({ ...cur, bcc })} placeholder="Optional, hidden from the others" max={20} invalid={!!errors.bcc} /></Field>
       </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <section className="rounded-xl border border-border bg-surface p-4">
-        <h2 className="mb-3 flex items-center gap-2 font-semibold"><UserRound className="size-4 text-royal" aria-hidden />Project and person</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Project" htmlFor="ia-project" required error={errors.project}>
-            <SearchSelect id="ia-project" value={project} query={pq} onQueryChange={setPq} loading={projects.isFetching} placeholder="Search project code or name"
-              options={(projects.data?.data ?? []).map((p) => ({ value: p._id, label: `${p.code} - ${p.name}` }))} onSelect={(o) => { setProject(o); setPq(""); }} onClear={() => setProject(null)} />
-          </Field>
-          <Field label="In-house recce person" htmlFor="ia-user" required error={errors.user}>
-            <Select id="ia-user" value={userId} onChange={(e) => { setUserId(e.target.value); setOther(false); }} aria-invalid={!!errors.user}>
-              <option value="">Choose a person</option>
-              {(people.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.employeeId ? ` (${p.employeeId})` : ""}</option>)}
-            </Select>
-          </Field>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-border bg-surface p-4">
-        <h2 className="mb-3 font-semibold">Labour Food Allowance &amp; Transport Expenses</h2>
-        <div className="space-y-3">
-          {lines.map((l, i) => (
-            <div key={l.id} className="grid items-start gap-2 rounded-lg bg-[#f4f7fc] p-3 lg:grid-cols-[10rem_10rem_minmax(12rem,1fr)_5rem_7rem_6rem_auto]">
-              <Field label="From" htmlFor={`f${l.id}`} error={errors[`from${i}`]}><DateInput id={`f${l.id}`} value={l.fromDate} onChange={(v) => patch(l.id, { fromDate: v, toDate: l.toDate && l.toDate >= v ? l.toDate : v })} /></Field>
-              <Field label="To" htmlFor={`t${l.id}`} error={errors[`to${i}`]}><DateInput id={`t${l.id}`} value={l.toDate} min={l.fromDate} onChange={(v) => patch(l.id, { toDate: v })} /></Field>
-              <Field label="Labour / description" htmlFor={`d${l.id}`} error={errors[`desc${i}`]}><Input id={`d${l.id}`} value={l.description} maxLength={200} placeholder="Karuppasami Food / Bus fare Madurai to Perambalur" onChange={(e) => patch(l.id, { description: e.target.value })} /></Field>
-              <Field label="Days" htmlFor={`n${l.id}`} error={errors[`days${i}`]}><Input id={`n${l.id}`} format="digits" value={String(l.days || "")} onChange={(e) => patch(l.id, { days: Number(e.target.value.replace(/\D/g, "").slice(0, 2)) })} /></Field>
-              <Field label="Per day (₹)" htmlFor={`p${l.id}`}><Input id={`p${l.id}`} format="digits" value={String(l.perDay || "")} onChange={(e) => patch(l.id, { perDay: Number(e.target.value.replace(/\D/g, "").slice(0, 6)) })} /></Field>
-              <div className="pt-7 text-sm font-semibold">{rupees(l.days * l.perDay)}</div>
-              <Button variant="ghost" aria-label="Remove line" className="mt-6" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.id !== l.id))}><Trash2 className="size-4" /></Button>
-            </div>
-          ))}
-        </div>
-        <div className="mt-3 flex items-center justify-between">
-          <Button variant="outline" onClick={() => setLines((ls) => [...ls, emptyLine()])} disabled={lines.length >= 20}><Plus className="mr-1 size-4" />Add line</Button>
-          <div className="text-right text-sm text-muted-foreground">Total amount <span className="ml-2 text-lg font-bold text-[#0f172a]">{rupees(total)}</span></div>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-border bg-surface p-4">
-        <h2 className="mb-3 flex items-center gap-2 font-semibold"><Landmark className="size-4 text-royal" aria-hidden />Account details</h2>
-        {!userId ? <p className="text-sm text-muted-foreground">Choose the person first.</p> : person?.bank && !other ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <div><div className="font-medium">{person.bank.name} · {showMobile(person.bank.mobile)}</div><div className="text-muted-foreground">{person.bank.accountHolderName} · {person.bank.accountNumber} · {person.bank.ifsc} · {person.bank.bankName}</div></div>
-            <Button variant="outline" onClick={() => { setOther(true); setBank({ ...EMPTY_BANK }); }}>Pay to different account</Button>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {!person?.bank && <p className="text-sm text-[#b45309]">No saved details for {person?.name}. Type them below for this request, or <button type="button" className="underline" onClick={goPeople}>save them once</button> in Account details.</p>}
-            <BankFields value={bank} onChange={setBank} errors={Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith("b-")).map(([k, v]) => [k.slice(2), v]))} idp="rb-" />
-            {other && person?.bank && <Button variant="ghost" onClick={() => setOther(false)}>Use the saved details</Button>}
-          </div>
-        )}
-      </section>
-
-      <div className="flex justify-end">
-        <Button className="px-6" loading={draftMail.isPending} onClick={submit}><Mail className="mr-2 size-4" />Next: write the mail</Button>
+      <div className="mt-4 flex justify-end gap-2">
+        {dirty && <Button variant="outline" onClick={() => { setV(null); setErrors({}); }}>Cancel</Button>}
+        <Button loading={save.isPending} disabled={!dirty && !q.data.isDefault} onClick={submit}>Save</Button>
       </div>
-    </div>
-  );
-}
-
-
-/** The documents (bills, tickets) that go with the mail; picked here and sent with it. */
-function AttachmentPanel({ files, onChange }: { files: File[]; onChange: (f: File[]) => void }) {
-  const toast = useToast();
-  const add = (list: FileList | null) => {
-    const picked = Array.from(list ?? []);
-    const problem = mailAttachmentProblem(picked, files.length, files.reduce((n, f) => n + f.size, 0));
-    if (problem) return toast(problem, "error");
-    onChange([...files, ...picked]);
-  };
-  return (
-    <aside className="flex flex-col rounded-xl border border-border bg-background" aria-label="Attachments">
-      <div className="border-b border-border px-4 py-3">
-        <h3 className="text-sm font-semibold">Attachments ({files.length})</h3>
-        <p className="text-xs text-muted-foreground">Bills, tickets or any document. {MAIL_ATTACH_TYPES_TEXT}, up to {MAIL_ATTACH_MAX_MB} MB each.</p>
-      </div>
-      <div className="space-y-2 p-3">
-        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-danger/40 px-3 py-3 text-sm font-medium text-royal hover:bg-muted">
-          <UploadCloud className="size-4" aria-hidden />Upload
-          <input type="file" hidden multiple accept={MAIL_ATTACH_ACCEPT} onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
-        </label>
-        {files.map((f, i) => (
-          <div key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-lg border border-border px-2 py-1.5 text-xs">
-            <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="min-w-0 flex-1 truncate" title={f.name}>{f.name}</span>
-            <span className="text-muted-foreground">{Math.max(1, Math.round(f.size / 1024))} KB</span>
-            <button type="button" aria-label={`Remove ${f.name}`} onClick={() => onChange(files.filter((_, j) => j !== i))}><X className="size-4" /></button>
-          </div>
-        ))}
-        {!files.length && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip className="size-3" aria-hidden />Nothing attached.</p>}
-      </div>
-    </aside>
+    </section>
   );
 }
 
