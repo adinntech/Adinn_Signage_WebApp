@@ -258,6 +258,8 @@ export interface ApproverPerson {
   /** 2026-12-21 (newer servers): the Operations page figures for this person. */
   summary?: { submittedBillsCount: number; submittedBillsAmount: number; approved: { count: number; amount: number }; rejected: { count: number; amount: number; partCut?: { count: number; amount: number } } };
   excessAmount?: number | null;
+  /** 2026-12-25: latest bill submission and latest bill change of the person on this project. */
+  lastSubmittedAt?: string | null; lastUpdatedAt?: string | null;
 }
 /** payouts (2026-12-21): CMD-approved overflow waiting for CMD to release it. */
 export interface ApproverProject { id: string; code: string; name: string | null; client: string | null; people: ApproverPerson[]; payouts?: OverflowPayout[] }

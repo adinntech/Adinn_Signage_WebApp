@@ -39,7 +39,7 @@ export function useSaveAllowanceRecipients() {
 /** 2026-12-24 (CMD): the CMD approval / overflow release mails, sent or failed, with resend. */
 export type InhouseMailSource = "CMD_APPROVAL" | "OVERFLOW_RELEASE";
 export interface InhouseMail {
-  id: string; projectId: string; projectCode: string | null; projectName: string | null; people: string[]; amount: number;
+  id: string; projectId: string; projectCode: string | null; projectName: string | null; people: string[]; userIds?: string[]; amount: number;
   to: string[]; cc: string[]; status: "SENT" | "FAILED"; error: string | null; sentAt: string | null; createdAt: string | null; attempts: number; resentAt: string | null; canResend: boolean;
 }
 export const useInhouseMails = (source: InhouseMailSource, projectId?: string) =>
