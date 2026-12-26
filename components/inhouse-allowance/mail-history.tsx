@@ -1,29 +1,35 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { RotateCw, Search, X } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Eye, RotateCw, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
+import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { useInhouseMails, useResendInhouseMail, type InhouseMailSource } from "@/lib/api/inhouseAllowance";
+import { useInhouseMailDetail, useInhouseMails, useResendInhouseMail, type InhouseMail, type InhouseMailSource } from "@/lib/api/inhouseAllowance";
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** YYYY-MM-DD of a time in India (for the date filters). */
 const istDay = (s: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(s));
-const when = (s?: string | null) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-");
+const when = (s?: string | null) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) : "-");
+const PAGE = 10;
 
 /** 2026-12-24 (CMD): the allowance mails to Accounts (CMD approval / overflow release), sent or failed; a failed one can be resent. */
-export function InhouseMailHistory({ source, projectId, title, people }: { source: InhouseMailSource; projectId?: string; title?: string; /** 2026-12-25: given = the filter bar (search, dates, person). */ people?: { id: string; name: string }[] }) {
+export function InhouseMailHistory({ source, projectId, title, people, full }: { source: InhouseMailSource; projectId?: string; title?: string; /** 2026-12-25: given = the filter bar (search, dates, person). */ people?: { id: string; name: string }[]; /** 2026-12-26: S.No, subject, version, status filter, pages and View email. */ full?: boolean }) {
   const toast = useToast();
   const q = useInhouseMails(source, projectId);
   const resend = useResendInhouseMail();
-  const [f, setF] = useState({ q: "", from: "", to: "", person: "" });
-  const filtered = !!(f.q.trim() || f.from || f.to || f.person);
+  const [f, setFState] = useState({ q: "", from: "", to: "", person: "", status: "" });
+  const [page, setPage] = useState(1);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const setF = (v: typeof f) => { setFState(v); setPage(1); };
+  const filtered = !!(f.q.trim() || f.from || f.to || f.person || f.status);
   // Newest first (the server sends them so; sorted again to be sure). Dates: the time the mail went (or was tried, if it failed).
   const rows = useMemo(() => {
     const t = f.q.trim().toLowerCase();
@@ -35,7 +41,8 @@ export function InhouseMailHistory({ source, projectId, title, people }: { sourc
         if (f.from && istDay(at!) < f.from) return false;
         if (f.to && istDay(at!) > f.to) return false;
         if (f.person && !(m.userIds ?? []).includes(f.person)) return false;
-        if (t && ![m.id, ...m.people, ...m.to, ...m.cc, m.status, m.status === "SENT" ? "sent" : "failed"].some((x) => x.toLowerCase().includes(t))) return false;
+        if (f.status && m.status !== f.status) return false;
+        if (t && ![m.id, ...m.people, ...m.to, ...m.cc, m.subject ?? "", m.status, m.status === "SENT" ? "sent" : "failed"].some((x) => x.toLowerCase().includes(t))) return false;
         return true;
       });
   }, [q.data, f]);
@@ -43,7 +50,7 @@ export function InhouseMailHistory({ source, projectId, title, people }: { sourc
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface p-3">
       <label className="min-w-[14rem] flex-1 text-xs font-medium text-muted-foreground">Search
         <span className="relative mt-1 block"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Request ID, person, email, status" className="pl-8" aria-label="Search mails" /></span>
+          <Input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder={full ? "Person, email, subject, status" : "Request ID, person, email, status"} className="pl-8" aria-label="Search mails" /></span>
       </label>
       <label className="w-40 text-xs font-medium text-muted-foreground">From date<DateInput allowPast clearable value={f.from} max={f.to || undefined} onChange={(v) => setF({ ...f, from: v })} wrapperClassName="mt-1" aria-label="From date" /></label>
       <label className="w-40 text-xs font-medium text-muted-foreground">To date<DateInput allowPast clearable value={f.to} min={f.from || undefined} onChange={(v) => setF({ ...f, to: v })} wrapperClassName="mt-1" aria-label="To date" /></label>
@@ -53,13 +60,61 @@ export function InhouseMailHistory({ source, projectId, title, people }: { sourc
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
       </label>
-      <Button variant="outline" disabled={!filtered} onClick={() => setF({ q: "", from: "", to: "", person: "" })}><X className="mr-1 size-4" aria-hidden />Clear filters</Button>
+      {full && (
+        <label className="w-36 text-xs font-medium text-muted-foreground">Status
+          <Select className="mt-1" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Mail status">
+            <option value="">All</option><option value="SENT">Sent</option><option value="FAILED">Failed</option>
+          </Select>
+        </label>
+      )}
+      <Button variant="outline" disabled={!filtered} onClick={() => setF({ q: "", from: "", to: "", person: "", status: "" })}><X className="mr-1 size-4" aria-hidden />{full ? "Reset filters" : "Clear filters"}</Button>
+    </div>
+  );
+  const statusCell = (m: InhouseMail) => (
+    <>
+      {m.status === "SENT" ? <Badge tone="success">Sent{m.resentAt ? " (resent)" : ""}</Badge> : <Badge tone="danger">Failed</Badge>}
+      {m.status === "FAILED" && m.error && <div className="mt-1 break-words text-xs text-loss">{m.error}</div>}
+      {m.status === "FAILED" && m.canResend && (
+        <Button size="sm" variant="outline" className="mt-2" loading={resend.isPending && resend.variables === m.id} disabled={resend.isPending}
+          onClick={() => resend.mutate(m.id, { onSuccess: () => toast(`Mail ${m.id} sent`), onError: (e) => toast(errorMessage(e), "error") })}>
+          <RotateCw className="mr-1 size-3.5" aria-hidden />Resend
+        </Button>
+      )}
+    </>
+  );
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const cur = Math.min(page, pages);
+  const fullTable = (
+    <div className="overflow-hidden rounded-xl border border-border bg-surface">
+      <div className="max-h-[36rem] overflow-auto">
+        <table className="w-full min-w-[64rem] text-sm">
+          <thead className="sticky top-0 bg-[#f4f7fc] text-left text-xs uppercase text-muted-foreground">
+            <tr><th className="w-14 p-3 text-right">S.No</th><th className="p-3">In-house person / Vendor</th><th className="p-3">Recipient email</th><th className="p-3">Email subject</th><th className="p-3">Version</th><th className="p-3">Sent</th><th className="p-3">Status</th><th className="p-3">Action</th></tr>
+          </thead>
+          <tbody>
+            {rows.slice((cur - 1) * PAGE, cur * PAGE).map((m, i) => (
+              <tr key={m.id} className="border-t border-border align-top">
+                <td className="p-3 text-right tabular-nums text-muted-foreground">{(cur - 1) * PAGE + i + 1}</td>
+                <td className="p-3 font-medium text-navy">{m.people.join(", ") || "-"}<div className="font-mono text-[11px] font-normal text-muted-foreground">{m.id}</div></td>
+                <td className="max-w-[16rem] p-3 text-xs"><div className="break-words">{m.to.join(", ") || "-"}</div>{m.cc.length > 0 && <div className="break-words text-muted-foreground">Cc: {m.cc.join(", ")}</div>}</td>
+                <td className="max-w-[18rem] p-3 text-xs">{m.subject ?? "-"}</td>
+                <td className="p-3 text-xs">{m.versions?.length ? m.versions.map((v) => `V${v}`).join(", ") : "-"}</td>
+                <td className="p-3 text-xs">{when(m.sentAt ?? m.createdAt)}{m.attempts > 1 && <div className="text-muted-foreground">{m.attempts} tries</div>}</td>
+                <td className="max-w-[14rem] p-3">{statusCell(m)}</td>
+                <td className="p-3"><Button size="sm" variant="outline" onClick={() => setViewing(m.id)}><Eye className="mr-1 size-3.5" aria-hidden />View email</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pagination meta={{ page: cur, limit: PAGE, total: rows.length, totalPages: pages }} onPage={setPage} noun="mails" />
     </div>
   );
   const body = q.isPending ? <RowsSkeleton rows={4} className="p-4" />
     : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the mail history" />
     : filtered && !rows.length ? <EmptyState title="No mail matches these filters" description="Change or clear the filters." />
     : !q.data.length ? <EmptyState title="No mails yet" description={source === "CMD_APPROVAL" ? "The mail to Accounts after your approval of an in-house allocation shows here." : "The mail to Accounts after you release an overflow amount shows here."} />
+    : full ? fullTable
     : (
       <div className="max-h-[32rem] overflow-auto rounded-xl border border-border bg-surface">
         <table className="w-full min-w-[56rem] text-sm">
@@ -74,16 +129,7 @@ export function InhouseMailHistory({ source, projectId, title, people }: { sourc
                 <td className="p-3">{m.people.join(", ") || "-"}</td>
                 <td className="p-3 text-right font-semibold tabular-nums">{inr(m.amount)}</td>
                 <td className="max-w-[16rem] p-3 text-xs"><div className="break-words">{m.to.join(", ") || "-"}</div>{m.cc.length > 0 && <div className="break-words text-muted-foreground">Cc: {m.cc.join(", ")}</div>}</td>
-                <td className="max-w-[16rem] p-3">
-                  {m.status === "SENT" ? <Badge tone="success">Sent{m.resentAt ? " (resent)" : ""}</Badge> : <Badge tone="danger">Failed</Badge>}
-                  {m.status === "FAILED" && m.error && <div className="mt-1 break-words text-xs text-loss">{m.error}</div>}
-                  {m.status === "FAILED" && m.canResend && (
-                    <Button size="sm" variant="outline" className="mt-2" loading={resend.isPending && resend.variables === m.id} disabled={resend.isPending}
-                      onClick={() => resend.mutate(m.id, { onSuccess: () => toast(`Mail ${m.id} sent`), onError: (e) => toast(errorMessage(e), "error") })}>
-                      <RotateCw className="mr-1 size-3.5" aria-hidden />Resend
-                    </Button>
-                  )}
-                </td>
+                <td className="max-w-[16rem] p-3">{statusCell(m)}</td>
                 <td className="p-3 text-xs">{when(m.sentAt ?? m.createdAt)}{m.attempts > 1 && <div className="text-muted-foreground">{m.attempts} tries</div>}</td>
               </tr>
             ))}
@@ -97,6 +143,48 @@ export function InhouseMailHistory({ source, projectId, title, people }: { sourc
       {bar}
       {people && !q.isPending && !q.isError && <p className="text-xs text-muted-foreground">{filtered ? `${rows.length} of ${q.data.length}` : q.data.length} mail{(filtered ? rows.length : q.data.length) === 1 ? "" : "s"}</p>}
       {body}
+      {viewing && <MailView id={viewing} onClose={() => setViewing(null)} />}
     </section>
+  );
+}
+
+/** 2026-12-26: one mail as saved (read only; opening it never sends anything). */
+function MailView({ id, onClose }: { id: string; onClose: () => void }) {
+  const q = useInhouseMailDetail(id);
+  const d = q.data;
+  const line = (k: string, v: ReactNode) => <div className="grid grid-cols-[6rem_1fr] gap-2 py-1 text-sm"><span className="text-muted-foreground">{k}</span><span className="min-w-0 break-words">{v}</span></div>;
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} title={d?.subject ?? "Email"} description={id} className="max-w-3xl" footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
+      {q.isPending ? <RowsSkeleton rows={4} className="p-2" />
+        : q.isError || !d ? <ErrorState error={q.error} onRetry={() => q.refetch()} title="Could not load the mail" />
+        : (
+          <div className="space-y-4">
+            <div className="divide-y divide-border rounded-xl border border-border px-3">
+              {line("To", d.to.join(", ") || "-")}
+              {line("Cc", d.cc.join(", ") || "-")}
+              {d.bcc.length > 0 && line("Bcc", d.bcc.join(", "))}
+              {line("Subject", d.subject ?? "-")}
+              {line("Status", <>{d.status === "SENT" ? <Badge tone="success">Sent{d.resentAt ? " (resent)" : ""}</Badge> : <Badge tone="danger">Failed</Badge>}{d.error && <span className="ml-2 text-xs text-loss">{d.error}</span>}</>)}
+              {line(d.status === "SENT" ? "Sent at" : "Tried at", `${when(d.sentAt ?? d.createdAt)}${d.attempts > 1 ? ` · ${d.attempts} tries` : ""}`)}
+              {d.versions.length > 0 && line("Version", d.versions.map((v) => `V${v}`).join(", "))}
+              {line("Attachments", d.attachments.length ? d.attachments.join(", ") : "None")}
+            </div>
+            <div>
+              <p className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Message</p>
+              {/* The saved message, shown in a sandbox (no scripts). The allowance table below it is drawn by the mail template. */}
+              <iframe title="Email message" sandbox="" srcDoc={`<body style="font-family:system-ui,sans-serif;font-size:14px;color:#111827;margin:12px">${d.body}</body>`} className="h-40 w-full rounded-xl border border-border bg-white" />
+            </div>
+            {d.people.map((p, i) => (
+              <div key={i} className="overflow-x-auto rounded-xl border border-border">
+                <div className="flex flex-wrap justify-between gap-2 bg-[#f4f7fc] px-3 py-2 text-sm"><b className="text-navy">{p.name ?? "Person"}{p.employeeId ? ` · ${p.employeeId}` : ""}{p.version ? ` · V${p.version}` : ""}</b><span className="font-semibold tabular-nums">{inr(p.total)}</span></div>
+                <table className="w-full min-w-[36rem] text-xs">
+                  <thead className="text-left text-muted-foreground"><tr><th className="px-3 py-1.5">From</th><th className="px-3 py-1.5">To</th><th className="px-3 py-1.5">Description</th><th className="px-3 py-1.5 text-right">Days</th><th className="px-3 py-1.5 text-right">Per day</th><th className="px-3 py-1.5 text-right">Amount</th></tr></thead>
+                  <tbody>{p.rows.map((r, j) => <tr key={j} className="border-t border-border"><td className="px-3 py-1.5">{r.fromDate}</td><td className="px-3 py-1.5">{r.toDate}</td><td className="px-3 py-1.5">{r.description}</td><td className="px-3 py-1.5 text-right tabular-nums">{r.days}</td><td className="px-3 py-1.5 text-right tabular-nums">{inr(r.perDay)}</td><td className="px-3 py-1.5 text-right tabular-nums">{inr(r.amount)}</td></tr>)}</tbody>
+                </table>
+              </div>
+            ))}
+          </div>
+        )}
+    </Modal>
   );
 }

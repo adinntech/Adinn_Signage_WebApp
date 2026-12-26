@@ -14,6 +14,8 @@ import { ApprovalVersions } from "@/components/ops/plan/approval-versions";
 import { inr } from "@/components/ops/plan/leg-card";
 import { StaffWorkloadButton } from "@/components/ops/plan/staff-workload";
 import { VendorWorkloadButton } from "@/components/ops/plan/vendor-workload";
+import { InhouseMailHistory } from "@/components/inhouse-allowance/mail-history";
+import { cn } from "@/lib/utils";
 import { PeopleRouteMap } from "@/components/ops/plan/people-route-map";
 import { BulkApproveBar } from "./bulk-approve";
 import { DecisionModal, type DecisionMode } from "./decision-modal";
@@ -32,6 +34,14 @@ export function ApprovalDetail({ stage, backHref }: { stage: "HEAD" | "CMD"; bac
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // One version for the whole page (sticky bar): allocations, in-house people and the route map follow it.
   const [verNo, setVerNo] = useState<number | null>(null);
+  // 2026-12-26 (CMD): Allocation | Mail History, kept in ?view=.
+  const [mainView, setMainView] = useState<"allocation" | "mails">(() => (stage === "CMD" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "mails" ? "mails" : "allocation"));
+  const pickView = (v: "allocation" | "mails") => {
+    setMainView(v);
+    const u = new URL(window.location.href);
+    if (v === "mails") u.searchParams.set("view", "mails"); else u.searchParams.delete("view");
+    window.history.replaceState(window.history.state, "", u.toString());
+  };
 
   if (approval.isPending || project.isPending) return <RowsSkeleton rows={8} className="p-4" />;
   if (approval.isError) return <ErrorState error={approval.error} onRetry={() => approval.refetch()} title="Could not load the plan" />;
@@ -81,6 +91,18 @@ export function ApprovalDetail({ stage, backHref }: { stage: "HEAD" | "CMD"; bac
         </div>
       </header>
 
+      {stage === "CMD" && (
+        <div role="tablist" aria-label="Section" className="flex gap-1 border-b border-border">
+          {([["allocation", "Allocation"], ["mails", "Mail History"]] as const).map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={mainView === k} onClick={() => pickView(k)}
+              className={cn("-mb-px border-b-2 px-4 py-2 text-sm font-semibold", mainView === k ? "border-royal text-royal" : "border-transparent text-muted-foreground hover:text-navy")}>{label}</button>
+          ))}
+        </div>
+      )}
+      {mainView === "mails" ? (
+        <InhouseMailHistory source="CMD_APPROVAL" projectId={projectId} full
+          people={[...new Map(view.versions.flatMap((v) => v.items).filter((i) => i.kind === "IN_HOUSE" && i.employee).map((i) => [String(i.employee), { id: String(i.employee), name: i.employeeName ?? "In-house staff" }])).values()]} />
+      ) : (<>
       {!editing && (view.plan?.newSlots?.length ?? 0) > 0 && (
         <p role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-planning/40 bg-planning/10 p-3 text-sm text-navy">
           <Pencil className="size-4 text-planning" aria-hidden />
@@ -98,6 +120,7 @@ export function ApprovalDetail({ stage, backHref }: { stage: "HEAD" | "CMD"; bac
           <PeopleRouteMap projectId={projectId} items={shown.items} shops={shops} origin={cost.data?.project.origin ?? null} mapLinks={false} />
         </>
       )}
+      </>)}
 
       {act && <DecisionModal projectId={projectId} stage={stage} item={act.item} version={act.v} mode={act.mode} onClose={() => setAct(null)} />}
     </div>

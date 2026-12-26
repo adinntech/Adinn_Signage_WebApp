@@ -39,11 +39,19 @@ export function useSaveAllowanceRecipients() {
 /** 2026-12-24 (CMD): the CMD approval / overflow release mails, sent or failed, with resend. */
 export type InhouseMailSource = "CMD_APPROVAL" | "OVERFLOW_RELEASE";
 export interface InhouseMail {
-  id: string; projectId: string; projectCode: string | null; projectName: string | null; people: string[]; userIds?: string[]; amount: number;
+  id: string; projectId: string; projectCode: string | null; projectName: string | null; people: string[]; userIds?: string[]; subject?: string | null; versions?: number[]; amount: number;
   to: string[]; cc: string[]; status: "SENT" | "FAILED"; error: string | null; sentAt: string | null; createdAt: string | null; attempts: number; resentAt: string | null; canResend: boolean;
 }
 export const useInhouseMails = (source: InhouseMailSource, projectId?: string) =>
   useQuery({ queryKey: ["inhouse-mails", source, projectId ?? "all"], queryFn: () => api<InhouseMail[]>(`/inhouse-mails?source=${source}${projectId ? `&projectId=${projectId}` : ""}`) });
+/** 2026-12-26 (CMD): one saved mail, read only (opening it never sends anything). */
+export interface InhouseMailDetail {
+  id: string; source: string | null; projectCode: string | null; projectName: string | null; to: string[]; cc: string[]; bcc: string[]; subject: string | null; body: string; attachments: string[];
+  status: "SENT" | "FAILED"; error: string | null; sentAt: string | null; createdAt: string | null; attempts: number; resentAt: string | null; versions: number[];
+  people: { name: string | null; employeeId: string | null; version: number | null; total: number; rows: { fromDate: string; toDate: string; description: string; days: number; perDay: number; amount: number }[] }[];
+}
+export const useInhouseMailDetail = (id: string | null) =>
+  useQuery({ queryKey: ["inhouse-mails", "detail", id], queryFn: () => api<InhouseMailDetail>(`/inhouse-mails/${encodeURIComponent(id!)}`), enabled: !!id });
 export function useResendInhouseMail() {
   const qc = useQueryClient();
   return useMutation({
