@@ -173,6 +173,8 @@ export function ProjectDetails() {
     <div className="mx-auto flex min-h-full min-w-0 max-w-[1400px] flex-col space-y-4">
       <div ref={stickHead} className="sticky -top-4 z-40 -mx-4 -mt-4 bg-background px-4 pb-1 pt-4 lg:-top-6 lg:-mx-6 lg:-mt-6 lg:px-6 lg:pt-6">
       <header className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-2.5 shadow-soft">
+        {/* 2026-12-26: the step Back button lives in the sticky header (moved from the bottom step bar). */}
+        {(planning || cancelled) && !aso && <Button variant="outline" size="sm" aria-label="Back to the previous step" disabled={step === 0 || leaving} onClick={() => setStep(step - 1)}><ArrowLeft className="size-4" aria-hidden /> Back</Button>}
         <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-royal text-white shadow-soft"><Building2 className="size-5" aria-hidden /></span>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[22px] font-bold leading-tight tracking-tight text-navy">{p.client?.name} · {p.code}</h1>
@@ -312,7 +314,6 @@ export function ProjectDetails() {
           end margins) to sit flush with the window edge and span the full width. It stays in normal flow, so it never covers content.
         */}
         <div className="sticky -bottom-4 z-30 -mx-4 -mb-4 mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border bg-surface/95 px-4 py-2.5 shadow-[0_-4px_12px_rgba(16,36,73,0.06)] backdrop-blur lg:-bottom-6 lg:-mx-6 lg:-mb-6 lg:px-6" role="region" aria-label="Step navigation">
-          <Button variant="outline" disabled={step === 0 || leaving} onClick={() => setStep(step - 1)}><ArrowLeft className="size-4" aria-hidden /> Back</Button>
           {/* Middle of the bar: the Pre-setup step draws its plan summary and "Use this plan" here. */}
           <div ref={setActionSlot} className="flex min-w-0 flex-1 justify-center" />
           {step !== 2 && <span className="text-xs text-muted-foreground">{step < 3 && !canNext ? blocked[step] : ""}</span>}

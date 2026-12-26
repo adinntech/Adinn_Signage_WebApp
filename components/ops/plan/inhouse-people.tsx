@@ -55,10 +55,11 @@ function SplitCosts({ projectId, leg, rows, nameOf }: { projectId: string; leg: 
   return (
     <div className="overflow-x-auto rounded-lg border border-border">
       <table className="w-full min-w-[720px] text-xs">
-        <thead className="bg-[#eef4ff] text-left text-navy"><tr><th className="px-3 py-1.5">Person</th><th className="px-3 py-1.5 text-right">Shops</th><th className="px-3 py-1.5">Trip</th><th className="px-3 py-1.5 text-right">Days / nights</th><th className="px-3 py-1.5 text-right">Km</th><th className="px-3 py-1.5 text-right">Travel</th><th className="px-3 py-1.5 text-right">Food</th><th className="px-3 py-1.5 text-right">Stay</th><th className="px-3 py-1.5 text-right">Total</th></tr></thead>
+        <thead className="bg-[#eef4ff] text-left text-navy"><tr><th className="w-12 px-3 py-1.5 text-right">S.No</th><th className="px-3 py-1.5">Person</th><th className="px-3 py-1.5 text-right">Shops</th><th className="px-3 py-1.5">Trip</th><th className="px-3 py-1.5 text-right">Days / nights</th><th className="px-3 py-1.5 text-right">Km</th><th className="px-3 py-1.5 text-right">Travel</th><th className="px-3 py-1.5 text-right">Food</th><th className="px-3 py-1.5 text-right">Stay</th><th className="px-3 py-1.5 text-right">Total</th></tr></thead>
         <tbody className="divide-y divide-border">
           {q.data.parts.map((p, i) => (
             <tr key={i}>
+              <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">{i + 1}</td>
               <td className="px-3 py-1.5 font-semibold text-navy">{rows[i]?.userId ? nameOf(rows[i]!.userId) : `Person ${i + 1}`}</td>
               <td className="px-3 py-1.5 text-right tabular-nums">{p.shops}</td>
               <td className="px-3 py-1.5 text-muted-foreground">{formatDateTime(p.tripStart)} → {formatDateTime(p.tripEnd)}</td>
@@ -71,7 +72,7 @@ function SplitCosts({ projectId, leg, rows, nameOf }: { projectId: string; leg: 
             </tr>
           ))}
         </tbody>
-        <tfoot className="border-t border-border bg-muted/40 font-bold"><tr><td className="px-3 py-1.5" colSpan={8}>Area total ({q.data.parts.length} people{q.isFetching ? ", updating…" : ""})</td><td className="px-3 py-1.5 text-right tabular-nums">{inr(q.data.total)}</td></tr></tfoot>
+        <tfoot className="border-t border-border bg-muted/40 font-bold"><tr><td className="px-3 py-1.5" colSpan={2}>Area total ({q.data.parts.length} people{q.isFetching ? ", updating…" : ""})</td><td className="px-3 py-1.5 text-right tabular-nums">{q.data.parts.reduce((n, p) => n + (p.shops ?? 0), 0)} shops</td><td className="px-3 py-1.5" colSpan={6} /><td className="px-3 py-1.5 text-right tabular-nums">{inr(q.data.total)}</td></tr></tfoot>
       </table>
       <p className="px-3 py-1.5 text-[11px] text-muted-foreground">Each person: road km from the start point through their own shops and back; days from that km and their shop count; the trip starts with the recce window. Whole area as one trip: {leg.calc.inHouse.days} / {leg.calc.inHouse.nights}, {inr(leg.calc.inHouse.total)}.</p>
     </div>

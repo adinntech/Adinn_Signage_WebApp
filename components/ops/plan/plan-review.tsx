@@ -48,10 +48,17 @@ function Stat({ icon: Icon, tone, value, label, split }: { icon: typeof CheckCir
   return (
     <div className="flex items-center gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5 shadow-soft">
       <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", STAT_TONE[tone])}><Icon className="size-[18px]" aria-hidden /></span>
-      <div className="min-w-0">
-        <p className="truncate text-xs text-muted-foreground">{label}</p>
-        <p className="truncate text-xl font-bold leading-tight tabular-nums text-navy">{value}</p>
-        {split && <p className="truncate text-[11px] text-muted-foreground">{split[0]} in-house · {split[1]} vendor</p>}
+      {/* 2026-12-26: the allocation cards (with an in-house / vendor split) read larger; the Plan cost card stays as it was. */}
+      <div className={cn("min-w-0", split && "flex-1")}>
+        <p className={cn("truncate", split ? "text-sm font-medium text-[#374151]" : "text-xs text-muted-foreground")}>{label}</p>
+        <p className={cn("truncate font-bold leading-tight tabular-nums text-navy", split ? "text-2xl" : "text-xl")}>{value}</p>
+        {split && (
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border pt-1.5 text-[13px] font-medium text-[#374151]">
+            <span className="inline-flex items-center gap-1"><Users className="size-3.5 text-recce" aria-hidden />In-house: <b className="font-bold tabular-nums text-navy">{split[0]}</b></span>
+            <span className="text-[#9CA3AF]" aria-hidden>|</span>
+            <span className="inline-flex items-center gap-1"><Truck className="size-3.5 text-vendor" aria-hidden />Vendor: <b className="font-bold tabular-nums text-navy">{split[1]}</b></span>
+          </p>
+        )}
       </div>
     </div>
   );

@@ -60,12 +60,18 @@ export function ApprovalDetail({ stage, backHref }: { stage: "HEAD" | "CMD"; bac
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="mx-auto max-w-7xl space-y-4">
       <Link href={backHref} className="inline-flex items-center gap-1.5 text-sm font-semibold text-royal hover:underline"><ArrowLeft className="size-4" aria-hidden /> Back to the list</Link>
 
       <header className="rounded-2xl border border-royal/20 bg-gradient-to-r from-[#EEF4FF] to-[#F8FAFF] p-5 text-navy shadow-soft">
-        <p className="text-xs font-semibold uppercase tracking-wide text-royal">{stage === "HEAD" ? "Operation Head approval" : "CMD approval"}</p>
-        <h1 className="mt-1 text-xl font-bold">{p ? `${p.client?.name ?? "-"} · ${p.code}` : projectId}</h1>
+        {/* 2026-12-26: the workload buttons sit in the header, top right, beside the title. */}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-royal">{stage === "HEAD" ? "Operation Head approval" : "CMD approval"}</p>
+            <h1 className="mt-1 text-xl font-bold">{p ? `${p.client?.name ?? "-"} · ${p.code}` : projectId}</h1>
+          </div>
+          {latest && shown && <div className="flex shrink-0 flex-wrap items-center gap-2"><StaffWorkloadButton projectId={projectId} highlight={latest.items.flatMap((i) => (i.employee ? [i.employee] : []))} /><VendorWorkloadButton projectId={projectId} /></div>}
+        </div>
         <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
           {p?.campaign && <span>{p.campaign}</span>}
           {p?.targetDate && <span className="inline-flex items-center gap-1.5"><CalendarDays className="size-4 text-royal" aria-hidden />Due {formatDate(p.targetDate)}</span>}
@@ -84,7 +90,6 @@ export function ApprovalDetail({ stage, backHref }: { stage: "HEAD" | "CMD"; bac
       {editing && <p role="status" className="flex items-center gap-2 rounded-xl border border-border bg-[#F8FAFC] p-3 text-sm text-muted-foreground"><Pencil className="size-4" aria-hidden /> Operations is changing this plan. Decisions open again when the new version is sent.</p>}
       {!latest || !shown ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">This project has no plan sent for approval yet.</p> : (
         <>
-          <div className="flex flex-wrap items-center justify-end gap-2"><StaffWorkloadButton projectId={projectId} highlight={latest.items.flatMap((i) => (i.employee ? [i.employee] : []))} /><VendorWorkloadButton projectId={projectId} /></div>
           {/* Head and CMD see the same versions table: tick lines for "Approve selected", or decide one line at a time. */}
           <ApprovalVersions view={view} staff={staff} shops={shops} select={{ can: (i) => openLines.some((x) => x.key === i.key), picked, toggle }} actions={actions} title={`Allocations · V${shown.versionNo}`} part="table" version={shown.versionNo} onVersion={setVerNo} toolbar={openLines.length > 0 ? bulkBar : null} />
           {/* In-house people: same search, status, area, sort, grid / list and pages as the Operations "In-house people" tab. */}
