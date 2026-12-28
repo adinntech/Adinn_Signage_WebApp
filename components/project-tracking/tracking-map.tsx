@@ -97,10 +97,10 @@ interface Props {
 }
 const NO_STATIONARY: MapStationary[] = [];
 /**
- * Stationary checkpoint (config v3): a real reading taken at a 10-minute boundary of a stop. Teal triangle, never joined by a line,
+ * Stationary checkpoint (config v3): a real reading taken at a 10-minute boundary of a stop. Green triangle (the stop's anchor = green square "A"), never joined by a line,
  * never counted as distance. `radiusM` (anchor = first captured checkpoint of a stop) draws the stationary radius as a dashed-look ring.
  */
-export interface MapCheckpoint { id: string; lat: number; lng: number; title: string; label: string; radiusM?: number | null; warn?: boolean }
+export interface MapCheckpoint { id: string; lat: number; lng: number; title: string; label: string; radiusM?: number | null; warn?: boolean; anchor?: boolean }
 const NO_CHECKPOINTS: MapCheckpoint[] = [];
 const NO_MANUAL: { id: string; lat: number; lng: number; title: string; recent?: boolean }[] = [];
 
@@ -462,14 +462,14 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     const seen = new Set<string>();
     for (const c of checkpoints) {
       seen.add(c.id);
-      const sig = `${key(c.lat)}|${key(c.lng)}|${c.radiusM ?? 0}|${c.label}|${c.title}|${c.warn ? 1 : 0}`;
+      const sig = `${key(c.lat)}|${key(c.lng)}|${c.radiusM ?? 0}|${c.label}|${c.title}|${c.warn ? 1 : 0}|${c.anchor ? 1 : 0}`;
       const cur = checkpointObjs.current.get(c.id);
       if (cur?.sig === sig) continue;
       cur?.objs.forEach((o) => o.setMap(null));
-      const color = c.warn ? "#B45309" : "#0D9488";
+      const color = c.warn ? "#B45309" : "#15803D";
       const objs: { setMap: (m: google.maps.Map | null) => void }[] = [];
-      if (c.radiusM) objs.push(new google.maps.Circle({ map, center: { lat: c.lat, lng: c.lng }, radius: c.radiusM, strokeColor: "#0D9488", strokeOpacity: 0.7, strokeWeight: 1.5, fillColor: "#0D9488", fillOpacity: 0.04, clickable: false, zIndex: 8 }));
-      const marker = new google.maps.Marker({ map, position: { lat: c.lat, lng: c.lng }, zIndex: 36, title: c.title, label: { text: c.label, color: "#fff", fontSize: "9px", fontWeight: "700" }, icon: { path: "M 0,-11 10,7 -10,7 z", scale: 1, fillColor: color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2, labelOrigin: new google.maps.Point(0, 2) } });
+      if (c.radiusM) objs.push(new google.maps.Circle({ map, center: { lat: c.lat, lng: c.lng }, radius: c.radiusM, strokeColor: "#15803D", strokeOpacity: 0.7, strokeWeight: 1.5, fillColor: "#15803D", fillOpacity: 0.04, clickable: false, zIndex: 8 }));
+      const marker = new google.maps.Marker({ map, position: { lat: c.lat, lng: c.lng }, zIndex: c.anchor ? 35 : 36, title: c.title, label: { text: c.label, color: "#fff", fontSize: "9px", fontWeight: "700" }, icon: { path: c.anchor ? "M -9,-9 9,-9 9,9 -9,9 z" : "M 0,-11 10,7 -10,7 z", scale: 1, fillColor: color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2, labelOrigin: new google.maps.Point(0, c.anchor ? 0 : 2) } });
       marker.addListener("click", () => pickers.current.onPickCheckpoint?.(c.id));
       objs.push(marker);
       checkpointObjs.current.set(c.id, { sig, objs });

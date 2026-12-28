@@ -44,6 +44,7 @@ export const CAPTURE_LABEL = {
 export function captureLabelFor(mode: "INTERVAL" | "MOTION" | null, configVersion: number | undefined): string {
   if (mode === "INTERVAL") return CAPTURE_LABEL.INTERVAL;
   if (mode !== "MOTION") return CAPTURE_LABEL.LEGACY;
+  if (configVersion === 4) return "Movement-based capture (config v4) · GPS every 10 sec, moving and stationary · Movement threshold 25m · Stationary 25m / 2 min";
   if (configVersion === 3) return "Movement-based capture (config v3) · GPS every 10 sec · Movement judged every 30 sec · Movement threshold 25m · Stationary 25m / 2 min";
   if (configVersion === 2) return "Movement-based capture (config v2) · Monitoring target 30 sec · Movement threshold 25m · Stationary 25m / 2 min";
   return CAPTURE_LABEL.MOTION;

@@ -27,6 +27,8 @@ import { buildDays, dayKeyIST, dayLabel, GAP_MS, roadScope, runsDistanceM, scope
 import { confirmedRoadPath, DEFAULT_CONFIRM_BUFFER, missingPairs, provisionalCut, provisionalTail } from "@/lib/route-confirmation";
 import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
 import { SessionCapture } from "./session-periods";
+import { StationaryEpisodes, type EpisodeSession } from "./stationary-episodes";
+import { anchorMarkers, episodesInDay, pendingRaw } from "@/lib/stationary-episodes";
 import { StationaryCheckpoints, type CheckpointSession } from "./stationary-checkpoints";
 import { CHECKPOINT_STATUS_TEXT, checkpointStatus, checkpointSummary, checkpointsInDay } from "@/lib/stationary-checkpoints";
 import type { MapCheckpoint } from "./tracking-map";
@@ -292,6 +294,8 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   // Same sessions as Period View, so the checkpoint panel and the state-based times agree with that table.
   const periodScope = useMemo(() => (selSession ? [selSession] : scopedList), [selSession, scopedList]);
   const cpSessions = useMemo<CheckpointSession[]>(() => periodScope.map((s) => ({ id: s.id, label: labelOf(s), status: s.status, configVersion: s.trackingConfigVersion ?? 1, radiusM: s.stationaryRadiusM ?? 25, checkpoints: s.stationaryCheckpoints ?? [] })), [periodScope]);
+  const epSessions = useMemo<EpisodeSession[]>(() => periodScope.map((s) => ({ id: s.id, label: labelOf(s), configVersion: s.trackingConfigVersion ?? 1, episodes: s.stationaryEpisodes ?? [] })), [periodScope]);
+  const rawWaiting = useMemo(() => (epSessions.some((s) => s.configVersion >= 4) ? pendingRaw(epSessions.flatMap((s) => episodesInDay(s.episodes, dayKey))) : undefined), [epSessions, dayKey]);
   const cpTotals = useMemo(() => {
     const v3 = cpSessions.filter((s) => s.configVersion >= 3);
     if (!v3.length) return undefined;
@@ -303,7 +307,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     if (liveOn || !showCheckpoints) return [];
     const out: MapCheckpoint[] = [];
     for (const s of cpSessions) {
-      const anchors = new Set<string>();
+      const marks = anchorMarkers(s.id, s.label, episodesInDay(epSessions.find((x) => x.id === s.id)?.episodes ?? [], dayKey), showRadius);
+      const anchors = new Set(marks.map((m) => m.episodeId)); // the circle stands on the anchor when it is known, else on the first checkpoint
+      out.push(...marks);
       for (const c of checkpointsInDay(s.checkpoints, dayKey)) {
         if (c.status !== "CAPTURED" || c.lat == null || c.lng == null) continue; // no location = no marker (never invented)
         const first = !anchors.has(c.episodeId);
@@ -314,7 +320,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       }
     }
     return out;
-  }, [cpSessions, dayKey, liveOn, showCheckpoints, showRadius]);
+  }, [cpSessions, epSessions, dayKey, liveOn, showCheckpoints, showRadius]);
   const cpCard = cpMarkers.find((m) => m.id === cpPicked) ?? null;
   const pickStay = useCallback((id: string) => { setStayId(id); setShopId(null); setShopIds([]); }, [setStayId, setShopId, setShopIds]);
   const hlSession = hl ? analysed.find((s) => s.id === hl.sessionId) ?? null : null;
@@ -625,8 +631,8 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         {!liveOn && cpTotals ? (
           <div className="flex flex-wrap items-center gap-3 text-xs text-[#374151]">
             <span className="font-semibold text-[#102449]">Map layers:</span>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={showCheckpoints} onChange={(e) => setShowCheckpoints(e.target.checked)} /> Stationary checkpoints (teal triangle)</label>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={showRadius} disabled={!showCheckpoints} onChange={(e) => setShowRadius(e.target.checked)} /> Stationary radius (around each stop&apos;s first checkpoint)</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showCheckpoints} onChange={(e) => setShowCheckpoints(e.target.checked)} /> Stops: anchor (green square A) and 10-minute checkpoints (numbered green triangles)</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showRadius} disabled={!showCheckpoints} onChange={(e) => setShowRadius(e.target.checked)} /> Stationary radius (green circle around each stop)</label>
           </div>
         ) : null}
         {locRows.length ? <LocationStatusPanel rows={locRows} refIso={refIso} socket={{ status: sock.connection.status, error: sock.connection.error, lastEventAt: sock.lastEventAt }} /> : null}
@@ -705,8 +711,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           </div>
         ) : sub === "route" ? (
           <div className="space-y-2 text-xs">
-            <TravelTimeline sessions={analysed} day={dayKey} periodSessions={periodScope} checkpoints={cpTotals} />
+            <TravelTimeline sessions={analysed} day={dayKey} periodSessions={periodScope} checkpoints={cpTotals} pendingRaw={rawWaiting} />
             <p className="text-[#6B7280]">{d.note} Distances are calculated from every accepted point; the map may draw fewer points for long sessions.</p>
+            <StationaryEpisodes projectId={projectId} sessions={epSessions} day={dayKey} now={d.generatedAt} canInspect={canForceEnd} />
             <StationaryCheckpoints sessions={cpSessions} day={dayKey} />
             <SessionCapture day={dayKey} picked={hlSession ? hl!.key : null} onPick={pickInterval}
               sessions={(selSession ? [selSession] : scopedList).map((s) => ({ id: s.id, label: labelOf(s), periods: s.periods, periodBasis: s.periodBasis, points: s.points, totalPoints: s.totalPoints, intervals: s.analysis?.intervals }))}

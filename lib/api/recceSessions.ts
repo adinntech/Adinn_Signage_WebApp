@@ -369,7 +369,9 @@ export interface OverallSession {
     /** Additive (GPS recovery; older servers: absent): last usable GPS reading the phone reported (time only), and a GPS monitoring
      *  stall = the tracking service still reports but GPS gave no usable reading inside the alert window. */
     lastGpsAt?: string | null; monitoringStalled?: boolean } & TrackingStateInfo;
-  /** Additive (Phase 6; older servers: absent): config version stamped at Start (1 = 50 m rules, 2/3 = 25 m). */
+  /** Additive (config v4; older servers: absent): each stop with its raw-reading counts and sync state. */
+  stationaryEpisodes?: import("../stationary-episodes").StationaryEpisode[];
+  /** Additive (Phase 6; older servers: absent): config version stamped at Start (1 = 50 m rules, 2/3/4 = 25 m). */
   trackingConfigVersion?: number; stationaryRadiusM?: number;
   /** Additive (Phase 3d): route-job counts of this session; null = route jobs off; absent = older server. */
   routeJobs?: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
@@ -516,6 +518,10 @@ const verifyKey = (projectId: string, sessionId: string) => [KEY, "verification"
 /** Read only; never calls Google (the server reads its own cached results). */
 export const useRouteVerification = (projectId: string, sessionId: string | null) =>
   useQuery({ queryKey: verifyKey(projectId, sessionId ?? ""), enabled: !!sessionId, queryFn: () => api<RouteVerification>(`${B(projectId)}/sessions/${sessionId}/verification`) });
+
+/** Raw 10-second readings of one stop, one page at a time (Operations / Coordinator). Mounted only while the row is open. */
+export const useRawObservations = (projectId: string, sessionId: string, episodeId: string, page: number, limit: number) =>
+  useQuery({ queryKey: [KEY, "raw-observations", projectId, sessionId, episodeId, page, limit], queryFn: () => api<import("../stationary-episodes").RawObservationPage>(`${B(projectId)}/sessions/${sessionId}/stationary-episodes/${encodeURIComponent(episodeId)}/observations?page=${page}&limit=${limit}`), placeholderData: keepPreviousData });
 
 /** Explicit Operations action: one Roads snapToRoads request set (server idempotent: a repeat returns the cached result). */
 export function useRequestRoadMatch(projectId: string, sessionId: string) {

@@ -102,12 +102,14 @@ export function intervalPoints(a: TrackAnalysis, iv: TimelineInterval): { lat: n
  * Summary metrics of the sessions in scope (derived on the server). The per-interval Type / From / To / Duration / Details table was
  * replaced by Session Capture (Period View, `session-periods.tsx`), which also carries the map highlight.
  */
-export function TravelTimeline({ sessions, day, periodSessions, checkpoints }: {
+export function TravelTimeline({ sessions, day, periodSessions, checkpoints, pendingRaw }: {
   sessions: AnalysedSession[]; day: string | null;
   /** Same sessions as Period View: when every one has periods, the times come from them (one source, no double counting). */
   periodSessions?: { periods?: CapturePeriod[] }[];
   /** Captured / total stationary checkpoints in scope (config v3); undefined = not shown. */
   checkpoints?: { captured: number; total: number };
+  /** Stop readings still on the phone (config v4); undefined = not shown. */
+  pendingRaw?: number;
 }) {
   if (!sessions.length) return <p className="text-[#6B7280]">No GPS timeline for this selection.</p>;
   let travelMs = 0, stationaryMs = 0, unknownMs = 0, travelM = 0, episodes = 0;
@@ -131,7 +133,7 @@ export function TravelTimeline({ sessions, day, periodSessions, checkpoints }: {
   return (
     <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
-        {[["Total Travel Distance", km(travelM)], ["Estimated Travel Time", dur(travelMs)], ["Stationary Time", dur(stationaryMs)], ["Unknown / GPS Gap Time", dur(unknownMs)], ["Stationary episodes", String(episodes)], ...(checkpoints ? [["Stationary Checkpoints", `${checkpoints.captured} / ${checkpoints.total}`]] : [])].map(([k, v]) => (
+        {[["Total Travel Distance", km(travelM)], ["Estimated Travel Time", dur(travelMs)], ["Stationary Time", dur(stationaryMs)], ["Unknown / GPS Gap Time", dur(unknownMs)], ["Stationary episodes", String(episodes)], ...(checkpoints ? [["Stationary Checkpoints", `${checkpoints.captured} / ${checkpoints.total}`]] : []), ...(pendingRaw !== undefined ? [["Pending Stationary Raw Sync", String(pendingRaw)]] : [])].map(([k, v]) => (
           <div key={k} className="rounded-xl border border-[#EEF0F3] bg-white p-2.5"><p className="text-[11px] text-[#6B7280]">{k}</p><p className="text-base font-bold tabular-nums text-[#111827]">{v}</p></div>
         ))}
       </div>
