@@ -357,6 +357,8 @@ export interface OverallSession {
   stationaryMs: number; missingIntervals: { from: string; to: string; ms: number }[];
   /** ON_DEMAND (Operations "Current Location") readings: map and history only, never part of route, distance, travel or stationary figures. */
   manualPoints?: { id: string; at: string; lat: number; lng: number; accuracy: number; quality: string | null; syncStatus: "ON_TIME" | "DELAYED"; requestId: string | null }[];
+  /** Additive (config v3): 10-minute stationary checkpoints; never route points, never distance. Older servers: absent. */
+  stationaryCheckpoints?: import("../stationary-checkpoints").StationaryCheckpoint[];
   points: { at: string; lat: number; lng: number; accuracy: number; source: string; legM: number; quality: "PREFERRED" | "ACCEPTABLE" | "LOW" | null; sync: "ON_TIME" | "DELAYED" }[];
   lastLocation: { lat: number; lng: number; accuracy: number; at: string | null; stale: boolean; live: boolean } | null;
   tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null;

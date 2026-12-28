@@ -27,6 +27,9 @@ import { buildDays, dayKeyIST, dayLabel, GAP_MS, roadScope, runsDistanceM, scope
 import { confirmedRoadPath, DEFAULT_CONFIRM_BUFFER, missingPairs, provisionalCut, provisionalTail } from "@/lib/route-confirmation";
 import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
 import { SessionCapture } from "./session-periods";
+import { StationaryCheckpoints, type CheckpointSession } from "./stationary-checkpoints";
+import { CHECKPOINT_STATUS_TEXT, checkpointStatus, checkpointSummary, checkpointsInDay } from "@/lib/stationary-checkpoints";
+import type { MapCheckpoint } from "./tracking-map";
 import { fmtAt } from "./ui";
 import { ACCURACY_TEXT, actualFix, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, manualIsRecent, newestPerPerson, pickLocation, RAW_STATE_TEXT, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
 import { LocationStatusPanel, type LocationRow } from "./location-status";
@@ -158,6 +161,10 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
 
   const [gmap, onMap] = useMapInstance();
   const [stayId, setStayId] = useState<string | null>(null);
+  // Independent map layers for stationary checkpoints (config v3): markers and the stationary radius around each stop's anchor.
+  const [showCheckpoints, setShowCheckpoints] = useState(true);
+  const [showRadius, setShowRadius] = useState(true);
+  const [cpPicked, setCpPicked] = useState<string | null>(null);
   const [seg, setSeg] = useState<{ routeId: string; at: string } | null>(null);
   const [hl, setHl] = useState<PickedInterval | null>(null);
   // Scope = selected person / session, with at least one point on the chosen day. Each session stays its own track (never joined).
@@ -278,6 +285,33 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const stays = useMemo(() => stayGroups(analysed, dayKey), [analysed, dayKey]);
   const stationary = useMemo(() => stayMarkers(stays), [stays]);
   const stay = stays.find((g) => g.id === stayId) ?? null;
+  // Same sessions as Period View, so the checkpoint panel and the state-based times agree with that table.
+  const periodScope = useMemo(() => (selSession ? [selSession] : scopedList), [selSession, scopedList]);
+  const cpSessions = useMemo<CheckpointSession[]>(() => periodScope.map((s) => ({ id: s.id, label: labelOf(s), status: s.status, configVersion: s.trackingConfigVersion ?? 1, radiusM: s.stationaryRadiusM ?? 25, checkpoints: s.stationaryCheckpoints ?? [] })), [periodScope]);
+  const cpTotals = useMemo(() => {
+    const v3 = cpSessions.filter((s) => s.configVersion >= 3);
+    if (!v3.length) return undefined;
+    const all = v3.flatMap((s) => checkpointsInDay(s.checkpoints, dayKey));
+    const sum = checkpointSummary(all);
+    return { captured: sum.captured, total: sum.total };
+  }, [cpSessions, dayKey]);
+  const cpMarkers = useMemo<MapCheckpoint[]>(() => {
+    if (liveOn || !showCheckpoints) return [];
+    const out: MapCheckpoint[] = [];
+    for (const s of cpSessions) {
+      const anchors = new Set<string>();
+      for (const c of checkpointsInDay(s.checkpoints, dayKey)) {
+        if (c.status !== "CAPTURED" || c.lat == null || c.lng == null) continue; // no location = no marker (never invented)
+        const first = !anchors.has(c.episodeId);
+        anchors.add(c.episodeId);
+        out.push({ id: `${s.id}:${c.episodeId}:${c.checkpointSeq}`, lat: c.lat, lng: c.lng, label: String(c.checkpointSeq), warn: c.outsideRadius,
+          radiusM: first && showRadius ? s.radiusM : null,
+          title: `${s.label} · Stationary checkpoint #${c.checkpointSeq} · scheduled ${fmtAt(c.scheduledAt)} · captured ${fmtAt(c.capturedAt)} · ±${Math.round(c.accuracy ?? 0)} m · ${CHECKPOINT_STATUS_TEXT[checkpointStatus(c)]}` });
+      }
+    }
+    return out;
+  }, [cpSessions, dayKey, liveOn, showCheckpoints, showRadius]);
+  const cpCard = cpMarkers.find((m) => m.id === cpPicked) ?? null;
   const pickStay = useCallback((id: string) => { setStayId(id); setShopId(null); setShopIds([]); }, [setStayId, setShopId, setShopIds]);
   const hlSession = hl ? analysed.find((s) => s.id === hl.sessionId) ?? null : null;
   const hlRoute = useMemo<MapRoute | null>(() => {
@@ -558,9 +592,21 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
             {recordedAll.invalid ? `${recordedAll.invalid} invalid coordinate(s) not plotted. ` : ""}{serverThinned ? `Server sent ${serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.` : ""}
           </p>
         ) : null}
+        {!liveOn && cpTotals ? (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[#374151]">
+            <span className="font-semibold text-[#102449]">Map layers:</span>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showCheckpoints} onChange={(e) => setShowCheckpoints(e.target.checked)} /> Stationary checkpoints (teal triangle)</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showRadius} disabled={!showCheckpoints} onChange={(e) => setShowRadius(e.target.checked)} /> Stationary radius (around each stop&apos;s first checkpoint)</label>
+          </div>
+        ) : null}
         {locRows.length ? <LocationStatusPanel rows={locRows} refIso={refIso} socket={{ status: sock.connection.status, error: sock.connection.error, lastEventAt: sock.lastEventAt }} /> : null}
         <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope, refIso, liveOn)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
+          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope, refIso, liveOn)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} checkpoints={cpMarkers} onPickCheckpoint={setCpPicked} />
+          {cpCard ? (
+            <div className="absolute bottom-3 left-3 max-w-[min(420px,calc(100%-24px))] rounded-xl border border-[#99F6E4] bg-white p-2 text-xs text-[#134E4A] shadow">
+              <div className="flex items-start gap-2"><p className="flex-1">{cpCard.title}</p><button type="button" className="text-[#6B7280]" onClick={() => setCpPicked(null)} aria-label="Close checkpoint details">×</button></div>
+            </div>
+          ) : null}
           {segment && (!dayKey || segment.date === dayKey) && !stay && !shop ? (
             <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]"><div className="pointer-events-auto"><SegmentCard d={segment} onClose={() => setSeg(null)} /></div></div>
           ) : null}
@@ -629,8 +675,9 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           </div>
         ) : sub === "route" ? (
           <div className="space-y-2 text-xs">
-            <TravelTimeline sessions={analysed} day={dayKey} />
+            <TravelTimeline sessions={analysed} day={dayKey} periodSessions={periodScope} checkpoints={cpTotals} />
             <p className="text-[#6B7280]">{d.note} Distances are calculated from every accepted point; the map may draw fewer points for long sessions.</p>
+            <StationaryCheckpoints sessions={cpSessions} day={dayKey} />
             <SessionCapture day={dayKey} picked={hlSession ? hl!.key : null} onPick={pickInterval}
               sessions={(selSession ? [selSession] : scopedList).map((s) => ({ id: s.id, label: labelOf(s), periods: s.periods, periodBasis: s.periodBasis, points: s.points, totalPoints: s.totalPoints, intervals: s.analysis?.intervals }))}
               pointView={

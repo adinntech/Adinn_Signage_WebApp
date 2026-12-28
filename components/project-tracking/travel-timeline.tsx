@@ -4,6 +4,8 @@ import { manualNote, timelineSourceText } from "@/lib/tracking-dashboard";
 import { X } from "lucide-react";
 import type { StationaryEpisode, TimelineInterval, TrackAnalysis } from "@/lib/api/recceSessions";
 import { dayKeyIST, haversineM, intervalsInScope, timelineTotals } from "@/lib/tracking-playback";
+import { periodTotals } from "@/lib/stationary-checkpoints";
+import type { CapturePeriod } from "@/lib/api/recceSessions";
 import type { MapStationary } from "./tracking-map";
 import { fmtAt } from "./ui";
 import { placeBasis, placeLabel, placeLetter } from "@/lib/tracking-places";
@@ -100,7 +102,13 @@ export function intervalPoints(a: TrackAnalysis, iv: TimelineInterval): { lat: n
  * Summary metrics of the sessions in scope (derived on the server). The per-interval Type / From / To / Duration / Details table was
  * replaced by Session Capture (Period View, `session-periods.tsx`), which also carries the map highlight.
  */
-export function TravelTimeline({ sessions, day }: { sessions: AnalysedSession[]; day: string | null }) {
+export function TravelTimeline({ sessions, day, periodSessions, checkpoints }: {
+  sessions: AnalysedSession[]; day: string | null;
+  /** Same sessions as Period View: when every one has periods, the times come from them (one source, no double counting). */
+  periodSessions?: { periods?: CapturePeriod[] }[];
+  /** Captured / total stationary checkpoints in scope (config v3); undefined = not shown. */
+  checkpoints?: { captured: number; total: number };
+}) {
   if (!sessions.length) return <p className="text-[#6B7280]">No GPS timeline for this selection.</p>;
   let travelMs = 0, stationaryMs = 0, unknownMs = 0, travelM = 0, episodes = 0;
   for (const s of sessions) {
@@ -108,14 +116,26 @@ export function TravelTimeline({ sessions, day }: { sessions: AnalysedSession[];
     travelMs += t.travelMs; stationaryMs += t.stationaryMs; unknownMs += t.unknownMs; travelM += t.travelM;
     episodes += episodesInScope(s.analysis, day).length;
   }
+  // Stationary / movement / unknown time = Period View's state-based calculation (the same numbers as that table). Distance stays GPS.
+  const statePeriods = !!periodSessions?.length && periodSessions.every((p) => p.periods);
+  let current = 0, completed = 0;
+  if (statePeriods) {
+    travelMs = 0; stationaryMs = 0; unknownMs = 0; episodes = 0;
+    for (const p of periodSessions!) {
+      const t = periodTotals(p.periods!, day);
+      travelMs += t.movementMs; stationaryMs += t.stationaryMs; unknownMs += t.unknownMs; episodes += t.episodes;
+      current += t.currentStationaryMs; completed += t.completedStationaryMs;
+    }
+  }
   const rules = sessions[0]!.analysis.rules;
   return (
     <div className="space-y-2">
-      <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        {[["Total Travel Distance", km(travelM)], ["Estimated Travel Time", dur(travelMs)], ["Stationary Time", dur(stationaryMs)], ["Unknown / GPS Gap Time", dur(unknownMs)], ["Stationary episodes", String(episodes)]].map(([k, v]) => (
+      <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {[["Total Travel Distance", km(travelM)], ["Estimated Travel Time", dur(travelMs)], ["Stationary Time", dur(stationaryMs)], ["Unknown / GPS Gap Time", dur(unknownMs)], ["Stationary episodes", String(episodes)], ...(checkpoints ? [["Stationary Checkpoints", `${checkpoints.captured} / ${checkpoints.total}`]] : [])].map(([k, v]) => (
           <div key={k} className="rounded-xl border border-[#EEF0F3] bg-white p-2.5"><p className="text-[11px] text-[#6B7280]">{k}</p><p className="text-base font-bold tabular-nums text-[#111827]">{v}</p></div>
         ))}
       </div>
+      {statePeriods ? <p className="text-[11px] text-[#4B5563]">Times follow Session Capture (Period View): current stop {dur(current)} · completed stops {dur(completed)} · total {dur(stationaryMs)}. State-based duration from the phone&apos;s confirmed states, not GPS location evidence{checkpoints ? `; GPS-confirmed: ${checkpoints.captured} captured checkpoint(s)` : ""}.</p> : null}
       <p className="text-[11px] text-[#6B7280]">{timelineSourceText(sessions)} counts as stationary when at least 2 samples stay within {rules.radiusM} m (accuracy ≤ {rules.maxAccuracyM} m); it ends after {rules.exitConfirmation} samples outside; a single sample outside that comes back is treated as GPS jitter. A gap over {rules.maxGapMin} min is Unknown (never counted as travel or stationary). Travel distance is the straight line between samples. Estimates only, never used for payment.{manualNote(sessions)}</p>
     </div>
   );
