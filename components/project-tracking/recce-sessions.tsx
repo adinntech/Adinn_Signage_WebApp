@@ -8,10 +8,12 @@ import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { downloadSessionsExcel, useRecceSessions, useSessionAnalytics, type RecceSession, type SessionFilters, type TrackingHealth } from "@/lib/api/recceSessions";
 import { OverallTracking } from "./overall-tracking";
+import { RouteVerificationModal } from "./route-verification";
 import { StartMonitorPanel } from "./start-monitor";
 import { useSessionEndedEvents } from "@/lib/use-session-ended";
 import { endLocationNote } from "@/lib/end-location";
 import { fmtAt } from "./ui";
+import { stateView, syncView } from "@/lib/tracking-state";
 import { durationHms } from "@/lib/route-replay";
 import { kmText } from "@/lib/session-analytics";
 import { SessionAnalyticsModal, type AnalyticsView } from "./session-analytics";
@@ -54,6 +56,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
   const q = useRecceSessions(projectId, f);
   const a = useSessionAnalytics(projectId, f);
   const [view, setView] = useState<AnalyticsView | null>(null);
+  const [verify, setVerify] = useState<RecceSession | null>(null); // Route verification (Operations / Coordinator / Super Admin)
   useSessionEndedEvents(projectId); // automatic End etc.: re-read sessions + monitor when the server closes a session
   const now = useNow();
   const set = (p: Partial<SessionFilters>) => setF((c) => ({ ...c, ...p, page: 1 }));
@@ -76,6 +79,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
         <Card icon={Clock3} label="Total Sessions" value={String(d?.summary.total ?? 0)} tone="#7C3AED" onClick={() => setView("total")} />
       </div>
       <SessionAnalyticsModal view={view} data={a.data} loading={a.isLoading} error={a.isError} onClose={() => setView(null)} />
+      {verify ? <RouteVerificationModal key={verify.id} projectId={projectId} sessionId={verify.id} title={`${verify.person.name} · ${fmtAt(verify.start.at)}`} onClose={() => setVerify(null)} /> : null}
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">Person
@@ -108,7 +112,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
           <>
             <div className="overflow-auto rounded-xl border border-[#EEF0F3]">
               <table className="w-full min-w-[1100px] text-sm">
-                <thead><tr><th className={th}>#</th><th className={th}>Person</th><th className={th}>Type</th><th className={`${th} text-right`}>Assigned Shops</th><th className={th}>Status</th><th className={th}>Start Time &amp; Location</th><th className={th}>End Time &amp; Location</th><th className={th}>Duration</th></tr></thead>
+                <thead><tr><th className={th}>#</th><th className={th}>Person</th><th className={th}>Type</th><th className={`${th} text-right`}>Assigned Shops</th><th className={th}>Status</th><th className={th}>Start Time &amp; Location</th><th className={th}>End Time &amp; Location</th><th className={th}>Duration</th>{canForceEnd ? <th className={th}>Route</th> : null}</tr></thead>
                 <tbody className="divide-y divide-[#F3F4F6]">
                   {d.items.map((r, i) => (
                     <tr key={r.id} className="align-top hover:bg-[#FAFAFB]">
@@ -117,11 +121,12 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
                       <td className="px-3 py-2.5">{r.person.type === "VENDOR" ? "Vendor" : "In-house"}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums" title="At start / at end / now">{r.assignedShops.current}<span className="block text-[11px] text-[#9CA3AF]">{r.assignedShops.atStart ?? "-"} → {r.assignedShops.atEnd ?? "-"}</span></td>
                       <td className="px-3 py-2.5"><Pill s={r.status === "ACTIVE" ? { label: "Active", color: "#B45309", bg: "#FFFBEB" } : { label: r.endKind === "AUTO_END" ? "AUTO ENDED" : r.endKind === "FORCE_END" ? "Force ended" : r.endKind === "COMPLETE_END" ? "Completed" : "Ended", color: "#475569", bg: "#F1F5F9" }} />
-                        {r.status === "ACTIVE" ? <span className="mt-1 block"><Pill s={HEALTH[r.tracking.health]} /></span> : null}
+                        {r.status === "ACTIVE" ? <TrackingStateCell t={r.tracking} /> : null}
                         {r.longRunning ? <span className="mt-1 block text-[11px] font-semibold text-[#B45309]">Running for a long time</span> : null}</td>
                       <td className="px-3 py-2.5"><div>{fmtAt(r.start.at)}</div><Place g={r.start.gps} none="Location not available" /></td>
                       <td className="px-3 py-2.5">{r.end ? <><div>{fmtAt(r.end.at)}</div>{!r.end.locationInfo ? (r.end.gps ? <Place g={r.end.gps} /> : <span className="text-xs text-[#9CA3AF]">Location not available{r.end.locationUnavailable ? ` (${reason[r.end.locationUnavailable.reason] ?? r.end.locationUnavailable.reason})` : ""}</span>) : (() => { const n = endLocationNote(r.end); return <>{n.showGps ? <Place g={r.end.gps} /> : <span className="text-xs text-[#9CA3AF]">{n.fallback}</span>}{n.note ? <span className="block text-xs text-[#6B7280]">{n.note}</span> : null}</>; })()}</> : <span className="text-[#9CA3AF]">-</span>}</td>
                       <td className="px-3 py-2.5 tabular-nums font-medium">{hms(shown(r))}{(f.from || f.to) && r.durationMs !== r.applicableMs ? <span className="block text-[11px] font-normal text-[#9CA3AF]">full {hms(r.status === "ACTIVE" ? r.durationMs + drift : r.durationMs)}</span> : null}</td>
+                      {canForceEnd ? <td className="px-3 py-2.5"><Button size="sm" variant="outline" onClick={() => setVerify(r)}><Route className="size-3.5" aria-hidden />Verify route</Button></td> : null}
                     </tr>
                   ))}
                 </tbody>
@@ -139,5 +144,26 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Phase 3: the server's tracking state (kept apart from Active / Ended), with the last GPS evidence and the last heartbeat shown
+ * separately, and pending sync. Older servers send no state: the earlier health pill is shown unchanged.
+ */
+function TrackingStateCell({ t }: { t: RecceSession["tracking"] }) {
+  const v = stateView(t);
+  const sync = syncView(t);
+  return (
+    <span className="mt-1 block space-y-0.5">
+      {v ? <span title={v.hint}><Pill s={v} /></span> : <Pill s={HEALTH[t.health]} />}
+      {v ? (
+        <span className="block text-[11px] text-[#6B7280]">
+          Last GPS: {t.lastGpsEvidenceAt ? fmtAt(t.lastGpsEvidenceAt) : "none yet"}
+          <span className="block">Last heartbeat: {t.lastHeartbeatAt ? fmtAt(t.lastHeartbeatAt) : "not reported"}</span>
+        </span>
+      ) : null}
+      {sync ? <span className={`block text-[11px] font-semibold ${sync.tone === "warn" ? "text-[#B45309]" : sync.tone === "ok" ? "text-[#047857]" : "text-[#9CA3AF]"}`}>{sync.label}</span> : null}
+    </span>
   );
 }

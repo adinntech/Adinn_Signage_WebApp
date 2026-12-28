@@ -3,6 +3,7 @@
 import type { TrackingHealth } from "@/lib/api/recceSessions";
 import { CAPTURE_TEXT, type CaptureFilter, type DashboardSummary, type GpsFilter, type JobFilter, type TrackingFilters, NO_TRACKING_FILTERS } from "@/lib/tracking-dashboard";
 import { fmtAt } from "./ui";
+import { STATE_TEXT, type TrackingState } from "@/lib/tracking-state";
 
 /** Phase 3d tracking summary + extra filters. Display only: every figure comes from the server answer of the sessions on screen. */
 const n = (v: number | null) => (v === null ? "Not available" : v.toLocaleString("en-IN"));
@@ -13,7 +14,7 @@ export function TrackingSummary({ s, roadOn, jobsOn }: { s: DashboardSummary; ro
     ["Vendor persons", n(s.vendorPersons)],
     ["In-house persons", n(s.inHousePersons)],
     ["Accepted GPS points", n(s.acceptedPoints)],
-    ["Pending uploads", "Not available", "The phone's unsent queue is not reported to the server."],
+    ["Pending uploads", n(s.pendingUploads), s.pendingUploads === null ? "No phone has reported its unsent queue (older app or server)." : "Records still on the phones, as last reported by them."],
     ["Pending route batches", jobsOn === false ? "Off" : n(s.pendingBatches), "Pending + processing + retry pending"],
     ["Failed route batches", jobsOn === false ? "Off" : n(s.failedBatches)],
     ["Last server update", s.lastServerUpdate ? `${fmtAt(s.lastServerUpdate)} IST` : "Not available"],
@@ -28,6 +29,13 @@ export function TrackingSummary({ s, roadOn, jobsOn }: { s: DashboardSummary; ro
           </div>
         ))}
       </div>
+      {s.stateCounts ? (
+        <p className="flex flex-wrap gap-2 text-[11px]" aria-label="Tracking states">
+          {(Object.keys(STATE_TEXT) as TrackingState[]).filter((k) => s.stateCounts![k]).map((k) => (
+            <span key={k} title={STATE_TEXT[k].hint} className="rounded-full px-2 py-0.5 font-semibold" style={{ color: STATE_TEXT[k].color, background: STATE_TEXT[k].bg }}>{STATE_TEXT[k].label}: {s.stateCounts![k]}</span>
+          ))}
+        </p>
+      ) : null}
       {roadOn === false ? <p className="text-[11px] text-[#6B7280]">Road route calls to Google are disabled on this server: lines are recorded GPS (raw / cleaned), not calculated road geometry.</p> : null}
     </div>
   );

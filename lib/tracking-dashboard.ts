@@ -3,6 +3,7 @@
  * nothing is invented: a value the server does not send is null ("Not available"), never 0.
  */
 import type { OverallSession, TrackingHealth } from "@/lib/api/recceSessions";
+import type { TrackingState } from "@/lib/tracking-state";
 import type { LocationPick } from "@/lib/gps-location";
 import { haversineM } from "@/lib/tracking-playback";
 import { jobsWaiting, type RouteJobs } from "@/lib/route-state";
@@ -31,11 +32,22 @@ export function captureModeOf(s: Pick<OverallSession, "tracking">): { mode: "INT
 }
 /** Screen wording per mode (Phase 3e). */
 export const CAPTURE_LABEL = {
-  MOTION: "Movement-based capture · Monitoring target 30 sec · Movement threshold 50m",
+  MOTION: "Movement-based capture · Monitoring target 30 sec · Movement threshold 50m (config v1)",
   INTERVAL: "Interval capture · Existing 10-minute capture workflow",
   ON_DEMAND: "Manual GPS capture",
   LEGACY: "Capture mode not reported by older client or unavailable grant metadata",
 } as const;
+/**
+ * Phase 6: the capture wording follows the config version stamped on the session at Start (v1 50 m, v2 25 m / 20 s stationary,
+ * v3 10 s GPS / 30 s movement window / 25 m). Older servers send no version: the v1 wording is kept.
+ */
+export function captureLabelFor(mode: "INTERVAL" | "MOTION" | null, configVersion: number | undefined): string {
+  if (mode === "INTERVAL") return CAPTURE_LABEL.INTERVAL;
+  if (mode !== "MOTION") return CAPTURE_LABEL.LEGACY;
+  if (configVersion === 3) return "Movement-based capture (config v3) · GPS every 10 sec · Movement judged every 30 sec · Movement threshold 25m · Stationary 25m / 2 min";
+  if (configVersion === 2) return "Movement-based capture (config v2) · Monitoring target 30 sec · Movement threshold 25m · Stationary 25m / 2 min";
+  return CAPTURE_LABEL.MOTION;
+}
 const captureOf = (s: OverallSession): CaptureFilter => captureModeOf(s).mode ?? "UNKNOWN";
 function jobClass(j: JobCounts | null): Exclude<JobFilter, "ALL"> {
   if (!j) return "NONE";
@@ -54,8 +66,10 @@ export function applyTrackingFilters(list: OverallSession[], f: TrackingFilters,
 
 export interface DashboardSummary {
   activePersons: number; vendorPersons: number; inHousePersons: number; acceptedPoints: number;
-  /** The phone's unsent queue is not reported to the server: always null here. */
-  pendingUploads: null;
+  /** Records still waiting on the phones, as the phones last reported them (Phase 4 stream / heartbeat). Null = no phone reported it. */
+  pendingUploads: number | null;
+  /** Active sessions per server tracking state (Phase 3). Null = older server (no state sent). */
+  stateCounts: Partial<Record<TrackingState, number>> | null;
   /** Null = route jobs off / older server (not 0). */
   pendingBatches: number | null; failedBatches: number | null;
   lastServerUpdate: string | null;
@@ -71,11 +85,24 @@ export function dashboardSummary(list: OverallSession[], refIso: string | null, 
     vendorPersons: [...people.values()].filter((t) => t === "VENDOR").length,
     inHousePersons: [...people.values()].filter((t) => t === "IN_HOUSE").length,
     acceptedPoints: list.reduce((n, s) => n + s.acceptedPoints, 0),
-    pendingUploads: null,
+    pendingUploads: pendingOf(list),
+    stateCounts: stateCountsOf(list),
     pendingBatches: anyJobs ? jobs.reduce((n, j) => n + jobsWaiting(j as RouteJobs), 0) : null,
     failedBatches: anyJobs ? jobs.reduce((n, j) => n + j.failed, 0) : null,
     lastServerUpdate: refIso,
   };
+}
+
+function pendingOf(list: OverallSession[]): number | null {
+  const reported = list.filter((s) => s.status === "ACTIVE" && typeof s.tracking.pendingReported === "number");
+  return reported.length ? reported.reduce((n, s) => n + (s.tracking.pendingReported ?? 0), 0) : null;
+}
+function stateCountsOf(list: OverallSession[]): Partial<Record<TrackingState, number>> | null {
+  const act = list.filter((s) => s.status === "ACTIVE" && s.tracking.state);
+  if (!act.length) return null;
+  const out: Partial<Record<TrackingState, number>> = {};
+  for (const s of act) out[s.tracking.state!] = (out[s.tracking.state!] ?? 0) + 1;
+  return out;
 }
 
 /**

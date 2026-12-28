@@ -81,7 +81,11 @@ export interface PetrolClaim {
     cutAmount?: number | null;
     verifiedEvidenceVersion: number | null;
     correction: { journeyId: string; side: PetrolSide; reason: string } | null;
+    /** Phase 9: distance decision kept at Verify (odometer as recorded, the approved figure and its reason, GPS snapshot of that moment). */
+    distance?: { odometerKm: number; approvedKm: number; reason: string | null; gps: PetrolGpsDistance | null; at: string } | null;
   } | null;
+  /** Phase 9 (detail only): GPS distance figures of this person's sessions; read only, never billing. */
+  gpsDistance?: PetrolGpsDistance | null;
   /** 2026-12-23: Operations verify -> Operation Head -> CMD (final). stage null = not in the chain. */
   approval?: {
     stage: PetrolApprovalStage | null;
@@ -161,7 +165,7 @@ function usePetrolAction<T extends { id: string }>(path: string, body: (b: T) =>
 }
 
 export const useVerifyPetrol = () =>
-  usePetrolAction("verify", (b: { id: string; expectedRev: number; remarks?: string; amount?: number; reason?: string }) => ({ expectedRev: b.expectedRev, ...(b.remarks ? { remarks: b.remarks } : {}), ...(b.amount != null ? { amount: b.amount, reason: b.reason } : {}) }));
+  usePetrolAction("verify", (b: { id: string; expectedRev: number; remarks?: string; amount?: number; reason?: string; approvedDistanceKm?: number; distanceReason?: string }) => ({ expectedRev: b.expectedRev, ...(b.remarks ? { remarks: b.remarks } : {}), ...(b.amount != null ? { amount: b.amount, reason: b.reason } : {}), ...(b.approvedDistanceKm != null ? { approvedDistanceKm: b.approvedDistanceKm, distanceReason: b.distanceReason } : {}) }));
 export const useRequestPetrolCorrection = () =>
   usePetrolAction("request-correction", (b: { id: string; expectedRev: number; reason: string; journeyId: string; side: PetrolSide }) => ({ expectedRev: b.expectedRev, reason: b.reason, journeyId: b.journeyId, side: b.side }));
 export const useRejectPetrol = () =>
@@ -211,3 +215,6 @@ export function usePetrolFileUrl(id: string, fileId: string, enabled = true) {
   const mine = state.key === key;
   return { url: mine ? state.url : null, failed: mine && state.failed, reason: mine ? state.reason : undefined, loading: enabled && !(mine && (state.url || state.failed)) };
 }
+
+export interface PetrolGpsDistance { distanceVersion: number; sessions: number; rawGpsM: number; opsApprovedM: number; unverifiedGapM: number; unresolvedGaps: number; roadMatchedM: number | null; roadMatchedSessions: number }
+

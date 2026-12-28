@@ -61,7 +61,7 @@ test("summary: distinct people per type, active persons, accepted points, batche
     sess({ id: "v", person: { id: "vu", name: "v", type: "VENDOR", vendorName: "Wi5" }, acceptedPoints: 5, routeJobs: { ...J0, processing: 1 } }),
   ];
   const s = dashboardSummary(list, at);
-  assert.deepEqual(s, { activePersons: 2, vendorPersons: 1, inHousePersons: 1, acceptedPoints: 25, pendingUploads: null, pendingBatches: 3, failedBatches: 2, lastServerUpdate: at });
+  assert.deepEqual(s, { activePersons: 2, vendorPersons: 1, inHousePersons: 1, acceptedPoints: 25, pendingUploads: null, stateCounts: null, pendingBatches: 3, failedBatches: 2, lastServerUpdate: at });
   const off = dashboardSummary([sess({ id: "x" })], null); // older server / jobs off
   assert.equal(off.pendingBatches, null); assert.equal(off.failedBatches, null); assert.equal(off.lastServerUpdate, null);
 });
