@@ -17,9 +17,7 @@ export interface LoginRoleOption {
   roles: Role[];
   /** Accent colour the sign-in form takes on when this role is selected. */
   accent: string;
-  /** BOM Studio cards: Employee ID + 4-digit MPIN only (no email, no password, no self-registration; the BOM admin resets an MPIN). */
-  mpinOnly?: boolean;
-  /** Example Employee ID shown in the box (BOM cards: the fixed ID of that login). */
+  /** Example Employee ID shown in the box (BOM cards: the ID of the demo login). */
   idExample?: string;
 }
 
@@ -30,9 +28,9 @@ export const LOGIN_ROLES: LoginRoleOption[] = [
   { key: "CLIENT_SERVICING", label: "Client Servicing", hint: "Client communication & approvals", icon: Handshake, roles: ["CLIENT_SERVICING"], accent: "#059669" },
   { key: "ADMIN", label: "Admin", hint: "Admin & management", icon: ShieldCheck, roles: ["SUPER_ADMIN", "MANAGEMENT"], accent: "#102449" },
   { key: "CMD", label: "CMD", hint: "High-amount approvals", icon: Crown, roles: ["CMD"], accent: "#B45309" },
-  { key: "BOM_ADMIN", label: "BOM Admin", hint: "BOM Studio administration", icon: Boxes, roles: ["BOM_ADMIN"], accent: "#0891B2", mpinOnly: true, idExample: "BOMADMIN" },
-  { key: "BOM_OPERATIONS", label: "BOM Operations", hint: "Designer & BOM generation", icon: PencilRuler, roles: ["BOM_OPERATIONS"], accent: "#0E7490", mpinOnly: true, idExample: "BOMOPS" },
-  { key: "BOM_INVENTORY", label: "BOM Inventory", hint: "Materials & checklists", icon: Warehouse, roles: ["BOM_INVENTORY"], accent: "#155E75", mpinOnly: true, idExample: "BOMINV" },
+  { key: "BOM_ADMIN", label: "BOM Admin", hint: "BOM Studio administration", icon: Boxes, roles: ["BOM_ADMIN"], accent: "#0891B2", idExample: "BOMADMIN" },
+  { key: "BOM_OPERATIONS", label: "BOM Operations", hint: "Designer & BOM generation", icon: PencilRuler, roles: ["BOM_OPERATIONS"], accent: "#0E7490", idExample: "BOMOPS" },
+  { key: "BOM_INVENTORY", label: "BOM Inventory", hint: "Materials & checklists", icon: Warehouse, roles: ["BOM_INVENTORY"], accent: "#155E75", idExample: "BOMINV" },
 ];
 
 /**
@@ -91,6 +89,9 @@ export const WEB_REGISTER_ROLES: { role: Role; key: LoginRoleKey; hint: string }
   { role: "SUPER_ADMIN", key: "ADMIN", hint: "System access" },
   { role: "OPERATION_HEAD", key: "OPERATION_HEAD", hint: "Recce allocation approvals" },
   { role: "CMD", key: "CMD", hint: "High-amount approvals" },
+  { role: "BOM_ADMIN", key: "BOM_ADMIN", hint: "BOM Studio administration" },
+  { role: "BOM_OPERATIONS", key: "BOM_OPERATIONS", hint: "Designer & BOM generation" },
+  { role: "BOM_INVENTORY", key: "BOM_INVENTORY", hint: "Materials & checklists" },
 ];
 /** Self-registered only until the first account of the role exists; then hidden. */
-export const ONE_TIME_ROLES: Role[] = ["OPERATION_HEAD", "CMD"];
+export const ONE_TIME_ROLES: Role[] = ["OPERATION_HEAD", "CMD", "BOM_ADMIN"];

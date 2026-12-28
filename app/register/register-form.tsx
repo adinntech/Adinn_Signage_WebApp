@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, fetchRegisterOptions, fieldErrorsOf, type Role } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { markBomAutoLaunch } from "@/lib/api/bomLink";
 import { AUTH_ERROR_MESSAGES, CREDENTIAL_DEFAULTS, checkCredential, credentialShape, emailRule, employeeIdRule, nameRule, phoneRule, toCredential } from "@/lib/auth-rules";
 import { LOGIN_ROLES, ONE_TIME_ROLES, WEB_REGISTER_ROLES } from "@/lib/login-roles";
 import { cn } from "@/lib/utils";
@@ -90,6 +91,7 @@ export function RegisterForm() {
       // The account is created and signed in, so go straight to the role's home.
       const me = await signUp({ name: v.name, email: v.email, phone: v.phone, employeeId: v.employeeId, role: v.role, credential: toCredential(v) });
       toast(`Welcome, ${me.name.split(" ")[0]}! Your account is ready.`, "success");
+      if (me.home?.startsWith("/bom")) markBomAutoLaunch(); // same as signing in: BOM accounts open BOM Studio right away
       router.replace(me.home || "/dashboard");
     } catch (err) {
       if (err instanceof ApiError) {

@@ -76,13 +76,11 @@ export function LoginForm() {
   const role = useWatch({ control, name: "role" });
   const idType = useWatch({ control, name: "idType" }) as IdType;
   const roleOption = LOGIN_ROLES.find((r) => r.key === role);
-  // Operation Head / CMD: "Create an account" only until the first account of that role exists.
+  // Operation Head / CMD / BOM Admin: "Create an account" only until the first account of that role exists.
   const oneTime = ONE_TIME_ROLES.includes(role as Role);
   const regOptions = useQuery({ queryKey: ["register-options"], queryFn: fetchRegisterOptions, staleTime: 30_000, enabled: oneTime });
-  const showRegister = !roleOption?.mpinOnly && (!oneTime || !!regOptions.data?.openRoles?.includes(role as Role));
+  const showRegister = !oneTime || !!regOptions.data?.openRoles?.includes(role as Role);
   const accent = roleOption?.accent ?? "#2563EB";
-  // BOM Studio cards: Employee ID + MPIN only.
-  const mpinOnly = !!roleOption?.mpinOnly;
   const idMeta = ID_TYPES[idType];
 
   function pickIdType(next: IdType) {
@@ -120,12 +118,6 @@ export function LoginForm() {
     clearErrors();
     writeLoginPref({ role, identifier: undefined, lastMethod: getValues("authMethod") });
   }, [role, setValue, clearErrors, getValues]);
-
-  useEffect(() => {
-    if (!mpinOnly) return;
-    setValue("authMethod", "MPIN");
-    setValue("idType", "employeeId");
-  }, [mpinOnly, role, setValue]);
 
   // Already signed in (e.g. opened /login in a second tab): go straight to the role home.
   useEffect(() => {
@@ -193,7 +185,7 @@ export function LoginForm() {
               </motion.div>
             )}
             <div className="space-y-5">
-                {!mpinOnly && <div role="tablist" aria-label="Sign in with" className="grid grid-cols-2 gap-2 rounded-2xl bg-[#eef3fc] p-1.5">
+                <div role="tablist" aria-label="Sign in with" className="grid grid-cols-2 gap-2 rounded-2xl bg-[#eef3fc] p-1.5">
                   {(Object.keys(ID_TYPES) as IdType[]).map((k) => {
                     const { label, icon: Icon } = ID_TYPES[k];
                     const active = idType === k;
@@ -214,7 +206,7 @@ export function LoginForm() {
                       </button>
                     );
                   })}
-                </div>}
+                </div>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="identifier" className="text-sm font-semibold text-[#102449] 2xl:text-base">
@@ -242,7 +234,7 @@ export function LoginForm() {
                   )}
                 </div>
 
-                <CredentialFields mode="login" switchLabel="Use MPIN" disabled={isSubmitting} lastUsed={lastUsed} mpinOnly={mpinOnly} />
+                <CredentialFields mode="login" switchLabel="Use MPIN" disabled={isSubmitting} lastUsed={lastUsed} />
 
                 <div className="flex items-center justify-between gap-3">
                   <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground 2xl:text-base">
@@ -250,7 +242,7 @@ export function LoginForm() {
                     Remember me
                   </label>
                   {/* Carries the typed ID and whether "Use MPIN" is on, so a password user resets a password and an MPIN user an MPIN. */}
-                  {mpinOnly ? <span className="text-sm text-muted-foreground 2xl:text-base">Forgot MPIN? Ask the BOM admin.</span> : <Link
+                  <Link
                     href="/forgot-password"
                     onClick={(e) => {
                       // Built at click time (not render time) from the current role's values; "t" makes every visit a fresh page.
@@ -260,7 +252,7 @@ export function LoginForm() {
                     }}
                     className="text-sm font-medium text-[var(--accent)] hover:underline 2xl:text-base">
                     Forgot MPIN / password?
-                  </Link>}
+                  </Link>
                 </div>
 
                 <motion.div whileTap={{ scale: 0.98 }}>
