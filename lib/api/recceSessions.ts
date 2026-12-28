@@ -475,10 +475,16 @@ export interface RouteGap {
   review: { distanceM: number | null; note: string; by: string; role: string | null; at: string } | null;
   fromPoint: (LatLng & { at: string }) | null; toPoint: (LatLng & { at: string }) | null;
 }
+export type RoadConfidence = "HIGH" | "MEDIUM" | "LOW";
+/** One graded piece of a road match. A LOW piece carries the raw readings (never snapped geometry): the road there is uncertain. */
+export interface RoadRunView { confidence: RoadConfidence; reasons: string[]; distanceM: number; readings: number; from: string | null; to: string | null; path: [number, number][] }
 export interface RoadMatchView {
-  id: string; status: string; provider: string; processingVersion: number; inputPoints: number; matchedPoints: number; requests: number; skipped: number;
+  /** Additive (newer servers). `graded` false = an older result without grades. */
+  graded?: boolean; unmatchedPoints?: number; coverage?: number | null; lowConfidenceM?: number | null; lowConfidenceSegments?: number; outdated?: boolean;
+  id: string; status: string; provider: string; processingVersion: number; inputPoints: number; matchedPoints: number; requests: number; skipped: Record<string, number> | null;
   distanceM: number | null; gapCount: number; error: string | null; startedAt: string; finishedAt: string | null; expiresAt: string | null;
-  segments: { fromEventId: string; toEventId: string; inputPoints: number; matchedInputs: number; status: string; error: string | null; distanceM: number | null; path: [number, number][]; interpolated: number }[];
+  segments: { fromEventId: string; toEventId: string; inputPoints: number; matchedInputs: number; status: string; error: string | null; distanceM: number | null; path: [number, number][]; interpolated: number;
+    runs?: RoadRunView[]; fromPoint?: (LatLng & { at: string }) | null; toPoint?: (LatLng & { at: string }) | null; offsetMedianM?: number | null; offsetMaxM?: number | null }[];
 }
 export interface EstimateView {
   id: string; status: string; provider: string; travelMode: string; error: string | null; startedAt: string; finishedAt: string | null; expiresAt: string | null;
@@ -500,6 +506,9 @@ export interface RouteVerification {
   sync: { missingSequence: number; streams: { received: number; highestReported: number | null; missing: number; missingRanges: [number, number][]; pendingReported: number | null; reportedAt: string | null; lastSeenAt: string | null }[] };
   distanceVersion: number;
   roadMatch: RoadMatchView | null; estimate: EstimateView | null;
+  /** Additive (newer servers): newest matching attempt, which may have failed after the shown result. */
+  lastAttempt?: { status: string; error: string | null; at: string } | null;
+  stationaryCheckpoints?: import("../stationary-checkpoints").StationaryCheckpoint[]; stationaryRadiusM?: number;
   notes: { raw: string; roads: string; estimate: string; gaps: string; cache: string };
 }
 

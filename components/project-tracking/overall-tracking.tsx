@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
-import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadRouteStates, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
+import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadRouteStates, useRoadScope, useRouteVerification, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
 import { shopPinColor } from "@/lib/shop-visit";
@@ -30,6 +30,8 @@ import { SessionCapture } from "./session-periods";
 import { StationaryCheckpoints, type CheckpointSession } from "./stationary-checkpoints";
 import { CHECKPOINT_STATUS_TEXT, checkpointStatus, checkpointSummary, checkpointsInDay } from "@/lib/stationary-checkpoints";
 import type { MapCheckpoint } from "./tracking-map";
+import { asMapRoutes, LayerBar, RouteVerificationModal, TRAFFIC_NOTE, UncertainKey } from "./route-verification";
+import { defaultLayers, hasRoadMatch, uncertainRuns, verificationLines, type VerifyLayer } from "@/lib/route-verify";
 import { fmtAt } from "./ui";
 import { ACCURACY_TEXT, actualFix, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, manualIsRecent, newestPerPerson, pickLocation, RAW_STATE_TEXT, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
 import { LocationStatusPanel, type LocationRow } from "./location-status";
@@ -65,6 +67,8 @@ const istText = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZon
 const OUTCOME: Record<QueueOutcome, string> = { LOADED: "loaded", PARTIAL: "partly loaded", FAILED: "could not be loaded", SKIPPED: "skipped", NOTHING: "nothing to request" };
 type Sub = "details" | "route" | "visits" | "alerts";
 
+const NO_RECORDED: ReturnType<typeof pickRecorded> = [];
+const NO_STAYS: ReturnType<typeof stayMarkers> = [];
 const MapBlock = memo(function MapBlock(props: React.ComponentProps<typeof TrackingMap>) { return <TrackingMap {...props} />; });
 
 /**
@@ -328,7 +332,23 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     return dd ? { ...dd, dayColor: colorOf(seg.routeId.split("#")[0]!).color } : null;
   }, [seg, list, roadView, roadData, days, colorOf, drawn]);
   const pickSegment = useCallback((p: { routeId: string; at: string }) => { setSeg(p); setStayId(null); }, [setSeg, setStayId]);
-  const mapRoutes = useMemo(() => (hlRoute ? [...routes, hlRoute] : routes), [routes, hlRoute]);
+  // Verification layers of ONE session (Operations / Coordinator / Super Admin). Reads the server's stored results; never calls Google.
+  const verifyId = canForceEnd && !liveOn ? (selected ?? (scopedList.length === 1 ? scopedList[0]!.id : null)) : null;
+  const verifyQ = useRouteVerification(projectId, verifyId);
+  const verify = verifyId && verifyQ.data?.sessionId === verifyId ? verifyQ.data : null;
+  const matched = hasRoadMatch(verify);
+  const [picked, setPicked] = useState<Partial<Record<VerifyLayer, boolean>>>({});
+  const layers = useMemo(() => ({ ...defaultLayers(matched), ...picked }), [matched, picked]);
+  const [trafficError, setTrafficError] = useState<string | null>(null);
+  const [compare, setCompare] = useState(false);
+  const roadLead = matched && layers.roads; // the matched route replaces the recorded / estimated line; Start / End markers stay
+  const mapRoutes = useMemo(() => {
+    const base = liveOn ? routes : routes.map((r) => ({ ...r, points: roadLead ? [] : r.points, start: layers.start ? r.start : null, end: layers.end ? r.end : null }));
+    const extra = verify ? asMapRoutes(verificationLines(verify, layers, dayKey), verify.startedAt) : [];
+    return [...base, ...extra, ...(hlRoute ? [hlRoute] : [])];
+  }, [routes, hlRoute, liveOn, roadLead, layers, verify, dayKey]);
+  const layerKeys: VerifyLayer[] = liveOn ? ["traffic"] : ["raw", ...(verify ? (["roads", "estimate"] as const) : []), "traffic", "stationary", ...(verify ? (["gaps"] as const) : []), "start", "end"];
+  const layerOff: Partial<Record<VerifyLayer, string>> = verify ? { ...(verify.roadMatch ? {} : { roads: "No road match yet. Open Route comparison to request one." }), ...(verify.estimate ? {} : { estimate: "No estimated route yet. Open Route comparison to request one." }) } : {};
   const pickInterval = useCallback((p: PickedInterval | null) => {
     setHl(p);
     if (!p) return;
@@ -444,7 +464,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const recordedAll = useMemo(() => recordedPoints(
     scopedList.map((s) => ({ id: s.id, personName: s.person.name, sessionLabel: sessionName(s), points: s.points })), dayKey,
     (sid, day) => { const s = scopedList.find((x) => x.id === sid); return s ? colorOf(groupKey(personKeyOf(s.person), s.id, day)).color : "#2563EB"; }), [scopedList, dayKey, colorOf]);
-  const recorded = pickRecorded(recordedAll.points, liveOn, focusSid, focusDay);
+  const recorded = liveOn || layers.raw ? pickRecorded(recordedAll.points, liveOn, focusSid, focusDay) : NO_RECORDED;
   const serverThinned = useMemo(() => scopedList.reduce((n, s) => n + Math.max(0, s.acceptedPoints - s.points.length), 0), [scopedList]);
 
   const toolbarPeople = useMemo(() => personOptions(list), [list]);
@@ -587,6 +607,16 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           {viewLabel || liveOn ? <span role="status" className="rounded-full bg-[#F3F6FB] px-3 py-1 text-xs font-semibold text-[#102449]">{liveOn ? "Live Track — recorded GPS only" : viewLabel}</span> : null}
           {single && split?.unsplitReason && modeCount.road > 0 ? <span className="text-[11px] text-[#6B7280]">Shown as one complete route: Outbound / Return not separated ({JOURNEY_REASON_TEXT[split.unsplitReason]}).</span> : null}
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <LayerBar keys={layerKeys} layers={layers} disabled={layerOff} onToggle={(k, on) => setPicked((l) => ({ ...l, [k]: on }))} />
+          {verify ? <Button size="sm" variant="outline" onClick={() => setCompare(true)}>Route comparison</Button> : null}
+          {verify && layers.roads && uncertainRuns(verify).length ? <UncertainKey /> : null}
+        </div>
+        {layers.traffic ? <p role="status" className="text-xs text-[#6B7280]">{trafficError ?? TRAFFIC_NOTE}</p> : null}
+        {verify && !matched ? <p role="status" className="text-xs text-[#92400E]">No verified road match for this session: recorded GPS is shown, and straight lines between readings are not the road travelled.</p> : null}
+        {canForceEnd && !liveOn && !verifyId && scopedList.length > 1 ? <p className="text-xs text-[#6B7280]">Choose one session to see its actual road route, estimated route and gaps.</p> : null}
+        {verifyId && verifyQ.isError ? <p role="alert" className="text-xs text-[#B91C1C]">The road-matched layers could not be loaded. Recorded GPS is shown.</p> : null}
+        {compare && verify ? <RouteVerificationModal key={verify.sessionId} projectId={projectId} sessionId={verify.sessionId} title={selSession ? labelOf(selSession) : scopedList[0] ? labelOf(scopedList[0]) : "Session"} onClose={() => setCompare(false)} /> : null}
         {!liveOn && (recordedAll.invalid || serverThinned) ? (
           <p role="status" className="text-xs text-[#B45309]">
             {recordedAll.invalid ? `${recordedAll.invalid} invalid coordinate(s) not plotted. ` : ""}{serverThinned ? `Server sent ${serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.` : ""}
@@ -601,7 +631,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         ) : null}
         {locRows.length ? <LocationStatusPanel rows={locRows} refIso={refIso} socket={{ status: sock.connection.status, error: sock.connection.error, lastEventAt: sock.lastEventAt }} /> : null}
         <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope, refIso, liveOn)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} checkpoints={cpMarkers} onPickCheckpoint={setCpPicked} />
+          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope, refIso, liveOn)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={liveOn || layers.stationary ? stationary : NO_STAYS} traffic={layers.traffic} onTrafficError={setTrafficError} onPickStationary={pickStay} onPickSegment={pickSegment} checkpoints={cpMarkers} onPickCheckpoint={setCpPicked} />
           {cpCard ? (
             <div className="absolute bottom-3 left-3 max-w-[min(420px,calc(100%-24px))] rounded-xl border border-[#99F6E4] bg-white p-2 text-xs text-[#134E4A] shadow">
               <div className="flex items-start gap-2"><p className="flex-1">{cpCard.title}</p><button type="button" className="text-[#6B7280]" onClick={() => setCpPicked(null)} aria-label="Close checkpoint details">×</button></div>

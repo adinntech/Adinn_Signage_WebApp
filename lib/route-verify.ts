@@ -1,4 +1,5 @@
-import type { GapReason, GapStatus, RouteVerification, VerifyApiConfig } from "@/lib/api/recceSessions";
+import type { GapReason, GapStatus, RoadRunView, RouteVerification, VerifyApiConfig } from "@/lib/api/recceSessions";
+import { dayKeyIST } from "@/lib/tracking-playback";
 
 /**
  * Route Verification screen helpers (pure). Each geometry stays its own layer and is never merged with another:
@@ -6,17 +7,94 @@ import type { GapReason, GapStatus, RouteVerification, VerifyApiConfig } from "@
  *  - Actual GPS Road-Matched Route — Google Roads API (snapToRoads of the recorded readings, cached <= 30 days);
  *  - Estimated Road Route — Google Routes API (a suggested DRIVE route through start, shops and end; not where the person travelled).
  */
-export type VerifyLayer = "raw" | "roads" | "estimate" | "gaps" | "stationary" | "startEnd";
+export type VerifyLayer = "raw" | "roads" | "estimate" | "traffic" | "stationary" | "checkpoints" | "radius" | "gaps" | "start" | "end";
 export const LAYER_TEXT: Record<VerifyLayer, string> = {
   raw: "Raw GPS",
   roads: "Actual GPS Road-Matched Route — Google Roads API",
   estimate: "Estimated Road Route — Google Routes API",
-  gaps: "Route gaps",
+  traffic: "Traffic now (not the traffic during the recce)",
   stationary: "Stationary places",
-  startEnd: "Start / End",
+  checkpoints: "Stationary checkpoints",
+  radius: "Stationary radius",
+  gaps: "Route gaps",
+  start: "Start marker",
+  end: "End marker",
 };
-export const LAYER_COLOR: Record<"raw" | "roads" | "estimate" | "gap", string> = { raw: "#64748B", roads: "#2563EB", estimate: "#9333EA", gap: "#DC2626" };
-export const DEFAULT_LAYERS: Record<VerifyLayer, boolean> = { raw: true, roads: true, estimate: false, gaps: true, stationary: true, startEnd: true };
+/** Short names for the layer buttons; the full name above is the hover text and the legend wording. */
+export const LAYER_SHORT: Record<VerifyLayer, string> = {
+  raw: "Raw GPS", roads: "Actual Road Route", estimate: "Estimated Route", traffic: "Traffic", stationary: "Stationary", checkpoints: "Checkpoints", radius: "Radius", gaps: "Gaps", start: "Start", end: "End",
+};
+export const LAYER_COLOR: Record<"raw" | "roads" | "estimate" | "gap", string> = { raw: "#2563EB", roads: "#F97316", estimate: "#9333EA", gap: "#DC2626" };
+/** A piece whose road is uncertain: grey dashed, the same look as an uncertain pair elsewhere on the tracking map. */
+export const UNCERTAIN_COLOR = "#6B7280";
+/** With a road match the matched route leads and raw GPS is one click away; without one raw GPS is what there is to show. */
+export const defaultLayers = (hasMatch: boolean): Record<VerifyLayer, boolean> => ({ raw: !hasMatch, roads: true, estimate: false, traffic: false, stationary: true, checkpoints: true, radius: true, gaps: true, start: true, end: true });
+
+export const LEG_REASON_TEXT: Record<string, string> = {
+  POOR_ACCURACY: "GPS accuracy worse than 50 m",
+  OFFSET_ABOVE_ACCURACY: "Road is further from the reading than its accuracy allows",
+  OFFSET_BORDERLINE: "Road is at the edge of the GPS accuracy",
+  DIRECTION_MISMATCH: "Phone was heading another way than this road",
+  DETOUR_TOO_LONG: "Road is much longer than the distance between the readings",
+  IMPLAUSIBLE_SPEED: "Would need an impossible speed",
+  ROAD_FLIP: "One reading jumped to a neighbouring road",
+  UNMATCHED_READING: "Google found no road for a reading here",
+  BATCH_CONFLICT: "Two requests placed the same reading on different roads",
+  SPARSE_READINGS: "Readings more than 300 m apart",
+};
+export const reasonText = (reasons: string[]) => reasons.map((r) => LEG_REASON_TEXT[r] ?? r).join(" · ");
+
+/** True when there is matched geometry that may be drawn as the actual road route. */
+export const hasRoadMatch = (v: Pick<RouteVerification, "roadMatch"> | null | undefined) =>
+  !!v?.roadMatch?.segments.some((s) => (s.runs?.length ? s.runs.some((r) => r.confidence !== "LOW" && r.path.length > 1) : false));
+
+/** Uncertain pieces for the Operations list, in travel order. */
+export const uncertainRuns = (v: Pick<RouteVerification, "roadMatch">): RoadRunView[] => (v.roadMatch?.segments ?? []).flatMap((s) => (s.runs ?? []).filter((r) => r.confidence === "LOW"));
+
+export interface VerifyLine { id: string; kind: "roads" | "uncertain" | "estimate" | "gap"; color: string; label: string; dashed: boolean; arrows: boolean; path: { lat: number; lng: number }[] }
+/**
+ * Lines of the verification layers (pure). Matched road = solid orange; uncertain pieces = grey dashed between the raw readings; estimate and
+ * gaps = dashed. Separate request segments are never joined. `day` (IST) keeps only what started on that day.
+ */
+export function verificationLines(v: Pick<RouteVerification, "roadMatch" | "estimate" | "gaps">, layers: Pick<Record<VerifyLayer, boolean>, "roads" | "estimate" | "gaps">, day: string | null = null): VerifyLine[] {
+  const out: VerifyLine[] = [];
+  const onDay = (at: string | null | undefined) => !day || (!!at && dayKeyIST(at) === day);
+  const pts = (path: [number, number][]) => path.map(([lat, lng]) => ({ lat, lng }));
+  if (layers.roads && v.roadMatch) {
+    const segs = v.roadMatch.segments;
+    segs.forEach((s, i) => {
+      if (s.runs?.length) s.runs.forEach((r, k) => {
+        if (r.path.length < 2 || !onDay(r.from)) return;
+        const low = r.confidence === "LOW";
+        out.push({ id: `verify-roads-${i}-${k}`, kind: low ? "uncertain" : "roads", color: low ? UNCERTAIN_COLOR : LAYER_COLOR.roads, label: low ? `Uncertain road (raw GPS shown): ${reasonText(r.reasons)}` : LAYER_TEXT.roads, dashed: low, arrows: !low, path: pts(r.path) });
+      });
+      // An older result has no grades: never drawn as a confirmed road.
+      else if (s.path.length > 1 && !day) out.push({ id: `verify-roads-${i}`, kind: "uncertain", color: UNCERTAIN_COLOR, label: "Older road match without quality check", dashed: true, arrows: false, path: pts(s.path) });
+      // Readings over 1 km apart are not matched. A time gap is drawn by the gaps layer instead.
+      const n = segs[i + 1];
+      if (n && s.toPoint && n.fromPoint && onDay(s.toPoint.at) && !v.gaps.some((g) => Date.parse(g.from) <= Date.parse(s.toPoint!.at) && Date.parse(g.to) >= Date.parse(n.fromPoint!.at)))
+        out.push({ id: `verify-hole-${i}`, kind: "uncertain", color: UNCERTAIN_COLOR, label: "Not matched: readings too far apart", dashed: true, arrows: false, path: [s.toPoint, n.fromPoint].map((p) => ({ lat: p.lat, lng: p.lng })) });
+    });
+  }
+  if (layers.estimate && v.estimate && v.estimate.path.length > 1) out.push({ id: "verify-estimate", kind: "estimate", color: LAYER_COLOR.estimate, label: LAYER_TEXT.estimate, dashed: true, arrows: false, path: pts(v.estimate.path) });
+  if (layers.gaps) for (const g of v.gaps) {
+    if (g.reason === "STATIONARY" || !g.fromPoint || !g.toPoint || !onDay(g.from)) continue;
+    out.push({ id: `verify-gap-${g.id}`, kind: "gap", color: LAYER_COLOR.gap, label: `Route gap (${GAP_STATUS_TEXT[g.status]}) — not travelled distance`, dashed: true, arrows: false, path: [g.fromPoint, g.toPoint].map((p) => ({ lat: p.lat, lng: p.lng })) });
+  }
+  return out;
+}
+
+/** Quality figures of the comparison panel. */
+export function matchQualityRows(v: RouteVerification): { label: string; value: string }[] {
+  const m = v.roadMatch;
+  const na = "Not requested";
+  return [
+    { label: "Matching coverage", value: m?.coverage != null ? `${Math.round(m.coverage * 100)}% of readings` : na },
+    { label: "Unmatched points", value: m ? String(m.unmatchedPoints ?? Math.max(0, m.inputPoints - m.matchedPoints)) : na },
+    { label: "Low-confidence segments", value: m ? (m.graded ? `${m.lowConfidenceSegments ?? 0} (${km(m.lowConfidenceM ?? 0)})` : "Not graded") : na },
+    { label: "GPS gaps", value: String(v.counts.gaps) },
+  ];
+}
 
 export const GAP_REASON_TEXT: Record<GapReason, string> = {
   STATIONARY: "Stationary (phone reported a stop)",
@@ -36,7 +114,7 @@ export function distanceRows(v: Pick<RouteVerification, "distances">) {
   const d = v.distances;
   return [
     { key: "raw", label: "Raw GPS distance", value: km(d.rawGpsM), hint: "Legs inside covered stretches only; gaps not counted." },
-    { key: "roads", label: "Road-matched distance (Google Roads)", value: d.roadMatchedM == null ? "Not requested" : km(d.roadMatchedM), hint: "From the cached snapped readings." },
+    { key: "roads", label: "Road-matched distance (Google Roads)", value: d.roadMatchedM == null ? "Not requested" : km(d.roadMatchedM), hint: "Accepted pieces only; uncertain pieces and gaps not counted." },
     { key: "estimate", label: "Estimated route distance (Google Routes)", value: d.estimatedM == null ? "Not requested" : km(d.estimatedM), hint: "A suggested route; not travelled distance." },
     { key: "gap", label: "Unverified gap distance", value: km(d.unverifiedGapM), hint: "Straight line across unreviewed / unresolved gaps; informational only." },
     { key: "approved", label: "Ops-approved distance", value: km(d.opsApprovedM), hint: `Raw GPS + approved gap distances (${km(d.approvedGapM)}).` },

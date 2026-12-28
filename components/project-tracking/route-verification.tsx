@@ -12,13 +12,40 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
 import { useRequestEstimate, useRequestRoadMatch, useReviewGap, useRouteVerification, type RouteGap, type RouteVerification } from "@/lib/api/recceSessions";
 import {
-  apiStatusText, DEFAULT_LAYERS, distanceRows, durationText, GAP_REASON_TEXT, GAP_STATUS_TEXT, gapNeedsReview, gapReviewBody, gapReviewProblem, km,
-  LAYER_COLOR, LAYER_TEXT, rawRuns, type GapReviewInput, type VerifyLayer,
+  apiStatusText, defaultLayers, distanceRows, durationText, GAP_REASON_TEXT, GAP_STATUS_TEXT, gapNeedsReview, gapReviewBody, gapReviewProblem, km,
+  hasRoadMatch, LAYER_COLOR, LAYER_SHORT, LAYER_TEXT, matchQualityRows, rawRuns, reasonText, UNCERTAIN_COLOR, uncertainRuns, verificationLines, type GapReviewInput, type VerifyLayer, type VerifyLine,
 } from "@/lib/route-verify";
-import { TrackingMap, type MapCommand, type MapPerson, type MapRoute, type MapStationary } from "./tracking-map";
+import { recordedPoints } from "@/lib/recorded-points";
+import { CHECKPOINT_STATUS_TEXT, checkpointStatus } from "@/lib/stationary-checkpoints";
+import { TrackingMap, type MapCheckpoint, type MapCommand, type MapPerson, type MapRoute, type MapStationary } from "./tracking-map";
 
 const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "-");
 const NOOP = () => {};
+/** Verification lines as map routes. Every point carries the same time, so the map never splits or orders them again. */
+export const asMapRoutes = (lines: VerifyLine[], at: string): MapRoute[] => lines.map((l) => ({ id: l.id, color: l.color, label: l.label, dashed: l.dashed, arrows: l.arrows, pointMarkers: false, start: null, end: null, points: l.path.map((p) => ({ ...p, accuracy: 0, at })) }));
+
+/** Independent on / off buttons of the map layers. */
+export function LayerBar({ keys, layers, onToggle, disabled }: { keys: VerifyLayer[]; layers: Record<VerifyLayer, boolean>; onToggle: (k: VerifyLayer, on: boolean) => void; disabled?: Partial<Record<VerifyLayer, string>> }) {
+  const line = (k: VerifyLayer) => (k === "roads" ? { borderColor: LAYER_COLOR.roads } : k === "estimate" ? { borderColor: LAYER_COLOR.estimate, borderStyle: "dashed" } : k === "gaps" ? { borderColor: LAYER_COLOR.gap, borderStyle: "dashed" } : null);
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Map layers">
+      {keys.map((k) => {
+        const why = disabled?.[k];
+        const mark = line(k);
+        return (
+          <label key={k} title={why ?? LAYER_TEXT[k]} className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${why ? "cursor-not-allowed border-[#E5E7EB] text-[#9CA3AF]" : layers[k] ? "cursor-pointer border-[#93C5FD] bg-[#EFF6FF] text-[#102449]" : "cursor-pointer border-[#E5E7EB] text-[#374151]"}`}>
+            <input type="checkbox" checked={layers[k] && !why} disabled={!!why} onChange={(e) => onToggle(k, e.target.checked)} />
+            {mark ? <span className="inline-block h-0 w-4 border-t-[3px]" style={mark} aria-hidden /> : k === "raw" ? <span className="inline-block size-2 rounded-full" style={{ background: LAYER_COLOR.raw }} aria-hidden /> : null}
+            {LAYER_SHORT[k]}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+export const UncertainKey = () => <span className="inline-flex items-center gap-1 text-[11px] text-[#4B5563]"><span className="inline-block h-0 w-4 border-t-[3px] border-dashed" style={{ borderColor: UNCERTAIN_COLOR }} aria-hidden />Uncertain road (raw GPS shown)</span>;
+export const TRAFFIC_NOTE = "Traffic shows Google's conditions right now where Google has data. It is not the traffic during the recce and not evidence of the route.";
+
 const NEVER_SPLIT = Number.MAX_SAFE_INTEGER; // the layers below are already split at gaps (raw) or are provider geometry
 
 /**
@@ -36,7 +63,11 @@ export function RouteVerificationModal({ projectId, sessionId, title, onClose }:
 
 function Body({ projectId, sessionId, v }: { projectId: string; sessionId: string; v: RouteVerification }) {
   const toast = useToast();
-  const [layers, setLayers] = useState(DEFAULT_LAYERS);
+  const matched = hasRoadMatch(v);
+  const [picked, setPicked] = useState<Partial<Record<VerifyLayer, boolean>>>({}); // only what the user changed; the rest follows the data
+  const layers = useMemo(() => ({ ...defaultLayers(matched), ...picked }), [matched, picked]);
+  const [trafficError, setTrafficError] = useState<string | null>(null);
+  const uncertain = uncertainRuns(v);
   const roads = useRequestRoadMatch(projectId, sessionId);
   const estimate = useRequestEstimate(projectId, sessionId);
   const roadsCfg = apiStatusText(v.config.roads);
@@ -44,21 +75,29 @@ function Body({ projectId, sessionId, v }: { projectId: string; sessionId: strin
 
   const routes = useMemo<MapRoute[]>(() => {
     const out: MapRoute[] = [];
-    if (layers.raw) rawRuns(v.raw.points, v.gaps).forEach((run, i) => out.push({ id: `raw-${i}`, color: LAYER_COLOR.raw, label: LAYER_TEXT.raw, points: run, start: null, end: null, pointMarkers: false }));
-    if (layers.roads && v.roadMatch) v.roadMatch.segments.forEach((s, i) => s.path.length > 1 && out.push({ id: `roads-${i}`, color: LAYER_COLOR.roads, label: LAYER_TEXT.roads, points: s.path.map(([lat, lng]) => ({ lat, lng, accuracy: 0, at: v.startedAt })), start: null, end: null, pointMarkers: false, arrows: true }));
-    if (layers.estimate && v.estimate && v.estimate.path.length > 1) out.push({ id: "estimate", color: LAYER_COLOR.estimate, label: LAYER_TEXT.estimate, dashed: true, points: v.estimate.path.map(([lat, lng]) => ({ lat, lng, accuracy: 0, at: v.startedAt })), start: null, end: null, pointMarkers: false });
-    if (layers.gaps) v.gaps.forEach((g) => g.reason !== "STATIONARY" && g.fromPoint && g.toPoint && out.push({ id: `gap-${g.id}`, color: LAYER_COLOR.gap, label: `Route gap (${GAP_STATUS_TEXT[g.status]}) — not travelled distance`, dashed: true, points: [{ ...g.fromPoint, accuracy: 0 }, { ...g.toPoint, accuracy: 0 }], start: null, end: null, pointMarkers: false }));
-    return out;
-  }, [layers, v]);
-  const stationary = useMemo<MapStationary[]>(() => (layers.stationary ? v.stationary.filter((s) => s.anchor).map((s, i) => ({ id: `st-${i}`, lat: s.anchor!.lat, lng: s.anchor!.lng, radiusM: Math.max(10, s.maxSpreadM ?? 25), color: "#475569", title: `Stationary ${fmt(s.from)} – ${fmt(s.to)} · ${durationText(s.durationMs)}`, label: "S" })) : []), [layers.stationary, v.stationary]);
+    // The thin line between raw readings only helps while no matched route is drawn; the readings themselves are markers.
+    if (layers.raw && !(layers.roads && matched)) rawRuns(v.raw.points, v.gaps).forEach((run, i) => out.push({ id: `raw-${i}`, color: LAYER_COLOR.raw, label: LAYER_TEXT.raw, points: run, start: null, end: null, pointMarkers: false }));
+    return [...out, ...asMapRoutes(verificationLines(v, layers), v.startedAt)];
+  }, [layers, matched, v]);
+  const recorded = useMemo(() => (layers.raw ? recordedPoints([{ id: v.sessionId, personName: "Recorded GPS", sessionLabel: "this session", points: v.raw.points.map((p) => ({ ...p, source: "PERIODIC" })) }], null, () => LAYER_COLOR.raw).points : []), [layers.raw, v]);
+  const checkpoints = useMemo<MapCheckpoint[]>(() => {
+    const seen = new Set<string>();
+    return (v.stationaryCheckpoints ?? []).flatMap((c) => {
+      if (c.status !== "CAPTURED" || c.lat == null || c.lng == null) return []; // no location = no marker
+      const first = !seen.has(c.episodeId);
+      seen.add(c.episodeId);
+      return [{ id: `${c.episodeId}:${c.checkpointSeq}`, lat: c.lat, lng: c.lng, label: String(c.checkpointSeq), warn: c.outsideRadius, radiusM: first && layers.radius ? (v.stationaryRadiusM ?? 25) : null, title: `Stationary checkpoint #${c.checkpointSeq} · ${fmt(c.capturedAt)} · ±${Math.round(c.accuracy ?? 0)} m · ${CHECKPOINT_STATUS_TEXT[checkpointStatus(c)]}` }];
+    });
+  }, [layers.radius, v]);
+  const stationary = useMemo<MapStationary[]>(() => (layers.stationary ? v.stationary.filter((s) => s.anchor).map((s, i) => ({ id: `st-${i}`, lat: s.anchor!.lat, lng: s.anchor!.lng, radiusM: layers.radius ? (v.stationaryRadiusM ?? 25) : 0, color: "#475569", title: `Stationary ${fmt(s.from)} – ${fmt(s.to)} · ${durationText(s.durationMs)}`, label: "S" })) : []), [layers.stationary, layers.radius, v.stationary, v.stationaryRadiusM]);
   const persons = useMemo<MapPerson[]>(() => {
-    if (!layers.startEnd) return [];
     const out: MapPerson[] = [];
-    if (v.start) out.push({ id: "start", name: "Session start", color: "#16A34A", lat: v.start.lat, lng: v.start.lng, stale: false, live: false });
-    if (v.end) out.push({ id: "end", name: "Session end", color: "#DC2626", lat: v.end.lat, lng: v.end.lng, stale: false, live: false });
+    if (v.start && layers.start) out.push({ id: "start", name: "Session start", color: "#16A34A", lat: v.start.lat, lng: v.start.lng, stale: false, live: false });
+    if (v.end && layers.end) out.push({ id: "end", name: "Session end", color: "#DC2626", lat: v.end.lat, lng: v.end.lng, stale: false, live: false });
     return out;
-  }, [layers.startEnd, v.start, v.end]);
-  const command = useMemo<MapCommand>(() => ({ kind: "area", points: [...v.raw.points, ...(v.start ? [v.start] : []), ...(v.end ? [v.end] : [])], token: 1 }), [v.raw.points, v.start, v.end]);
+  }, [layers.start, layers.end, v.start, v.end]);
+  const [command, setCommand] = useState<MapCommand>(() => ({ kind: "area", points: [...v.raw.points, ...(v.start ? [v.start] : []), ...(v.end ? [v.end] : [])], token: 1 }));
+  const show = (path: [number, number][]) => setCommand((c) => ({ kind: "area", points: path.map(([lat, lng]) => ({ lat, lng })), token: c.token + 1 }));
 
   const run = async (kind: "roads" | "estimate") => {
     try {
@@ -67,25 +106,35 @@ function Body({ projectId, sessionId, v }: { projectId: string; sessionId: strin
       else if (r.status === "DISABLED") toast("This Google API is disabled on the server.", "error");
       else if (r.status === "BUDGET_EXCEEDED") toast("Daily request limit reached. Try again tomorrow.", "error");
       else toast(r.cached ? "Cached result shown (no new Google request)." : `Request finished: ${r.status}.`);
-      if (kind === "roads") setLayers((l) => ({ ...l, roads: true })); else setLayers((l) => ({ ...l, estimate: true }));
+      setPicked((l) => ({ ...l, [kind]: true }));
     } catch (e) { toast(errorMessage(e), "error"); }
   };
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
       <div className="min-w-0 space-y-3">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Map layers">
-          {(Object.keys(LAYER_TEXT) as VerifyLayer[]).map((k) => (
-            <label key={k} className="flex cursor-pointer items-center gap-1.5 rounded-md border border-[#E5E7EB] px-2 py-1 text-xs text-[#374151]">
-              <input type="checkbox" checked={layers[k]} onChange={(e) => setLayers((l) => ({ ...l, [k]: e.target.checked }))} />
-              {k === "raw" || k === "roads" || k === "estimate" ? <span className="inline-block h-0.5 w-4" style={{ background: LAYER_COLOR[k] }} aria-hidden /> : k === "gaps" ? <span className="inline-block h-0 w-4 border-t-2 border-dashed" style={{ borderColor: LAYER_COLOR.gap }} aria-hidden /> : null}
-              {LAYER_TEXT[k]}
-            </label>
-          ))}
-        </div>
-        <TrackingMap persons={persons} shops={[]} route={[]} routeColor={LAYER_COLOR.raw} selectedPersonId={null} selectedShopId={null} command={command} onPickPerson={NOOP} onPickShop={NOOP} height={480} routes={routes} gapMs={NEVER_SPLIT} stationary={stationary} />
+        <LayerBar keys={Object.keys(LAYER_TEXT) as VerifyLayer[]} layers={layers} onToggle={(k, on) => setPicked((l) => ({ ...l, [k]: on }))} disabled={v.estimate ? undefined : { estimate: "No estimated route was requested for this session" }} />
+        {!matched ? <p role="status" className="rounded-lg bg-[#FFFBEB] p-2 text-xs text-[#92400E]">No verified road match for this session, so the recorded GPS readings are shown. Straight lines between readings are not the road travelled.</p> : null}
+        {v.roadMatch?.outdated ? <p role="status" className="rounded-lg bg-[#FFFBEB] p-2 text-xs text-[#92400E]">New readings arrived or the matching rules changed after this road match. Match again to update it.</p> : null}
+        {layers.traffic ? <p className="text-[11px] text-[#6B7280]">{trafficError ?? TRAFFIC_NOTE}</p> : null}
+        <TrackingMap persons={persons} shops={[]} route={[]} routeColor={LAYER_COLOR.raw} selectedPersonId={null} selectedShopId={null} command={command} onPickPerson={NOOP} onPickShop={NOOP} height={480} routes={routes} gapMs={NEVER_SPLIT} stationary={stationary} recorded={recorded} recordedKey={v.sessionId} checkpoints={layers.checkpoints ? checkpoints : []} traffic={layers.traffic} onTrafficError={setTrafficError} />
+        {uncertain.length ? <UncertainKey /> : null}
         <p className="text-[11px] text-[#6B7280]">Map data and road results © {v.config.attribution}. {v.notes.cache}</p>
         {v.raw.thinned ? <p className="text-xs text-[#92400E]">Raw GPS is thinned for drawing ({v.raw.points.length} of {v.raw.total} readings shown); distances use every reading.</p> : null}
+        {uncertain.length ? (
+          <section>
+            <h3 className="mb-1 text-sm font-semibold text-[#111827]">Uncertain road sections ({uncertain.length})</h3>
+            <p className="mb-2 text-[11px] text-[#6B7280]">The recorded GPS does not support one road here. These sections are not counted in the road-matched distance.</p>
+            <ul className="max-h-56 divide-y divide-[#F3F4F6] overflow-auto rounded-lg border border-[#E5E7EB] text-xs">
+              {uncertain.map((r, i) => (
+                <li key={`${r.from}-${i}`} className="flex items-start gap-2 px-2 py-1.5">
+                  <div className="min-w-0 flex-1"><p className="text-[#111827]">{fmt(r.from)} – {fmt(r.to)} · {r.readings} readings</p><p className="text-[#6B7280]">{reasonText(r.reasons)}</p></div>
+                  <Button size="sm" variant="outline" disabled={!r.path.length} onClick={() => show(r.path)}>Show</Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         <GapList projectId={projectId} sessionId={sessionId} gaps={v.gaps} note={v.notes.gaps} />
       </div>
       <aside className="space-y-3">
@@ -95,6 +144,12 @@ function Body({ projectId, sessionId, v }: { projectId: string; sessionId: strin
             {distanceRows(v).map((r) => (
               <div key={r.key}><div className="flex justify-between gap-2"><dt className="text-[#4B5563]">{r.label}</dt><dd className="font-semibold tabular-nums text-[#111827]">{r.value}</dd></div><p className="text-[11px] text-[#9CA3AF]">{r.hint}</p></div>
             ))}
+          </dl>
+          <h3 className="mb-1 mt-3 text-sm font-semibold text-[#111827]">Road match quality</h3>
+          <dl className="space-y-1 text-xs">
+            {matchQualityRows(v).map((r) => <div key={r.label} className="flex justify-between gap-2"><dt className="text-[#4B5563]">{r.label}</dt><dd className="font-semibold tabular-nums text-[#111827]">{r.value}</dd></div>)}
+            <div className="flex justify-between gap-2"><dt className="text-[#4B5563]">Last road matching</dt><dd className="text-right font-semibold text-[#111827]">{v.roadMatch ? fmt(v.roadMatch.finishedAt ?? v.roadMatch.startedAt) : "Not requested"}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-[#4B5563]">Last Google request</dt><dd className="text-right font-semibold text-[#111827]">{v.lastAttempt ? `${v.lastAttempt.status}${v.lastAttempt.error ? ` (${v.lastAttempt.error})` : ""}` : "None"}</dd></div>
           </dl>
           <p className="mt-2 text-[11px] text-[#6B7280]">Gaps: {v.counts.gaps} · needing review: {v.counts.unresolved} · missing in received sequence: {v.sync.missingSequence} · distance rules v{v.distanceVersion}</p>
         </section>

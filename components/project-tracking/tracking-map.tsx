@@ -86,6 +86,10 @@ interface Props {
   onPickCheckpoint?: (id: string) => void;
   /** Every accepted recorded GPS point of the selection (independent of cleaning / gaps / road). Overlapping ones are clustered with a count. */
   recorded?: RecordedPoint[];
+  /** Google's traffic overlay: conditions NOW, never the traffic at the time of a recorded route. */
+  traffic?: boolean;
+  /** Told when the traffic overlay could not be switched on (null = fine). */
+  onTrafficError?: (message: string | null) => void;
   /** Changes with the selection (person / session / day); the view is fitted to the recorded points once per key. */
   recordedKey?: string;
   /** Receives the clusters drawn at the current zoom (for the summary line). */
@@ -112,7 +116,7 @@ function near(a: MapShop, b: MapShop) {
 const NO_ROUTES: MapRoute[] = [];
 const NO_RECORDED: RecordedPoint[] = [];
 
-function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, manual = NO_MANUAL, stationary = NO_STATIONARY, onPickStationary, checkpoints = NO_CHECKPOINTS, onPickCheckpoint, recorded = NO_RECORDED, recordedKey = "", onClusters }: Props) {
+function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, manual = NO_MANUAL, stationary = NO_STATIONARY, onPickStationary, checkpoints = NO_CHECKPOINTS, onPickCheckpoint, recorded = NO_RECORDED, recordedKey = "", onClusters, traffic = false, onTrafficError }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
@@ -343,6 +347,22 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
       el.removeEventListener("touchend", onTouchEnd, { capture: true });
     };
   }, []);
+
+  // Traffic: Google's own overlay on the same map. Created on first use; routes keep their own lines above it.
+  const trafficCb = useRef(onTrafficError);
+  useEffect(() => { trafficCb.current = onTrafficError; });
+  useEffect(() => {
+    if (!map || !traffic) return;
+    let off = false;
+    let layer: google.maps.TrafficLayer | null = null;
+    google.maps.importLibrary("maps").then((lib) => {
+      if (off) return;
+      layer = new (lib as google.maps.MapsLibrary).TrafficLayer();
+      layer.setMap(map);
+      trafficCb.current?.(null);
+    }).catch(() => { if (!off) trafficCb.current?.("Google traffic could not be loaded. The recorded routes are not affected."); });
+    return () => { off = true; layer?.setMap(null); };
+  }, [map, traffic]);
 
   // Recorded GPS layer: every accepted point, clustered by screen distance (presentation only; stored coordinates are never moved).
   useEffect(() => {
