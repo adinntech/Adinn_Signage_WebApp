@@ -22,6 +22,7 @@ import { ExportMenu } from "./export-menu";
 import { ZohoToggle } from "./zoho-toggle";
 import { ApprovalTag, RateStatusDialog } from "./rate-status-dialog";
 import { ZohoVendorDrawer } from "./zoho-vendor-drawer";
+import { VendorBankDialog } from "./vendor-bank-dialog";
 
 const money = (n: number | null) => (n == null ? "–" : `₹${n}`);
 
@@ -39,6 +40,7 @@ export function VendorMaster({ canWrite, signageOnly, onSignageOnly, costed, con
   const [viewing, setViewing] = useState<ZohoVendorRow | null>(null);
   const [statusFor, setStatusFor] = useState<ZohoVendorRow | null>(null);
   const clear = useSetZohoPrice();
+  const [bankFor, setBankFor] = useState<ZohoVendorRow | null>(null);
   // A notification link (?rateFor=<Zoho contact id>&n=<name>) opens that vendor's amount approval status straight away, then the address is cleaned.
   const [linked, setLinked] = useState<{ id: string; name: string } | null>(() => {
     if (typeof window === "undefined") return null;
@@ -75,7 +77,8 @@ export function VendorMaster({ canWrite, signageOnly, onSignageOnly, costed, con
         <SearchResults canWrite={canWrite} onCost={setCostFor} onView={setViewing} signageOnly={signageOnly} all={browse} onAll={onBrowse} />
       </section>
 
-      <WithCost canWrite={canWrite} onView={setViewing} onEdit={setCostFor} onRemove={setRemoving} onStatus={setStatusFor} />
+      <WithCost canWrite={canWrite} onView={setViewing} onEdit={setCostFor} onRemove={setRemoving} onStatus={setStatusFor} onBank={setBankFor} />
+      {bankFor && <VendorBankDialog key={bankFor._id} vendor={bankFor} onClose={() => setBankFor(null)} />}
       {statusFor?.price.approval && <RateStatusDialog key={statusFor.price.approval.requestId} contactId={statusFor.zohoContactId} name={statusFor.name} approval={statusFor.price.approval} onClose={() => setStatusFor(null)} />}
       {linked && linkedApproval && !statusFor && <RateStatusDialog key={`linked-${linkedApproval.requestId}`} contactId={linked.id} name={linked.name} approval={linkedApproval} onClose={() => setLinked(null)} />}
       <ZohoVendorDrawer vendor={viewing} canWrite={canWrite} onCost={(v) => { setViewing(null); setCostFor(v); }} onClose={() => setViewing(null)} />
@@ -210,7 +213,7 @@ function SearchResults({ canWrite, onCost, onView, signageOnly, all, onAll }: { 
 }
 
 /** Only vendors whose cost was added, or is waiting for approval. */
-function WithCost({ canWrite, onView, onEdit, onRemove, onStatus }: { canWrite: boolean; onView: (v: ZohoVendorRow) => void; onEdit: (v: ZohoVendorRow) => void; onRemove: (v: ZohoVendorRow) => void; onStatus: (v: ZohoVendorRow) => void }) {
+function WithCost({ canWrite, onView, onEdit, onRemove, onStatus, onBank }: { canWrite: boolean; onView: (v: ZohoVendorRow) => void; onEdit: (v: ZohoVendorRow) => void; onRemove: (v: ZohoVendorRow) => void; onStatus: (v: ZohoVendorRow) => void; onBank: (v: ZohoVendorRow) => void }) {
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim());
   const [page, setPage] = useState(1);
@@ -223,7 +226,7 @@ function WithCost({ canWrite, onView, onEdit, onRemove, onStatus }: { canWrite: 
         <span className="flex size-10 items-center justify-center rounded-xl bg-[#f1e6ff] text-vendor"><BadgeIndianRupee className="size-5" aria-hidden /></span>
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-bold text-navy">Vendors with cost <span className="font-normal text-muted-foreground">({list.data?.meta.total ?? 0})</span></h2>
-          <p className="text-xs text-muted-foreground">Price per shop, travelling cost and skills of the vendors you added.</p>
+          <p className="text-xs text-muted-foreground">Price per shop, travelling cost, skills and account details of the vendors you added.</p>
         </div>
         <div className="relative min-w-52">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -239,9 +242,9 @@ function WithCost({ canWrite, onView, onEdit, onRemove, onStatus }: { canWrite: 
         ) : rows.length === 0 ? (
           <EmptyState title="No vendor has a cost yet" description="Search a vendor above and press “Add cost”. It will be listed here, also while its cost waits for approval." />
         ) : (
-          <table className="w-full min-w-[1050px] text-sm">
+          <table className="w-full min-w-[1200px] text-sm">
             <thead className="bg-[#f6f0ff] text-left text-xs uppercase tracking-wide text-navy">
-              <tr><th className="sticky left-0 z-20 w-32 min-w-32 bg-[#f6f0ff] px-4 py-3">Vendor ID</th><th className="sticky left-32 z-20 bg-[#f6f0ff] px-4 py-3 shadow-[2px_0_0_0_var(--color-border,#e5e7eb)]">Vendor name</th><th className="px-3 py-3">Phone</th><th className="px-3 py-3">City</th><th className="px-3 py-3 text-right">Price / shop</th><th className="px-3 py-3 text-right">Travelling cost</th><th className="px-3 py-3">Skills</th><th className="px-3 py-3">Cost added / updated</th><th className="px-4 py-3 text-right">Actions</th></tr>
+              <tr><th className="sticky left-0 z-20 w-32 min-w-32 bg-[#f6f0ff] px-4 py-3">Vendor ID</th><th className="sticky left-32 z-20 bg-[#f6f0ff] px-4 py-3 shadow-[2px_0_0_0_var(--color-border,#e5e7eb)]">Vendor name</th><th className="px-3 py-3">Phone</th><th className="px-3 py-3">City</th><th className="px-3 py-3 text-right">Price / shop</th><th className="px-3 py-3 text-right">Travelling cost</th><th className="px-3 py-3">Skills</th><th className="px-3 py-3">Account</th><th className="px-3 py-3">Cost added / updated</th><th className="px-4 py-3 text-right">Actions</th></tr>
             </thead>
             <tbody className="divide-y divide-border">
               {rows.map((v) => (
@@ -253,6 +256,10 @@ function WithCost({ canWrite, onView, onEdit, onRemove, onStatus }: { canWrite: 
                   <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{v.price.ratePerShop == null && v.price.pending ? <span className="text-approval" title="Requested, waiting for the approver's reply">{money(v.price.pending.ratePerShop)}</span> : money(v.price.ratePerShop)}{v.price.approval && <div><ApprovalTag a={v.price.approval} /></div>}{canWrite && v.price.approval && <button type="button" className="mt-0.5 block w-full text-right text-xs font-semibold text-royal hover:underline" onClick={(e) => { e.stopPropagation(); onStatus(v); }}>View status</button>}</td>
                   <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{v.price.farRatePerShop == null && v.price.ratePerShop == null && v.price.pending ? <span className="text-approval" title="Requested, waiting for the approver's reply">{money(v.price.pending.farRatePerShop)}</span> : money(v.price.farRatePerShop)}</td>
                   <td className="px-3 py-3"><div className="flex max-w-56 flex-wrap gap-1">{v.price.skills?.length ? v.price.skills.map((k) => <span key={k} className="rounded-full bg-[#f1e6ff] px-2 py-0.5 text-xs font-medium text-vendor">{k}</span>) : <span className="text-xs text-muted-foreground">–</span>}</div></td>
+                  <td className="whitespace-nowrap px-3 py-3 text-xs">
+                    {v.bank && <span className="block">{v.bank.bankName || v.bank.ifsc} · ••••{v.bank.accountNumber.slice(-4)}</span>}
+                    {canWrite ? <button type="button" className="font-semibold text-royal hover:underline" aria-label={`${v.bank ? "Edit" : "Add"} account details of ${v.name}`} onClick={(e) => { e.stopPropagation(); onBank(v); }}>{v.bank ? "Edit details" : "Add details"}</button> : !v.bank && <span className="text-muted-foreground">Not saved</span>}
+                  </td>
                   <td className="whitespace-nowrap px-3 py-3 text-xs">
                     <span className="block text-muted-foreground">Added {v.price.createdAt ? formatDateTime(v.price.createdAt) : "–"}</span>
                     <span className="block">Updated {v.price.updatedAt ? formatDateTime(v.price.updatedAt) : "–"}</span>

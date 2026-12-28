@@ -1,7 +1,7 @@
 "use client";
 import { showMobile } from "@/lib/input-format";
 
-import { BadgeIndianRupee, Building2, Hash, Mail, MapPin, Phone, UserRound } from "lucide-react";
+import { BadgeIndianRupee, Building2, Hash, Landmark, Mail, MapPin, Phone, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -47,6 +47,24 @@ export function ZohoVendorDrawer({ vendor: v, canWrite, onCost, onClose }: { ven
               )}
             </div>
           </section>
+
+          {v.bank && (
+            <section aria-label="Account details" className="rounded-xl border border-border p-3">
+              <h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-navy"><Landmark className="size-4 text-finance" aria-hidden /> Account details</h3>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                {[
+                  ["Account holder", v.bank.accountHolderName],
+                  ["Account number", v.bank.accountNumber],
+                  ["IFSC code", v.bank.ifsc],
+                  ["Bank name", v.bank.bankName],
+                  ["Name", v.bank.name],
+                  ["Mobile number", showMobile(v.bank.mobile)],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-lg bg-muted/50 p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-all font-medium">{value || "–"}</dd></div>
+                ))}
+              </dl>
+            </section>
+          )}
 
           <section aria-label="Cost" className="rounded-xl border border-border p-3">
             <h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-navy"><BadgeIndianRupee className="size-4 text-vendor" aria-hidden /> Cost</h3>

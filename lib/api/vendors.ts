@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { BankDetails } from "@/lib/api/bank";
 import { api, apiBlob, apiPage, saveBlob } from "@/lib/api";
 import { qs } from "./common";
 import { newRequestKey } from "./sales";
@@ -190,6 +191,8 @@ export const useLookupZohoVendor = () =>
 
 /** A row of the stored copy of Zoho's vendor list. `vendor` is set only once Operations has registered it. */
 export interface ZohoVendorRow {
+  /** Payment account; null until added. */
+  bank?: BankDetails | null;
   _id: string;
   zohoContactId: string;
   vendorNo?: string | null;
@@ -378,6 +381,14 @@ export function useAddVendorSkill() {
     onSuccess: () => qc.invalidateQueries({ queryKey: [...key, "skills"] }),
   });
 }
+export function useSaveVendorBank() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ contactId, bank }: { contactId: string; bank: BankDetails }) => api<BankDetails>(`/vendors/zoho-directory/${contactId}/bank`, { method: "PUT", body: JSON.stringify(bank) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["zoho"] }),
+  });
+}
+
 export function useSetZohoPrice() {
   const qc = useQueryClient();
   return useMutation({

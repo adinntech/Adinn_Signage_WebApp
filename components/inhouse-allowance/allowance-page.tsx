@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { Landmark, Mail, Send, SplitSquareHorizontal } from "lucide-react";
+import { BankFields, checkBank, EMPTY_BANK } from "@/components/bank/bank-details";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmailTagInput } from "@/components/mail/email-tag-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
@@ -15,40 +15,9 @@ import { errorMessage, fieldErrorsOf } from "@/lib/api";
 import { useBalanceReleases, useReleaseBalance, type BalanceRelease } from "@/lib/api/inhouseAllowance";
 import { useAllowanceRecipients, useAllowanceRequests, useInhousePeople, useSaveAllowanceRecipients, useSaveInhouseBank, type InhouseBank, type InhousePerson } from "@/lib/api/inhouseAllowance";
 import { showMobile } from "@/lib/input-format";
-import { isMobile, normalizeMobile } from "@/lib/validation";
 
 const rupees = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const when = (s?: string) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-");
-const EMPTY_BANK: InhouseBank = { name: "", mobile: "", accountHolderName: "", accountNumber: "", ifsc: "", bankName: "" };
-const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
-
-/** Client-side check; the server repeats it. Returns field -> message. */
-function checkBank(b: InhouseBank, prefix = ""): Record<string, string> {
-  const e: Record<string, string> = {};
-  if (b.name.trim().length < 2) e[`${prefix}name`] = "Enter the name";
-  if (!isMobile(b.mobile)) e[`${prefix}mobile`] = "Enter a 10 digit mobile number";
-  if (b.accountHolderName.trim().length < 2) e[`${prefix}accountHolderName`] = "Enter the account holder name";
-  if (!/^\d{9,18}$/.test(b.accountNumber)) e[`${prefix}accountNumber`] = "Account number must be 9 to 18 digits";
-  if (!IFSC.test(b.ifsc)) e[`${prefix}ifsc`] = "Enter a valid IFSC code (for example ICIC0006122)";
-  if (b.bankName.trim().length < 2) e[`${prefix}bankName`] = "Enter the bank name";
-  return e;
-}
-
-/** The six account fields, used both in the saved details of a person and in a one-off request. */
-function BankFields({ value, onChange, errors, idp }: { value: InhouseBank; onChange: (b: InhouseBank) => void; errors: Record<string, string>; idp: string }) {
-  const set = (k: keyof InhouseBank) => (v: string) => onChange({ ...value, [k]: v });
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Name" htmlFor={`${idp}name`} required error={errors.name}><Input id={`${idp}name`} value={value.name} maxLength={80} onChange={(e) => set("name")(e.target.value)} /></Field>
-      <Field label="Mobile number" htmlFor={`${idp}mobile`} required error={errors.mobile}><Input id={`${idp}mobile`} format="phone" value={value.mobile} onChange={(e) => set("mobile")(normalizeMobile(e.target.value))} /></Field>
-      <Field label="Account holder name" htmlFor={`${idp}holder`} required error={errors.accountHolderName}><Input id={`${idp}holder`} value={value.accountHolderName} maxLength={80} onChange={(e) => set("accountHolderName")(e.target.value)} /></Field>
-      <Field label="Account number" htmlFor={`${idp}acc`} required error={errors.accountNumber}><Input id={`${idp}acc`} format="account" value={value.accountNumber} onChange={(e) => set("accountNumber")(e.target.value)} /></Field>
-      <Field label="IFSC code" htmlFor={`${idp}ifsc`} required error={errors.ifsc}><Input id={`${idp}ifsc`} format="ifsc" value={value.ifsc} onChange={(e) => set("ifsc")(e.target.value)} /></Field>
-      <Field label="Bank name" htmlFor={`${idp}bank`} required error={errors.bankName}><Input id={`${idp}bank`} value={value.bankName} maxLength={80} onChange={(e) => set("bankName")(e.target.value)} /></Field>
-    </div>
-  );
-}
-
 /** Recce Operations: the account details of each in-house login, and the Labour Food Allowance & Transport request mailed to Accounts. */
 export function InhouseAllowancePage() {
   const [tab, setTab] = useState<"send" | "people" | "sent" | "balance">("send");
