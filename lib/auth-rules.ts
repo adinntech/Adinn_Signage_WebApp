@@ -83,5 +83,4 @@ export const AUTH_ERROR_MESSAGES: Record<string, string> = {
   PLATFORM_NOT_ALLOWED: "Recce and vendor accounts sign in on the ADINN Recce mobile app, not the web CRM.",
   RATE_LIMITED: "Too many attempts. Please wait a few minutes and try again.",
   NETWORK_ERROR: "Unable to reach the server. Check your connection and try again.",
-  CONFLICT: "An account with these details already exists.",
 };

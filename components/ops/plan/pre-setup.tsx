@@ -528,7 +528,7 @@ function Card({ c, start, color, hot, onHot, selected, onSelect, shopNames, shop
   c: AreaCard; start: string; color: string; hot: boolean; onHot: (on: boolean) => void; selected: boolean; onSelect: () => void; shopNames: string[]; shopList: { id: string; name: string; pinned: boolean }[]; focusId: string | null; placingId: string | null; onFocusShop: (id: string) => void; onMap: number; canEdit: boolean; vendors: Vendor[];
   onPreview: (channel: Channel, vendorId?: string) => void; onStay: (on: boolean) => void; onFar: (on: boolean, reason?: string) => void; onSeparate: (on: boolean) => void; separated: boolean; stayBusy: boolean; edits: HistRow[]; busy: boolean;
 }) {
-  /** A pick is only held on this page; it is saved (and written to the planning history) when "Use this plan" is pressed. */
+  /** A pick is only held on this page; it is saved (and written to the planning history) when "Save & Allocate" is pressed. */
   const pick = (channel: Channel, vendorId?: string) => onPreview(channel, vendorId);
   /** Click on the card body: a tile opens the details (never closes them); a control (button, input, switch) does only its own job; anything else shows / hides the details. */
   const cardClick = (e: React.MouseEvent<HTMLElement>) => {
@@ -644,7 +644,7 @@ const seedOf = (legs: PlanLeg[]) => ({
  * in-house team against the vendor with the cost lines and the gap between them, the budget is shown as a ring chart, and
  * Operations can use the suggestion, then change who does a route or add / remove shops. Changes go to the history.
  */
-export function PreSetup({ projectId, canEdit: canEditIn, actionSlot }: { projectId: string; canEdit: boolean; /** Where the plan summary and "Use this plan" are drawn (the step footer bar). */ actionSlot: HTMLElement | null }) {
+export function PreSetup({ projectId, canEdit: canEditIn, actionSlot, onProceed }: { projectId: string; canEdit: boolean; /** Where the plan summary and the plan button are drawn (the step footer bar). */ actionSlot: HTMLElement | null; /** Opens the next step (Allocate shops). */ onProceed: () => void }) {
   const toast = useToast();
   const suggest = useSuggestPlan(projectId);
   const ready = useReadiness(projectId).data;
@@ -679,11 +679,11 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot }: { projec
   /**
    * True once Operations changes the SETUP on this page (who does the recce, skills, start point, recce dates, accommodation, travelling cost, a shop
    * placed on the map). A different team / vendor for a route is not a flag: it is compared with what the saved plan has (see "dirty" below), so
-   * choosing the saved one again takes the change back. While a plan is saved and nothing differs, "Use this plan" stays off.
+   * choosing the saved one again takes the change back. While a plan is saved and nothing differs, "Save & Allocate" stays off.
    */
   const [changed, setChanged] = useState(false);
   const userDates = useRef(false);
-  /** Operations' own pick per route on the unsaved suggestion (area key -> vendor id or IN_HOUSE); sent with "Use this plan". */
+  /** Operations' own pick per route on the unsaved suggestion (area key -> vendor id or IN_HOUSE); sent with "Save & Allocate". */
   const [picks, setPicks] = useState<Record<string, string>>({});
   /** Routes where Operations switched accommodation on (area key -> true); sent with every analysis so the plan adds the night and the stay cost. */
   const [stays, setStays] = useState<Record<string, boolean>>({});
@@ -741,7 +741,7 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot }: { projec
   const effective = useMemo(() => (changed ? picks : { ...savedPick, ...picks }), [changed, picks, savedPick]);
   const payload = (apply: boolean, over?: RunOver) =>
     ({ skills: over?.skills ?? picked, requireSkills: over?.require ?? require, apply, groupBy: "area" as const, mode: over?.mode ?? mode, slot: over?.slot ?? slot, ...(schedule ? { schedule } : {}), ...(Object.keys(over?.stays ?? stays).length ? { stayAreas: over?.stays ?? stays } : {}), ...(Object.keys(over?.fars ?? fars).length ? { farAreas: over?.fars ?? fars } : {}), ...(Object.keys(over?.separate ?? separate).length ? { separateAreas: over?.separate ?? separate } : {}), ...(Object.keys(over?.picks ?? effective).length ? { overrides: over?.picks ?? effective } : {}) });
-  const run = (apply: boolean, over?: RunOver) =>
+  const run = (apply: boolean, over?: RunOver, then?: () => void) =>
     suggest.mutate(payload(apply, over), {
       // Picks are sent with every analysis (a route given to a vendor is not put in a shared run); the ones that still make sense stay.
       onSuccess: (r) => {
@@ -755,11 +755,12 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot }: { projec
           toast("Plan saved. The changes are in the planning history");
         }
         setResult(r);
+        then?.();
       },
       onError: (e) => toast(errorMessage(e), "error"),
     });
   // The comparison (in-house against the cheapest vendor of each route) appears by itself as soon as verified shops exist. On a saved plan it starts from
-  // what the plan has (who does each route, accommodation, travelling cost), so the page shows the saved plan and "Use this plan" stays off until something changes.
+  // what the plan has (who does each route, accommodation, travelling cost), so the page shows the saved plan and "Save & Allocate" stays off until something changes.
   useEffect(() => {
     if (first.current || !ready?.verified || !cost.data || !canEdit) return;
     // The dates of the saved plan fill the boxes first, so the analysis uses them.
@@ -789,7 +790,7 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot }: { projec
     return effective;
   };
   const change = (o: { mode?: PlannerMode; skills?: string[]; require?: boolean }) => {
-    // Clicking what is already chosen changes nothing, so it does not turn "Use this plan" on.
+    // Clicking what is already chosen changes nothing, so it does not turn "Save & Allocate" on.
     if ((!o.mode || o.mode === mode) && (!o.skills || o.skills.join("|") === picked.join("|")) && (o.require === undefined || o.require === require)) return;
     setChanged(true);
     if (o.mode) setMode(o.mode);
@@ -868,7 +869,7 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot }: { projec
   const allVendor = cards.reduce((a, c) => a + (c.vendor?.total ?? c.inHouse.total), 0);
   const total = cards.reduce((a, c) => a + c.shops.length, 0);
   const inShops = cards.filter((c) => c.channel === "IN_HOUSE").reduce((a, c) => a + c.shops.length, 0);
-  // "Use this plan" is on when there is no saved plan yet, or when Operations changed something since the plan was saved (or since this page was opened):
+  // "Save & Allocate" is on when there is no saved plan yet, or when Operations changed something since the plan was saved (or since this page was opened):
   // the setup (who does the recce, skills, start point, dates) or the team / vendor of a route. The new plan then goes to the history.
   const applying = suggest.isPending && !!suggest.variables?.apply;
   const dirty = !!result && (!saved.length || changed || Object.entries(picks).some(([k, v]) => savedPick[k] !== v));
@@ -1098,7 +1099,7 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot }: { projec
               </button>
             ))}
           </div>
-          <span className="text-xs text-muted-foreground">The engine and &quot;Use this plan&quot; work on this slot only; the areas of the other slots are kept.</span>
+          <span className="text-xs text-muted-foreground">The engine and &quot;Save &amp; Allocate&quot; work on this slot only; the areas of the other slots are kept.</span>
         </div>
       )}
       {lock && (
@@ -1267,16 +1268,16 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot }: { projec
         <PlanHistory projectId={projectId} />
       </Modal>
 
-      {/* The plan summary and "Use this plan" live in the step footer bar (between Back and Next), so there is one bar, not two. Disabled while the saved plan is unchanged; the first change turns it on. */}
-      {cards.length > 0 && canEditIn && actionSlot && createPortal(
-        <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-5 gap-y-1" role="region" aria-label="Plan action">
-          <p className="text-sm font-semibold text-navy" title={dirty ? "Press Use this plan to save it." : undefined}>{lock ? "Plan locked" : dirty ? (saved.length ? "Changed, not saved yet" : "Suggested plan, not saved yet") : saved.length ? "Plan saved" : "Working out the plan…"}</p>
+      {/* The plan summary and "Save & Allocate" live in the step footer bar (between Back and Next), so there is one bar, not two. Disabled while the saved plan is unchanged; the first change turns it on. */}
+      {canEditIn && actionSlot && createPortal(
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-x-5 gap-y-1" role="region" aria-label="Plan action">
+          <p className="text-sm font-semibold text-navy" title={dirty ? "The plan is saved when you go on to Allocate shops." : undefined}>{lock ? "Plan locked" : dirty ? (saved.length ? "Changed, not saved yet" : "Suggested plan, not saved yet") : saved.length ? "Plan saved" : "Working out the plan…"}</p>
           <dl className="flex gap-5 text-sm">
             <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Shops</dt><dd className="font-semibold tabular-nums text-navy">{total}</dd></div>
             <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Cost</dt><dd className="font-semibold tabular-nums text-navy">{inr(chosen)}</dd></div>
             <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Per shop</dt><dd className="font-semibold tabular-nums text-navy">{inr(total ? chosen / total : 0)}</dd></div>
           </dl>
-          <Button size="sm" disabled={!!lock || !dirty || suggest.isPending} title={lock ? "This slot was sent for approval: editing is locked" : dirty ? "Save this as the new plan (what changed goes to the history)" : "The plan is saved. Change the setup above, or give a route to a vendor, and this turns on"} loading={applying} onClick={() => run(true)}><Save className="size-4" aria-hidden /> Use this plan</Button>
+          <Button className="ml-auto bg-navy hover:bg-navy/90" disabled={!cards.length || suggest.isPending} title={lock ? "This slot was sent for approval: editing is locked" : dirty ? "Saves this plan (what changed goes to the history) and opens Allocate shops" : "The plan is saved: opens Allocate shops"} loading={applying} onClick={() => (dirty && !lock ? run(true, undefined, onProceed) : onProceed())}>{dirty && !lock ? <><Save className="size-4" aria-hidden /> Save &amp; Allocate</> : "Allocate Shops"} <ArrowRight className="size-4" aria-hidden /></Button>
         </div>,
         actionSlot,
       )}

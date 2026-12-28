@@ -20,6 +20,7 @@ import { Modal } from "@/components/ui/modal";
 import { Field } from "@/components/ui/field";
 import { FileUploader } from "@/components/ui/file-uploader";
 import { DateInput } from "@/components/ui/date-input";
+import { DateRangePanel } from "@/components/ui/date-range-panel";
 import { Input } from "@/components/ui/input";
 import { SearchSelect, type SearchOption } from "@/components/ui/search-select";
 import { Select } from "@/components/ui/select";
@@ -1048,6 +1049,11 @@ function AssignStep({ r, onAssigned }: { r: RecceState; onAssigned?: () => void 
   const [person, setPerson] = useStepDraft<SearchOption | null>(`${key}:person`, null);
   const [startDate, setStartDate] = useStepDraft(`${key}:start`, today);
   const [targetDate, setTargetDate] = useStepDraft(`${key}:end`, "");
+  const setSpan = (start: string, end: string) => {
+    setStartDate(start);
+    setTargetDate(end);
+    setErrors((x) => ({ ...x, startDate: "", targetDate: "" }));
+  };
   const [priority, setPriority] = useStepDraft<Priority>(`${key}:priority`, "MEDIUM");
   const [note, setNote] = useStepDraft(`${key}:note`, "");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -1101,10 +1107,12 @@ function AssignStep({ r, onAssigned }: { r: RecceState; onAssigned?: () => void 
             emptyText={users.isError ? `Could not load: ${errorMessage(users.error)}` : users.isPending ? "Loading..." : "No active Recce / Operations users"}
           />
         </Field>
+        {/* One calendar for both dates: it opens from either box and shows the whole span. */}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Start Date" htmlFor="recce-start" required error={errors.startDate}>
             <DateInput
               id="recce-start"
+              panel={(close) => <DateRangePanel opened="start" start={startDate} end={targetDate} onChange={setSpan} close={close} />}
               value={startDate}
               aria-invalid={!!errors.startDate}
               onChange={(v) => {
@@ -1121,6 +1129,7 @@ function AssignStep({ r, onAssigned }: { r: RecceState; onAssigned?: () => void 
           <Field label="Expected End Date" htmlFor="recce-end" required error={errors.targetDate}>
             <DateInput
               id="recce-end"
+              panel={(close) => <DateRangePanel opened="end" start={startDate} end={targetDate} onChange={setSpan} close={close} />}
               {...(startDate ? { min: startDate } : {})}
               value={targetDate}
               aria-invalid={!!errors.targetDate}

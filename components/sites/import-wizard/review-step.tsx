@@ -177,17 +177,17 @@ export function ReviewStep({
       </div>
 
       <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm">
-        <strong>Rows with errors are not imported</strong> unless you fix them here (click a cell with the pencil icon to edit) or skip them. Warnings are
-        imported. Duplicates follow your policy ({POLICY_TEXT[policy]}). The map pin of every shop is found from its address after the import,
-        and found again whenever the address is edited later in Validate shops.
+        <strong>Rows with errors are not imported</strong> unless you correct them here (click a cell with the pencil icon to edit it). Rows with warnings are
+        imported. Duplicates follow your selected policy ({POLICY_TEXT[policy]}). After the import, each shop is pinned on the map from its address,
+        and the pin is updated whenever the address is edited in Validate shops.
       </p>
 
       <p className="rounded-lg bg-[#eef4ff] px-4 py-3 text-sm text-navy">
         <strong>{formatNumber(importable)} of {formatNumber(batch.totalRows)} rows will be imported.</strong>{" "}
-        {summary.duplicates > 0 && <>{formatNumber(summary.duplicates)} are already in this project or repeated in the file (same shop + dealer + location). </>}
-        {summary.error > 0 && <>{formatNumber(summary.error)} have a wrong value (for example an invalid GST number): click the red cell and correct it, and the row will be imported. </>}
-        {summary.skipped > 0 && <>{formatNumber(summary.skipped)} are skipped by you. </>}
-        Everything else is imported. Click <em>Will import</em> to see exactly which shops come in.
+        {summary.duplicates > 0 && <>Duplicates (already in this project or repeated in the file, with the same shop, dealer and location): {formatNumber(summary.duplicates)}. </>}
+        {summary.error > 0 && <>Rows with invalid values (for example, an incorrect GST number): {formatNumber(summary.error)}. Correct the red cells to import them. </>}
+        {summary.skipped > 0 && <>Rows you skipped: {formatNumber(summary.skipped)}. </>}
+        All other rows are imported. Select <em>Will import</em> to see which shops are included.
       </p>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -196,7 +196,7 @@ export function ReviewStep({
         <Button type="button" size="sm" variant="outline" disabled={summary.error === 0} onClick={() => bulk("ERROR", true)}>Skip all errors ({summary.error})</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => bulk("ALL", true)}>Skip all</Button>
         <Button type="button" size="sm" variant="outline" disabled={summary.skipped === 0} onClick={() => bulk("ALL", false)}>Unskip all ({summary.skipped})</Button>
-        <span className="text-xs text-muted-foreground">Skip = leave the row out (it is not imported). To import a wrong row instead, correct its cell. A duplicate is only the same shop name + dealer + location (a shared mobile number is fine); a different GST number, address, dealer or area is a different shop.</span>
+        <span className="text-xs text-muted-foreground">A skipped row is not imported. To import a row with an error, correct its cell. A duplicate has the same shop name, dealer and location; a shared mobile number is allowed, and a different GST number, address, dealer or area means a different shop.</span>
       </div>
 
       {error && (

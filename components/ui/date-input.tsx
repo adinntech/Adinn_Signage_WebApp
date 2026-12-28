@@ -28,6 +28,7 @@ export function DateInput({
   className,
   wrapperClassName,
   showMessage = true,
+  panel,
   "aria-invalid": ariaInvalid,
   ...props
 }: Omit<PickerFieldProps, "mask" | "placeholder" | "icon" | "toText" | "fromText" | "children" | "withTime" | "invalid"> & {
@@ -38,6 +39,8 @@ export function DateInput({
   wrapperClassName?: string;
   /** false: the caller shows its own range message, so the box only turns red. */
   showMessage?: boolean;
+  /** Replaces the one-day calendar (for example a start to end calendar, see DateRangePanel). */
+  panel?: (close: () => void) => React.ReactNode;
 }) {
   // The India date is read only when there is a value to judge or the panel is open, never while an empty box is first drawn
   // (Next.js refuses a clock read during the first render of a page).
@@ -61,6 +64,7 @@ export function DateInput({
         className={cn("min-w-[9.5rem]", className)}
       >
         {({ close }) => {
+          if (panel) return panel(close);
           const earliest = earliestDate(min, allowPast);
           const today = todayIst();
           const todayOk = (!earliest || today >= earliest) && (!max || today <= max);

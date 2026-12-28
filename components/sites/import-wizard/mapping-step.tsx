@@ -24,9 +24,9 @@ import {
 import { cn } from "@/lib/utils";
 
 const POLICIES: { value: DuplicatePolicy; label: string; help: string }[] = [
-  { value: "skip", label: "Skip duplicates", help: "Rows that match an existing site (same shop, dealer, district) are left out." },
+  { value: "skip", label: "Skip duplicates", help: "Rows that match an existing site (same shop, dealer, district) are not imported." },
   { value: "import", label: "Import anyway", help: "Duplicates are added as new sites." },
-  { value: "update", label: "Update existing sites", help: "Matching sites are updated with the non-blank values from the file. Use this for a revised sheet." },
+  { value: "update", label: "Update existing sites", help: "Matching sites are updated with the filled-in values from the file. Use this for a revised sheet." },
 ];
 
 export interface MappingSettings {
@@ -83,7 +83,7 @@ export function MappingStep({
     <div className="space-y-5">
       <p className="text-sm text-muted-foreground">
         <span className="font-medium text-foreground">{upload.batch.fileName}</span> - {upload.batch.totalRows.toLocaleString("en-IN")} rows
-        {upload.batch.sheetName ? `, sheet "${upload.batch.sheetName}"` : ""}. Check how each column maps to a site field. Suggested matches are preselected.
+        {upload.batch.sheetName ? `, sheet "${upload.batch.sheetName}"` : ""}. Check how each column maps to a site field. Suggested matches are already selected.
       </p>
 
       {upload.sheets && upload.sheets.length > 1 && (
@@ -153,7 +153,7 @@ export function MappingStep({
             ))}
           </ul>
         ) : (
-          <p className="rounded-lg bg-success-soft px-3 py-2 text-sm text-success">The mapping looks complete.</p>
+          <p className="rounded-lg bg-success-soft px-3 py-2 text-sm text-success">All required columns are mapped.</p>
         )}
       </div>
 

@@ -8,8 +8,8 @@ export type Unit = (typeof UNITS)[number];
 export type Scenario = SiteDataScenario;
 export const SCENARIOS: Scenario[] = ["MEASUREMENT_REQUIRED", "CLIENT_PROVIDED"];
 export const SCENARIO_LABEL: Record<Scenario, string> = {
-  MEASUREMENT_REQUIRED: "Scenario 1 - We measure",
-  CLIENT_PROVIDED: "Scenario 2 - Client gives size",
+  MEASUREMENT_REQUIRED: "Scenario 1 - Measurement by our team",
+  CLIENT_PROVIDED: "Scenario 2 - Sizes provided by client",
 };
 
 export const MAPPABLE = [

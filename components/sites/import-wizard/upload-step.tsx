@@ -18,8 +18,8 @@ import { cn } from "@/lib/utils";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const SCENARIO_HELP: Record<Scenario, string> = {
-  MEASUREMENT_REQUIRED: "The client gives shop names, location and contact. Our team measures the boards later, so size is optional.",
-  CLIENT_PROVIDED: "The client gives the measured size too. Size (or width and height) is required for every row.",
+  MEASUREMENT_REQUIRED: "The client provides shop names, locations and contact details. Our team measures the boards later, so sizes are optional.",
+  CLIENT_PROVIDED: "The client also provides the measured sizes. Every row needs a size (or a width and a height).",
 };
 
 function checkFile(f: File): string | null {

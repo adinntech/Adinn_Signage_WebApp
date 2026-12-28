@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -13,9 +14,10 @@ interface Props {
   onComplete?: () => void;
 }
 
-/** Four masked digit boxes with auto-advance, backspace and paste support. */
+/** Four masked digit boxes with auto-advance, backspace and paste support; the eye shows or hides the digits. */
 export function MpinInput({ value, onChange, invalid, disabled, label, autoFocus, onComplete }: Props) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const [show, setShow] = useState(false);
   const digits = Array.from({ length: 4 }, (_, i) => value[i] ?? "");
 
   function set(next: string) {
@@ -33,7 +35,7 @@ export function MpinInput({ value, onChange, invalid, disabled, label, autoFocus
           ref={(el) => {
             refs.current[i] = el;
           }}
-          type="password"
+          type={show ? "text" : "password"}
           inputMode="numeric"
           autoComplete="off"
           maxLength={1}
@@ -68,6 +70,17 @@ export function MpinInput({ value, onChange, invalid, disabled, label, autoFocus
           )}
         />
       ))}
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={show ? `Hide ${label}` : `Show ${label}`}
+        aria-pressed={show}
+        title={show ? "Hide MPIN" : "Show MPIN"}
+        onClick={() => setShow((s) => !s)}
+        className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-[#2563EB]/40 disabled:opacity-60"
+      >
+        {show ? <EyeOff className="size-5" aria-hidden /> : <Eye className="size-5" aria-hidden />}
+      </button>
     </div>
   );
 }
