@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { RotateCcw, AlertTriangle, Banknote, Bike, Bus, Fuel, Undo2, CheckCircle2, ChevronDown, ChevronRight, Clock3, FileText, History, Hourglass, ImageIcon, Mic, ReceiptIndianRupee, XCircle, type LucideIcon } from "lucide-react";
+import { RotateCcw, AlertTriangle, Banknote, Bike, Bus, Fuel, Undo2, CheckCircle2, ChevronDown, ChevronRight, Clock3, FileText, History, Hourglass, ImageIcon, MailCheck, Mic, Send, ReceiptIndianRupee, XCircle, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DateRangeFilter, EMPTY_RANGE, rangeParams, type DateRange } from "@/components/ui/date-range-filter";
@@ -13,7 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
 import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useReleaseOverflow, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type OverflowPayout, type PendingRelease, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
-import { useReleaseBalance } from "@/lib/api/inhouseAllowance";
+import { useBalanceReplyDraft, useReleaseBalance } from "@/lib/api/inhouseAllowance";
+import { InhouseMailHistory } from "@/components/inhouse-allowance/mail-history";
 import { usePetrolClaims, type PetrolClaim } from "@/lib/api/petrolClaims";
 import { useRecceReturns } from "@/lib/api/recceReturns";
 import { cn } from "@/lib/utils";
@@ -489,10 +490,6 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
     if (done) toast(`${done} location(s) released · ${inr(paid)}.`);
     if (failed.length) toast(`Not released: ${failed.join("; ")}`, "error");
   };
-  const go = () => confirm && release.mutate(confirm.id, {
-    onSuccess: (r) => { toast(`${inr(r.released)} released to ${confirm.name ?? "the person"}${r.adjusted ? ` (includes overflow ${inr(r.adjusted)} paid back)` : ""}.${r.mail.error ? ` Mail: ${r.mail.error}` : ""}`, r.mail.error ? "error" : undefined); setConfirm(null); },
-    onError: (e) => { toast(errorMessage(e), "error"); setConfirm(null); },
-  });
   const line = (label: string, v: number, strong?: boolean, color?: string) => (
     <div className="flex justify-between gap-3 text-sm"><span className="text-[#4B5563]">{label}</span><span className={cn("tabular-nums", strong && "font-bold")} style={color ? { color } : undefined}>{inr(v)}</span></div>
   );
@@ -532,15 +529,8 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
           </li>
         ))}
       </ul>
-      <ConfirmDialog
-        open={!!confirm}
-        onOpenChange={(o) => !o && !release.isPending && setConfirm(null)}
-        title={`Release ${inr(confirm?.net ?? 0)} to ${confirm?.name ?? "this person"}?`}
-        description={confirm ? `Pending balance ${inr(confirm.balance)}${confirm.adjust ? `, of it ${inr(confirm.adjust)} pays back the overflow already spent` : ""}. The recce app shows the new balance; Accounts get the release mail.` : undefined}
-        confirmLabel="Approve & release"
-        loading={release.isPending}
-        onConfirm={go}
-      />
+      {/* 2026-12-28: Approve & release opens the reply to Accounts (in the CMD approval mail thread). */}
+      {confirm && <ReleaseReplyModal row={confirm} onClose={() => setConfirm(null)} />}
       <ConfirmDialog
         open={confirmAll}
         onOpenChange={(o) => !o && !allBusy && setConfirmAll(false)}
@@ -550,6 +540,50 @@ function ReleaseModal({ rows, onClose }: { rows: PendingRelease[]; onClose: () =
         loading={allBusy}
         onConfirm={() => void goAll()}
       />
+    </Modal>
+  );
+}
+
+const istTime = (s?: string | null) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) : "-");
+
+/** 2026-12-28: "Approve & release" = a plain reply to Accounts in the person's CMD approval mail thread; the text is filled in and can be changed. */
+function ReleaseReplyModal({ row, onClose }: { row: PendingRelease; onClose: () => void }) {
+  const toast = useToast();
+  const release = useReleaseBalance();
+  const draft = useBalanceReplyDraft(row.id);
+  const [text, setText] = useState<string | null>(null);
+  const d = draft.data;
+  const message = text ?? d?.message ?? "";
+  const send = () => release.mutate({ id: row.id, message: message.trim() }, {
+    onSuccess: (r) => {
+      toast(`${inr(r.released)} released to ${row.name ?? "the person"}${r.mail.error ? `. Reply not sent: ${r.mail.error}. Resend it from Accounts Payment.` : r.mail.sent ? " · reply sent to Accounts." : "."}`, r.mail.error ? "error" : undefined);
+      onClose();
+    },
+    onError: (e) => toast(errorMessage(e), "error"),
+  });
+  const field = (k: string, v: ReactNode) => <div className="grid grid-cols-[6rem_1fr] gap-2 py-1.5 text-sm"><span className="text-[#6B7280]">{k}</span><span className="min-w-0 break-words text-[#111827]">{v}</span></div>;
+  return (
+    <Modal open onOpenChange={(o) => !o && !release.isPending && onClose()} title={`Reply to Accounts · release ${inr(row.net)}`} description={`${row.name ?? "In-house staff"} · ${row.area}`} className="max-w-2xl"
+      footer={<>
+        <Button variant="outline" disabled={release.isPending} onClick={onClose}>Cancel</Button>
+        <Button className="bg-[#0D9488] text-white hover:bg-[#0F766E]" loading={release.isPending} disabled={!d || !d.to.length || !message.trim()} onClick={send}><Send className="size-4" aria-hidden />Approve, release & send</Button>
+      </>}>
+      {draft.isPending ? <Skeleton className="h-72 rounded-xl" />
+        : draft.isError || !d ? <ErrorState error={draft.error} onRetry={() => draft.refetch()} title="Could not prepare the reply" />
+        : (
+          <div className="space-y-3">
+            <div className="divide-y divide-[#EEF0F3] rounded-xl border border-[#EEF0F3] px-3">
+              {field("To", d.to.length ? d.to.join(", ") : <span className="text-loss">No recipient set. Add it in In-house allowance › Mail recipients.</span>)}
+              {d.cc.length > 0 && field("Cc", d.cc.join(", "))}
+              {field("Subject", d.subject)}
+              {field("Replying to", d.thread ? `CMD approval mail · ${istTime(d.thread.sentAt)} · ${d.thread.requestId}` : <span className="text-[#B45309]">The CMD approval mail thread was not found: this goes as a new mail.</span>)}
+            </div>
+            <label className="block text-sm font-medium text-[#374151]">Message
+              <Textarea className="mt-1" rows={13} maxLength={5000} value={message} onChange={(e) => setText(e.target.value)} aria-label="Reply message" />
+            </label>
+            <p className="text-xs text-[#6B7280]">Sent as plain text. The Request ID is added at the end, so Accounts&apos; reply is matched to this release.</p>
+          </div>
+        )}
     </Modal>
   );
 }
@@ -581,7 +615,7 @@ export function TravelModeTag({ t, loading, small }: { t: ReturnType<typeof trav
   );
 }
 
-export type BillsTab = "bills" | "breakdown" | "petrol" | "returns";
+export type BillsTab = "bills" | "breakdown" | "petrol" | "returns" | "payments";
 
 /** Recce Bills tab of /recce-tracking: in-house daily bills of the selected project, approve (= settle) or reject each one. */
 export function RecceBillsPanel({ projectId }: { projectId: string }) {
@@ -755,6 +789,8 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
               ["breakdown", "Breakdown", FileText, true],
               ["petrol", "Petrol Claim", Fuel, showPetrol],
               ["returns", `Return Amount (${rs?.total.count ?? 0})`, Undo2, showReturns],
+              // 2026-12-28: the allowance mails to Accounts (1st release, balance, overflow) with Accounts' answer (Paid / Rejected).
+              ["payments", "Accounts Payment", MailCheck, true],
             ] as const).filter((t) => t[3]).map(([k, label, Icon]) => (
               <button key={k} type="button" role="tab" aria-selected={active === k} onClick={() => setTab(k)}
                 className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold", active === k ? "bg-[#102449] text-white" : "text-[#374151] hover:bg-white")}>
@@ -781,7 +817,9 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
           )}
         </div>
 
-        {active === "petrol" ? (
+        {active === "payments" ? (
+          <InhouseMailHistory key={`pay-${userId}`} source="ALL" projectId={projectId} userId={userId || undefined} allowResend={["BALANCE_RELEASE"]} full />
+        ) : active === "petrol" ? (
           <PetrolClaimsPanel key={`pet-${userId}`} projectId={projectId} personId={userId} money={userId ? { cash: d.suspense?.outstanding ?? 0, pendingRelease: d.money?.pendingRelease ?? 0 } : undefined} />
         ) : active === "returns" ? (
           <RecceReturnsPanel key={`ret-${userId}`} projectId={projectId} personId={userId} />
