@@ -290,9 +290,8 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
 }
 /** Message for a server that reports estimated road routes as unavailable (reason sent by the backend; key values never reach the browser). */
 export function roadDisabledText(reason?: string | null): string {
-  if (reason === "API_KEY_MISSING") return "Estimated road routes are switched on but the server has no Google Maps key configured. Recorded GPS is still available.";
-  if (reason === "PROVIDER_OFF") return "Estimated road routes are switched off on the server (TRACKING_ROAD_ROUTE). Recorded GPS is still available.";
-  return "Road routes are disabled on the server. Recorded GPS is still available.";
+  if (reason === "API_KEY_MISSING") return "Google Routes API configuration is incomplete. Please contact the server administrator. Recorded GPS is still available.";
+  return "Estimated road routes are currently disabled on this server. Please contact the server administrator. Recorded GPS is still available.";
 }
 export type RoadScopeState = ReturnType<typeof useRoadScope>;
 

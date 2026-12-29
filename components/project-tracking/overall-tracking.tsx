@@ -432,6 +432,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       markShown(r.loaded, dayKey);
       if (r.loaded.length && fit) fitLoaded(r.answers);
       if (r.failed > 0 || r.loaded.length < r.ids.length) say("Some road routes could not be loaded (server or connection problem). Their recorded GPS line stays on the map; nothing is drawn as a road for them. You can press Load again.");
+      else if (r.loaded.length) say("Estimated road route loaded successfully.");
     } catch { say("The road route could not be loaded. The recorded GPS line stays on the map; please try again."); } finally { busy.current = false; setSending(false); }
   };
   // "Load again (N new pairs)": only pairs that became eligible since the last load (or whose recorded endpoints changed) are asked.
@@ -496,7 +497,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
       return;
     }
     const plan = road.plan;
-    if (plan.ready && !plan.failed && plan.upperBound === 0) { say(plan.windows === 0 ? "No moving GPS segment in this selection, so there is nothing to request. The map shows the Cleaned GPS." : "Daily request budget used — no request was sent. The map shows the Cleaned GPS."); return; }
+    if (plan.ready && !plan.failed && plan.upperBound === 0) { say(plan.windows === 0 ? "Not enough valid GPS points are available to generate an estimated road route. The map shows the Cleaned GPS." : "The Google Routes request could not be sent because today's configured request budget is used. The map shows the Cleaned GPS."); return; }
     void loadOne();
   };
   const load = {
