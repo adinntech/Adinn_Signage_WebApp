@@ -1,4 +1,5 @@
 import type { ShopVisitRow } from "@/lib/shop-visit";
+import type { TrackingStateInfo } from "@/lib/tracking-state";
 import { useCallback, useMemo } from "react";
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiBlob, saveBlob } from "@/lib/api";
@@ -33,7 +34,7 @@ export interface RecceSession {
   durationMs: number;
   applicableMs: number;
   distanceM: number | null;
-  tracking: { health: TrackingHealth; lastFixAt: string | null; lastSyncAt: string | null; failure: { reason: string; at: string } | null; fixCount: number };
+  tracking: { health: TrackingHealth; lastFixAt: string | null; lastSyncAt: string | null; failure: { reason: string; at: string } | null; fixCount: number } & TrackingStateInfo;
   longRunning: boolean;
 }
 export interface SessionsPage {
@@ -356,6 +357,8 @@ export interface OverallSession {
   stationaryMs: number; missingIntervals: { from: string; to: string; ms: number }[];
   /** ON_DEMAND (Operations "Current Location") readings: map and history only, never part of route, distance, travel or stationary figures. */
   manualPoints?: { id: string; at: string; lat: number; lng: number; accuracy: number; quality: string | null; syncStatus: "ON_TIME" | "DELAYED"; requestId: string | null }[];
+  /** Additive (config v3): 10-minute stationary checkpoints; never route points, never distance. Older servers: absent. */
+  stationaryCheckpoints?: import("../stationary-checkpoints").StationaryCheckpoint[];
   points: { at: string; lat: number; lng: number; accuracy: number; source: string; legM: number; quality: "PREFERRED" | "ACCEPTABLE" | "LOW" | null; sync: "ON_TIME" | "DELAYED" }[];
   lastLocation: { lat: number; lng: number; accuracy: number; at: string | null; stale: boolean; live: boolean } | null;
   tracking: { health: TrackingHealth; lastFixAt: string | null; failure: { reason: string; at: string } | null;
@@ -365,7 +368,11 @@ export interface OverallSession {
     grantCaptureMode?: "INTERVAL" | "MOTION" | null;
     /** Additive (GPS recovery; older servers: absent): last usable GPS reading the phone reported (time only), and a GPS monitoring
      *  stall = the tracking service still reports but GPS gave no usable reading inside the alert window. */
-    lastGpsAt?: string | null; monitoringStalled?: boolean };
+    lastGpsAt?: string | null; monitoringStalled?: boolean } & TrackingStateInfo;
+  /** Additive (config v4; older servers: absent): each stop with its raw-reading counts and sync state. */
+  stationaryEpisodes?: import("../stationary-episodes").StationaryEpisode[];
+  /** Additive (Phase 6; older servers: absent): config version stamped at Start (1 = 50 m rules, 2/3/4 = 25 m). */
+  trackingConfigVersion?: number; stationaryRadiusM?: number;
   /** Additive (Phase 3d): route-job counts of this session; null = route jobs off; absent = older server. */
   routeJobs?: { pending: number; processing: number; ready: number; retryPending: number; failed: number; finalized: number } | null;
   alerts: { type: string; reason: string; openedAt: string; resolvedAt: string | null; status: "OPEN" | "RESOLVED" }[];
@@ -458,3 +465,85 @@ export const useSessionAnalytics = (projectId: string | null, f: SessionFilters)
   void _p; void _l;
   return useQuery({ queryKey: [KEY, "analytics", projectId, rest], queryFn: () => api<SessionAnalytics>(`${B(projectId!)}/sessions/analytics${qs(rest)}`), enabled: !!projectId, placeholderData: keepPreviousData, refetchInterval: 30_000 });
 };
+
+/* ------------------------------------------------ Route verification (Phase 7 / 8) ------------------------------------------------ */
+
+export type VerifyApiStatus = "DISABLED" | "MOCK" | "READY" | "CONFIGURATION_REQUIRED";
+export type GapReason = "STATIONARY" | "GPS_UNAVAILABLE" | "NO_EVIDENCE" | "BEFORE_FIRST_READING" | "AFTER_LAST_READING";
+export type GapStatus = "UNREVIEWED" | "VERIFIED_TRAVEL" | "NOT_TRAVEL" | "UNRESOLVED";
+type LatLng = { lat: number; lng: number };
+export interface RouteGap {
+  id: string; from: string; to: string; durationMs: number; reason: GapReason; straightM: number | null; heartbeats: number; status: GapStatus;
+  review: { distanceM: number | null; note: string; by: string; role: string | null; at: string } | null;
+  fromPoint: (LatLng & { at: string }) | null; toPoint: (LatLng & { at: string }) | null;
+}
+export type RoadConfidence = "HIGH" | "MEDIUM" | "LOW";
+/** One graded piece of a road match. A LOW piece carries the raw readings (never snapped geometry): the road there is uncertain. */
+export interface RoadRunView { confidence: RoadConfidence; reasons: string[]; distanceM: number; readings: number; from: string | null; to: string | null; path: [number, number][] }
+export interface RoadMatchView {
+  /** Additive (newer servers). `graded` false = an older result without grades. */
+  graded?: boolean; unmatchedPoints?: number; coverage?: number | null; lowConfidenceM?: number | null; lowConfidenceSegments?: number; outdated?: boolean;
+  id: string; status: string; provider: string; processingVersion: number; inputPoints: number; matchedPoints: number; requests: number; skipped: Record<string, number> | null;
+  distanceM: number | null; gapCount: number; error: string | null; startedAt: string; finishedAt: string | null; expiresAt: string | null;
+  segments: { fromEventId: string; toEventId: string; inputPoints: number; matchedInputs: number; status: string; error: string | null; distanceM: number | null; path: [number, number][]; interpolated: number;
+    runs?: RoadRunView[]; fromPoint?: (LatLng & { at: string }) | null; toPoint?: (LatLng & { at: string }) | null; offsetMedianM?: number | null; offsetMaxM?: number | null }[];
+}
+export interface EstimateView {
+  id: string; status: string; provider: string; travelMode: string; error: string | null; startedAt: string; finishedAt: string | null; expiresAt: string | null;
+  points: { kind: "SESSION_START" | "SESSION_END" | "SHOP"; siteId: string | null; label: string; lat: number; lng: number }[];
+  path: [number, number][]; pathLengthM: number | null;
+  google: { distanceM: number | null; durationS: number | null; note: string } | null;
+}
+export interface VerifyApiConfig { mode: string; status: VerifyApiStatus; dailyRequests: number; setup: string | null }
+export interface RouteVerification {
+  sessionId: string; startedAt: string; endedAt: string | null;
+  config: { roads: VerifyApiConfig; estimate: VerifyApiConfig; attribution: string; cacheDays: number };
+  usage: { roads: { day: string; requests: number; dailyLimit: number }; estimate: { day: string; requests: number; dailyLimit: number } };
+  start: LatLng | null; end: LatLng | null;
+  raw: { points: (LatLng & { at: string; accuracy: number; eventId: string })[]; total: number; thinned: boolean; skippedBy: Record<string, number> };
+  gaps: RouteGap[];
+  stationary: { from: string; to: string; durationMs: number; observations: number; usableObservations: number; anchor: LatLng | null; accuracyP50M: number | null; maxSpreadM: number | null; endReason: string }[];
+  distances: { rawGpsM: number; unverifiedGapM: number; opsApprovedM: number; approvedGapM: number; stationaryMs: number; excludedStayUpdates: number; roadMatchedM: number | null; roadMatchedAt: string | null; estimatedM: number | null; estimatedAt: string | null };
+  counts: { gaps: number; unresolved: number };
+  sync: { missingSequence: number; streams: { received: number; highestReported: number | null; missing: number; missingRanges: [number, number][]; pendingReported: number | null; reportedAt: string | null; lastSeenAt: string | null }[] };
+  distanceVersion: number;
+  roadMatch: RoadMatchView | null; estimate: EstimateView | null;
+  /** Additive (newer servers): newest matching attempt, which may have failed after the shown result. */
+  lastAttempt?: { status: string; error: string | null; at: string } | null;
+  stationaryCheckpoints?: import("../stationary-checkpoints").StationaryCheckpoint[]; stationaryRadiusM?: number;
+  notes: { raw: string; roads: string; estimate: string; gaps: string; cache: string };
+}
+
+const verifyKey = (projectId: string, sessionId: string) => [KEY, "verification", projectId, sessionId];
+/** Read only; never calls Google (the server reads its own cached results). */
+export const useRouteVerification = (projectId: string, sessionId: string | null) =>
+  useQuery({ queryKey: verifyKey(projectId, sessionId ?? ""), enabled: !!sessionId, queryFn: () => api<RouteVerification>(`${B(projectId)}/sessions/${sessionId}/verification`) });
+
+/** Raw 10-second readings of one stop, one page at a time (Operations / Coordinator). Mounted only while the row is open. */
+export const useRawObservations = (projectId: string, sessionId: string, episodeId: string, page: number, limit: number) =>
+  useQuery({ queryKey: [KEY, "raw-observations", projectId, sessionId, episodeId, page, limit], queryFn: () => api<import("../stationary-episodes").RawObservationPage>(`${B(projectId)}/sessions/${sessionId}/stationary-episodes/${encodeURIComponent(episodeId)}/observations?page=${page}&limit=${limit}`), placeholderData: keepPreviousData });
+
+/** Explicit Operations action: one Roads snapToRoads request set (server idempotent: a repeat returns the cached result). */
+export function useRequestRoadMatch(projectId: string, sessionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<{ status: string; cached?: boolean; setup?: string | null; match: RoadMatchView | null }>(`${B(projectId)}/sessions/${sessionId}/road-match`, { method: "POST", body: "{}" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: verifyKey(projectId, sessionId) }),
+  });
+}
+/** Explicit Operations action: one Routes computeRoutes request (DRIVE) through start, shops and end. */
+export function useRequestEstimate(projectId: string, sessionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (siteIds?: string[]) => api<{ status: string; cached?: boolean; setup?: string | null; estimate: EstimateView | null }>(`${B(projectId)}/sessions/${sessionId}/estimated-route`, { method: "POST", body: JSON.stringify(siteIds?.length ? { siteIds } : {}) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: verifyKey(projectId, sessionId) }),
+  });
+}
+export function useReviewGap(projectId: string, sessionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { gapId: string; status: Exclude<GapStatus, "UNREVIEWED">; distanceM?: number; note: string }) =>
+      api(`${B(projectId)}/sessions/${sessionId}/gaps/${encodeURIComponent(b.gapId)}/review`, { method: "POST", body: JSON.stringify({ status: b.status, note: b.note, ...(b.status === "VERIFIED_TRAVEL" ? { distanceM: b.distanceM } : {}) }) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: verifyKey(projectId, sessionId) }),
+  });
+}

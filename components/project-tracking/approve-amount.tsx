@@ -25,8 +25,10 @@ export function AmountCut({ claimed, approved, className }: { claimed: number | 
  * Verify / approve with an editable amount (Operations, Operation Head, CMD). Leaving the amount as it is approves it unchanged;
  * a different amount (at most the claimed amount) needs a reason and the rest is rejected. The backend checks the same rules.
  */
-export function ApproveAmountModal({ title, description, claimed, current, confirmLabel, loading, onClose, onConfirm, children }: {
+export function ApproveAmountModal({ title, description, claimed, current, confirmLabel, loading, onClose, onConfirm, children, blocked = false }: {
   title: string; description?: string; claimed: number; current: number; confirmLabel: string; loading?: boolean;
+  /** Extra fields in `children` that are not valid yet (keeps Confirm disabled). */
+  blocked?: boolean;
   onClose: () => void; onConfirm: (amount: number | undefined, reason: string | undefined) => void; children?: ReactNode;
 }) {
   const [text, setText] = useState(current.toFixed(2));
@@ -37,7 +39,7 @@ export function ApproveAmountModal({ title, description, claimed, current, confi
   const tooMuch = valid && Math.round(value * 100) > Math.round(claimed * 100);
   const cut = valid && !tooMuch ? Math.max(0, Math.round((claimed - value) * 100) / 100) : 0;
   const reasonOk = !changed || reason.trim().length >= 5;
-  const ok = valid && !tooMuch && reasonOk;
+  const ok = valid && !tooMuch && reasonOk && !blocked;
   return (
     <Modal
       open

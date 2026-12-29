@@ -82,14 +82,26 @@ interface Props {
   manual?: { id: string; lat: number; lng: number; title: string; recent?: boolean }[];
   stationary?: MapStationary[];
   onPickStationary?: (id: string) => void;
+  checkpoints?: MapCheckpoint[];
+  onPickCheckpoint?: (id: string) => void;
   /** Every accepted recorded GPS point of the selection (independent of cleaning / gaps / road). Overlapping ones are clustered with a count. */
   recorded?: RecordedPoint[];
+  /** Google's traffic overlay: conditions NOW, never the traffic at the time of a recorded route. */
+  traffic?: boolean;
+  /** Told when the traffic overlay could not be switched on (null = fine). */
+  onTrafficError?: (message: string | null) => void;
   /** Changes with the selection (person / session / day); the view is fitted to the recorded points once per key. */
   recordedKey?: string;
   /** Receives the clusters drawn at the current zoom (for the summary line). */
   onClusters?: (c: RecordedCluster[]) => void;
 }
 const NO_STATIONARY: MapStationary[] = [];
+/**
+ * Stationary checkpoint (config v3): a real reading taken at a 10-minute boundary of a stop. Green triangle (the stop's anchor = green square "A"), never joined by a line,
+ * never counted as distance. `radiusM` (anchor = first captured checkpoint of a stop) draws the stationary radius as a dashed-look ring.
+ */
+export interface MapCheckpoint { id: string; lat: number; lng: number; title: string; label: string; radiusM?: number | null; warn?: boolean; anchor?: boolean }
+const NO_CHECKPOINTS: MapCheckpoint[] = [];
 const NO_MANUAL: { id: string; lat: number; lng: number; title: string; recent?: boolean }[] = [];
 
 const GROUP_M = 20; // shops closer than this share one marker (a count); clicking it lets the user choose
@@ -104,7 +116,7 @@ function near(a: MapShop, b: MapShop) {
 const NO_ROUTES: MapRoute[] = [];
 const NO_RECORDED: RecordedPoint[] = [];
 
-function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, manual = NO_MANUAL, stationary = NO_STATIONARY, onPickStationary, recorded = NO_RECORDED, recordedKey = "", onClusters }: Props) {
+function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, selectedPersonId, selectedShopId, command, onPickPerson, onPickShop, height = 460, routes = NO_ROUTES, selectedRouteId = null, gapMs = 30 * 60_000, onMap, faded = false, manual = NO_MANUAL, stationary = NO_STATIONARY, onPickStationary, checkpoints = NO_CHECKPOINTS, onPickCheckpoint, recorded = NO_RECORDED, recordedKey = "", onClusters, traffic = false, onTrafficError }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
@@ -124,12 +136,13 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
   const [zoom, setZoom] = useState(12);
   const clustersCb = useRef(onClusters);
   useEffect(() => { clustersCb.current = onClusters; });
-  const pickers = useRef({ onPickPerson, onPickShop, onPickStationary });
+  const pickers = useRef({ onPickPerson, onPickShop, onPickStationary, onPickCheckpoint });
   const manualObjs = useRef(new Map<string, { sig: string; marker: google.maps.Marker }>());
   const stayObjs = useRef(new Map<string, { sig: string; objs: { setMap: (m: google.maps.Map | null) => void }[] }>());
+  const checkpointObjs = useRef(new Map<string, { sig: string; objs: { setMap: (m: google.maps.Map | null) => void }[] }>());
   const handled = useRef(-1);
   const fitted = useRef(false);
-  useEffect(() => { latest.current = { persons, shops, route, routes, recorded }; pickers.current = { onPickPerson, onPickShop, onPickStationary }; });
+  useEffect(() => { latest.current = { persons, shops, route, routes, recorded }; pickers.current = { onPickPerson, onPickShop, onPickStationary, onPickCheckpoint }; });
   useEffect(() => { if (map && onMap) onMap(map); }, [map, onMap]);
 
   // The map is created ONCE.
@@ -335,6 +348,22 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     };
   }, []);
 
+  // Traffic: Google's own overlay on the same map. Created on first use; routes keep their own lines above it.
+  const trafficCb = useRef(onTrafficError);
+  useEffect(() => { trafficCb.current = onTrafficError; });
+  useEffect(() => {
+    if (!map || !traffic) return;
+    let off = false;
+    let layer: google.maps.TrafficLayer | null = null;
+    google.maps.importLibrary("maps").then((lib) => {
+      if (off) return;
+      layer = new (lib as google.maps.MapsLibrary).TrafficLayer();
+      layer.setMap(map);
+      trafficCb.current?.(null);
+    }).catch(() => { if (!off) trafficCb.current?.("Google traffic could not be loaded. The recorded routes are not affected."); });
+    return () => { off = true; layer?.setMap(null); };
+  }, [map, traffic]);
+
   // Recorded GPS layer: every accepted point, clustered by screen distance (presentation only; stored coordinates are never moved).
   useEffect(() => {
     if (!map) return;
@@ -426,6 +455,27 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     }
     for (const [id, v] of stayObjs.current) if (!seen.has(id)) { v.objs.forEach((o) => o.setMap(null)); stayObjs.current.delete(id); }
   }, [map, stationary, faded]);
+
+  // Stationary checkpoints: created once per id, removed when gone; never part of a polyline.
+  useEffect(() => {
+    if (!map) return;
+    const seen = new Set<string>();
+    for (const c of checkpoints) {
+      seen.add(c.id);
+      const sig = `${key(c.lat)}|${key(c.lng)}|${c.radiusM ?? 0}|${c.label}|${c.title}|${c.warn ? 1 : 0}|${c.anchor ? 1 : 0}`;
+      const cur = checkpointObjs.current.get(c.id);
+      if (cur?.sig === sig) continue;
+      cur?.objs.forEach((o) => o.setMap(null));
+      const color = c.warn ? "#B45309" : "#15803D";
+      const objs: { setMap: (m: google.maps.Map | null) => void }[] = [];
+      if (c.radiusM) objs.push(new google.maps.Circle({ map, center: { lat: c.lat, lng: c.lng }, radius: c.radiusM, strokeColor: "#15803D", strokeOpacity: 0.7, strokeWeight: 1.5, fillColor: "#15803D", fillOpacity: 0.04, clickable: false, zIndex: 8 }));
+      const marker = new google.maps.Marker({ map, position: { lat: c.lat, lng: c.lng }, zIndex: c.anchor ? 35 : 36, title: c.title, label: { text: c.label, color: "#fff", fontSize: "9px", fontWeight: "700" }, icon: { path: c.anchor ? "M -9,-9 9,-9 9,9 -9,9 z" : "M 0,-11 10,7 -10,7 z", scale: 1, fillColor: color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2, labelOrigin: new google.maps.Point(0, c.anchor ? 0 : 2) } });
+      marker.addListener("click", () => pickers.current.onPickCheckpoint?.(c.id));
+      objs.push(marker);
+      checkpointObjs.current.set(c.id, { sig, objs });
+    }
+    for (const [id, v] of checkpointObjs.current) if (!seen.has(id)) { v.objs.forEach((o) => o.setMap(null)); checkpointObjs.current.delete(id); }
+  }, [map, checkpoints]);
 
   // The view changes ONLY here: the first time there is something to show, and on an explicit command.
   useEffect(() => {

@@ -12,6 +12,7 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, errorMessage } from "@/lib/api";
+import { approvedDistanceInput } from "@/lib/petrol-distance";
 import {
   useApproverApprovePetrol,
   useApproverRejectPetrol,
@@ -346,6 +347,8 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
   const apApprove = useApproverApprovePetrol();
   const apReject = useApproverRejectPetrol();
   const [apMode, setApMode] = useState<"approve" | "reject" | null>(null);
+  const [distText, setDistText] = useState("");
+  const [distReason, setDistReason] = useState("");
   const myTurn = !!approver && c.approval?.stage === approver;
   const apBusy = apApprove.isPending || apReject.isPending;
   const [mode, setMode] = useState<"verify" | "correct" | "reject" | null>(null);
@@ -357,13 +360,14 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
   const reasonOk = reason.trim().length >= REASON_MIN && reason.trim().length <= REASON_MAX;
   const needsJourney = mode === "correct" && !journeyId;
 
-  const close = () => { setMode(null); setReason(""); setJourneyId(""); setSide("BOTH"); };
+  const close = () => { setMode(null); setReason(""); setJourneyId(""); setSide("BOTH"); setDistText(""); setDistReason(""); };
   const onError = (e: unknown) => {
     if (e instanceof ApiError && e.code === "STALE_TRAVEL_RECORD") toast("This travel record changed. It has been refreshed; please review it again.", "error");
     else toast(errorMessage(e), "error");
     detail.refetch();
     close();
   };
+  const distance = approvedDistanceInput(c.totals.distanceKm, distText, distReason);
   const done = (msg: string) => () => { toast(msg); close(); };
 
   const submit = () => {
@@ -398,6 +402,7 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
           <Fact label="Engine Petrol Estimate" value={engineText} note={c.engine?.routeKm != null ? `Planned route ${km(c.engine.routeKm)} · Round trip` : null} />
           <Fact label="Difference" value={differenceView(c.difference).amount} note={differenceView(c.difference).direction} provisional={c.totals.provisional && c.difference != null} />
         </div>
+        <GpsDistanceBox c={c} />
 
         {c.status === "NOT_APPLICABLE" ? (
           <p className="rounded-lg bg-[#F3F4F6] px-3 py-2 text-sm text-[#4B5563]">No bike journey recorded – no odometer evidence for this person.</p>
@@ -452,7 +457,7 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
           </div>
         ) : (
         <div className="flex flex-wrap items-center gap-2 border-t border-[#EEF0F3] pt-3">
-          <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" disabled={!!lock || busy} onClick={() => setMode("verify")}><CheckCircle2 className="size-4" aria-hidden />Verify Evidence</Button>
+          <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" disabled={!!lock || busy} onClick={() => { setDistText(c.totals.distanceKm.toFixed(2)); setDistReason(""); setMode("verify"); }}><CheckCircle2 className="size-4" aria-hidden />Verify Evidence</Button>
           <Button size="sm" variant="outline" disabled={!!lock || busy} onClick={() => { setReason(""); setJourneyId(c.journeys.find((j) => j.status === "CLOSED")?.id ?? ""); setSide("BOTH"); setMode("correct"); }}>Request Correction</Button>
           <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" disabled={!!lock || busy} onClick={() => { setReason(""); setMode("reject"); }}><XCircle className="size-4" aria-hidden />Reject Evidence</Button>
           {lock && <span className="text-xs text-[#6B7280]">{lock}</span>}
@@ -517,9 +522,23 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
           current={c.totals.amount}
           confirmLabel="Verify"
           loading={verify.isPending}
+          blocked={!distance.ok}
           onClose={() => !busy && close()}
-          onConfirm={(amount, why) => verify.mutate({ id: c.id, expectedRev: c.rev, ...(amount != null ? { amount, reason: why } : {}) }, { onSuccess: done(amount != null ? `Evidence verified · ${inr(amount)} approved.` : "Evidence verified."), onError })}
-        />
+          onConfirm={(amount, why) => verify.mutate({ id: c.id, expectedRev: c.rev, ...(amount != null ? { amount, reason: why } : {}), ...(distance.changed && distance.km != null ? { approvedDistanceKm: distance.km, distanceReason: distReason.trim() } : {}) }, { onSuccess: done(amount != null ? `Evidence verified · ${inr(amount)} approved.` : "Evidence verified."), onError })}
+        >
+          <div className="space-y-2 rounded-lg border border-[#EEF0F3] p-3">
+            <label className="block text-xs font-medium text-[#4B5563]">Approved distance (km)
+              <input value={distText} onChange={(e) => setDistText(e.target.value)} inputMode="decimal" aria-label="Approved distance in km" className="mt-1 h-9 w-full rounded-md border border-[#D1D5DB] px-2 text-sm tabular-nums" />
+            </label>
+            <p className="text-[11px] text-[#6B7280]">Odometer distance {km(c.totals.distanceKm)} stays recorded as evidence. GPS distances are shown for comparison only and never fill this in.</p>
+            {distance.changed ? (
+              <label className="block text-xs font-medium text-[#4B5563]">Reason for a different distance <span className="text-[#DC2626]">*</span>
+                <Textarea value={distReason} maxLength={500} rows={2} onChange={(e) => setDistReason(e.target.value)} className="mt-1" />
+              </label>
+            ) : null}
+            {distance.problem ? <p className="text-xs text-[#B42318]">{distance.problem}</p> : null}
+          </div>
+        </ApproveAmountModal>
       )}
 
       <Modal
@@ -562,6 +581,29 @@ function DetailModal({ row, onClose, approver, money }: { row: PetrolClaim; onCl
         <p className={cn("mt-1 text-xs", reason.trim().length > 0 && !reasonOk ? "text-[#B42318]" : "text-[#6B7280]")}>{reason.trim().length}/{REASON_MAX} · at least {REASON_MIN} characters</p>
       </Modal>
     </Modal>
+  );
+}
+
+/** Phase 9: GPS distances next to the odometer, never added to it and never used for money. */
+function GpsDistanceBox({ c }: { c: PetrolClaim }) {
+  const g = c.gpsDistance ?? null;
+  const d = c.review?.distance ?? null;
+  if (!g && !d) return null;
+  const m = (v: number | null | undefined) => (v == null ? "Not available" : km(Math.round(v / 10) / 100));
+  return (
+    <div className="rounded-xl border border-[#EEF0F3] bg-[#FAFAFB] p-3 text-xs text-[#374151]">
+      <p className="mb-2 font-semibold text-[#111827]">GPS distance (comparison only · not billing)</p>
+      {g ? (
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <span>Raw GPS: <b className="tabular-nums">{m(g.rawGpsM)}</b></span>
+          <span>Ops-approved GPS: <b className="tabular-nums">{m(g.opsApprovedM)}</b></span>
+          <span>Unverified gaps: <b className="tabular-nums">{m(g.unverifiedGapM)}</b>{g.unresolvedGaps ? ` · ${g.unresolvedGaps} to review` : ""}</span>
+          <span>Road-matched (Google Roads): <b className="tabular-nums">{g.roadMatchedM == null ? "Not requested" : m(g.roadMatchedM)}</b></span>
+        </div>
+      ) : null}
+      {g ? <p className="mt-1 text-[11px] text-[#9CA3AF]">{g.sessions} session(s) · distance rules v{g.distanceVersion}. Review gaps in Recce Sessions → Verify route.</p> : null}
+      {d ? <p className="mt-2 border-t border-[#EEF0F3] pt-2">Approved at Verify: <b className="tabular-nums">{km(d.approvedKm)}</b> (odometer {km(d.odometerKm)}){d.reason ? ` · Reason: ${d.reason}` : ""}</p> : null}
+    </div>
   );
 }
 

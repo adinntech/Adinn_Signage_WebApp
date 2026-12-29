@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
-import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadRouteStates, useRoadScope, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
+import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadRouteStates, useRoadScope, useRouteVerification, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
 import { shopPinColor } from "@/lib/shop-visit";
@@ -27,6 +27,13 @@ import { buildDays, dayKeyIST, dayLabel, GAP_MS, roadScope, runsDistanceM, scope
 import { confirmedRoadPath, DEFAULT_CONFIRM_BUFFER, missingPairs, provisionalCut, provisionalTail } from "@/lib/route-confirmation";
 import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
 import { SessionCapture } from "./session-periods";
+import { StationaryEpisodes, type EpisodeSession } from "./stationary-episodes";
+import { anchorMarkers, episodesInDay, pendingRaw } from "@/lib/stationary-episodes";
+import { StationaryCheckpoints, type CheckpointSession } from "./stationary-checkpoints";
+import { CHECKPOINT_STATUS_TEXT, checkpointStatus, checkpointSummary, checkpointsInDay } from "@/lib/stationary-checkpoints";
+import type { MapCheckpoint } from "./tracking-map";
+import { asMapRoutes, LayerBar, RouteVerificationModal, TRAFFIC_NOTE, UncertainKey } from "./route-verification";
+import { defaultLayers, hasRoadMatch, uncertainRuns, verificationLines, type VerifyLayer } from "@/lib/route-verify";
 import { fmtAt } from "./ui";
 import { ACCURACY_TEXT, actualFix, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, manualIsRecent, newestPerPerson, pickLocation, RAW_STATE_TEXT, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
 import { LocationStatusPanel, type LocationRow } from "./location-status";
@@ -62,6 +69,8 @@ const istText = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZon
 const OUTCOME: Record<QueueOutcome, string> = { LOADED: "loaded", PARTIAL: "partly loaded", FAILED: "could not be loaded", SKIPPED: "skipped", NOTHING: "nothing to request" };
 type Sub = "details" | "route" | "visits" | "alerts";
 
+const NO_RECORDED: ReturnType<typeof pickRecorded> = [];
+const NO_STAYS: ReturnType<typeof stayMarkers> = [];
 const MapBlock = memo(function MapBlock(props: React.ComponentProps<typeof TrackingMap>) { return <TrackingMap {...props} />; });
 
 /**
@@ -158,6 +167,10 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
 
   const [gmap, onMap] = useMapInstance();
   const [stayId, setStayId] = useState<string | null>(null);
+  // Independent map layers for stationary checkpoints (config v3): markers and the stationary radius around each stop's anchor.
+  const [showCheckpoints, setShowCheckpoints] = useState(true);
+  const [showRadius, setShowRadius] = useState(true);
+  const [cpPicked, setCpPicked] = useState<string | null>(null);
   const [seg, setSeg] = useState<{ routeId: string; at: string } | null>(null);
   const [hl, setHl] = useState<PickedInterval | null>(null);
   // Scope = selected person / session, with at least one point on the chosen day. Each session stays its own track (never joined).
@@ -278,6 +291,37 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const stays = useMemo(() => stayGroups(analysed, dayKey), [analysed, dayKey]);
   const stationary = useMemo(() => stayMarkers(stays), [stays]);
   const stay = stays.find((g) => g.id === stayId) ?? null;
+  // Same sessions as Period View, so the checkpoint panel and the state-based times agree with that table.
+  const periodScope = useMemo(() => (selSession ? [selSession] : scopedList), [selSession, scopedList]);
+  const cpSessions = useMemo<CheckpointSession[]>(() => periodScope.map((s) => ({ id: s.id, label: labelOf(s), status: s.status, configVersion: s.trackingConfigVersion ?? 1, radiusM: s.stationaryRadiusM ?? 25, checkpoints: s.stationaryCheckpoints ?? [] })), [periodScope]);
+  const epSessions = useMemo<EpisodeSession[]>(() => periodScope.map((s) => ({ id: s.id, label: labelOf(s), configVersion: s.trackingConfigVersion ?? 1, episodes: s.stationaryEpisodes ?? [] })), [periodScope]);
+  const rawWaiting = useMemo(() => (epSessions.some((s) => s.configVersion >= 4) ? pendingRaw(epSessions.flatMap((s) => episodesInDay(s.episodes, dayKey))) : undefined), [epSessions, dayKey]);
+  const cpTotals = useMemo(() => {
+    const v3 = cpSessions.filter((s) => s.configVersion >= 3);
+    if (!v3.length) return undefined;
+    const all = v3.flatMap((s) => checkpointsInDay(s.checkpoints, dayKey));
+    const sum = checkpointSummary(all);
+    return { captured: sum.captured, total: sum.total };
+  }, [cpSessions, dayKey]);
+  const cpMarkers = useMemo<MapCheckpoint[]>(() => {
+    if (liveOn || !showCheckpoints) return [];
+    const out: MapCheckpoint[] = [];
+    for (const s of cpSessions) {
+      const marks = anchorMarkers(s.id, s.label, episodesInDay(epSessions.find((x) => x.id === s.id)?.episodes ?? [], dayKey), showRadius);
+      const anchors = new Set(marks.map((m) => m.episodeId)); // the circle stands on the anchor when it is known, else on the first checkpoint
+      out.push(...marks);
+      for (const c of checkpointsInDay(s.checkpoints, dayKey)) {
+        if (c.status !== "CAPTURED" || c.lat == null || c.lng == null) continue; // no location = no marker (never invented)
+        const first = !anchors.has(c.episodeId);
+        anchors.add(c.episodeId);
+        out.push({ id: `${s.id}:${c.episodeId}:${c.checkpointSeq}`, lat: c.lat, lng: c.lng, label: String(c.checkpointSeq), warn: c.outsideRadius,
+          radiusM: first && showRadius ? s.radiusM : null,
+          title: `${s.label} · Stationary checkpoint #${c.checkpointSeq} · scheduled ${fmtAt(c.scheduledAt)} · captured ${fmtAt(c.capturedAt)} · ±${Math.round(c.accuracy ?? 0)} m · ${CHECKPOINT_STATUS_TEXT[checkpointStatus(c)]}` });
+      }
+    }
+    return out;
+  }, [cpSessions, epSessions, dayKey, liveOn, showCheckpoints, showRadius]);
+  const cpCard = cpMarkers.find((m) => m.id === cpPicked) ?? null;
   const pickStay = useCallback((id: string) => { setStayId(id); setShopId(null); setShopIds([]); }, [setStayId, setShopId, setShopIds]);
   const hlSession = hl ? analysed.find((s) => s.id === hl.sessionId) ?? null : null;
   const hlRoute = useMemo<MapRoute | null>(() => {
@@ -294,7 +338,23 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     return dd ? { ...dd, dayColor: colorOf(seg.routeId.split("#")[0]!).color } : null;
   }, [seg, list, roadView, roadData, days, colorOf, drawn]);
   const pickSegment = useCallback((p: { routeId: string; at: string }) => { setSeg(p); setStayId(null); }, [setSeg, setStayId]);
-  const mapRoutes = useMemo(() => (hlRoute ? [...routes, hlRoute] : routes), [routes, hlRoute]);
+  // Verification layers of ONE session (Operations / Coordinator / Super Admin). Reads the server's stored results; never calls Google.
+  const verifyId = canForceEnd && !liveOn ? (selected ?? (scopedList.length === 1 ? scopedList[0]!.id : null)) : null;
+  const verifyQ = useRouteVerification(projectId, verifyId);
+  const verify = verifyId && verifyQ.data?.sessionId === verifyId ? verifyQ.data : null;
+  const matched = hasRoadMatch(verify);
+  const [picked, setPicked] = useState<Partial<Record<VerifyLayer, boolean>>>({});
+  const layers = useMemo(() => ({ ...defaultLayers(matched), ...picked }), [matched, picked]);
+  const [trafficError, setTrafficError] = useState<string | null>(null);
+  const [compare, setCompare] = useState(false);
+  const roadLead = matched && layers.roads; // the matched route replaces the recorded / estimated line; Start / End markers stay
+  const mapRoutes = useMemo(() => {
+    const base = liveOn ? routes : routes.map((r) => ({ ...r, points: roadLead ? [] : r.points, start: layers.start ? r.start : null, end: layers.end ? r.end : null }));
+    const extra = verify ? asMapRoutes(verificationLines(verify, layers, dayKey), verify.startedAt) : [];
+    return [...base, ...extra, ...(hlRoute ? [hlRoute] : [])];
+  }, [routes, hlRoute, liveOn, roadLead, layers, verify, dayKey]);
+  const layerKeys: VerifyLayer[] = liveOn ? ["traffic"] : ["raw", ...(verify ? (["roads", "estimate"] as const) : []), "traffic", "stationary", ...(verify ? (["gaps"] as const) : []), "start", "end"];
+  const layerOff: Partial<Record<VerifyLayer, string>> = verify ? { ...(verify.roadMatch ? {} : { roads: "No road match yet. Open Route comparison to request one." }), ...(verify.estimate ? {} : { estimate: "No estimated route yet. Open Route comparison to request one." }) } : {};
   const pickInterval = useCallback((p: PickedInterval | null) => {
     setHl(p);
     if (!p) return;
@@ -311,13 +371,13 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const refIso = referenceTime(genAt, sock.state);
   const projectLabel = d?.project ? `${d.project.code} · ${d.project.name}` : null;
   const locRows = useMemo<LocationRow[]>(() => newestPerPerson(inScope.filter((s) => s.status === "ACTIVE").map((s) => ({ s, personKey: personKeyOf(s.person), pick: pickLocation(s) }))).filter((r) => r.pick.raw || r.pick.trusted)
-    .map(({ s, pick }) => ({ sessionId: s.id, label: labelOf(s), personName: s.person.name, pick, health: s.tracking.health, failure: s.tracking.failure?.reason ?? null, lastInterval: s.analysis?.intervals.length ? s.analysis.intervals[s.analysis.intervals.length - 1]!.kind : null,
+    .map(({ s, pick }) => ({ sessionId: s.id, label: labelOf(s), personName: s.person.name, pick, health: s.tracking.health, trackingState: s.tracking, failure: s.tracking.failure?.reason ?? null, lastInterval: s.analysis?.intervals.length ? s.analysis.intervals[s.analysis.intervals.length - 1]!.kind : null,
       live: liveMetaOf(sock.state, s.id), manualAt: (s.manualPoints ?? []).reduce<string | null>((m, p) => (m === null || Date.parse(p.at) > Date.parse(m) ? p.at : m), null),
       route: road.enabled ? routeGen.summaries.get(s.id) ?? null : null,
       persistedAt: liveMetaOf(sock.state, s.id)?.receivedAt ? { at: liveMetaOf(sock.state, s.id)!.receivedAt!, via: "socket" as const } : genAt ? { at: genAt, via: "refresh" as const } : null,
       ownership: { review: !!s.ownershipReview, otherPoints: s.otherDevicePoints ?? 0 },
       details: { type: s.person.type, vendorName: s.person.vendorName, projectLabel, startedAt: s.startedAt, endedAt: s.endedAt,
-        captureMode: captureModeOf(s).mode, captureSource: captureModeOf(s).source, health: serverHealthOf(s), lastHeartbeatAt: s.tracking.lastHeartbeatAt ?? null, lastGpsAt: s.tracking.lastGpsAt, acceptedPoints: s.acceptedPoints,
+        captureMode: captureModeOf(s).mode, configVersion: s.trackingConfigVersion, captureSource: captureModeOf(s).source, health: serverHealthOf(s), lastHeartbeatAt: s.tracking.lastHeartbeatAt ?? null, lastGpsAt: s.tracking.lastGpsAt, acceptedPoints: s.acceptedPoints,
         jobs: jobsOn ? jobsOf(s, fresher(s.id)) : null, fromAcceptedM: distanceFromLastAccepted(pick), stationaryMs: stationaryNow(s) } })), [inScope, sock.state, road.enabled, routeGen, genAt, projectLabel, jobsOn, fresher]);
   const persons = useMemo<MapPerson[]>(() => locRows.flatMap((r) => {
     const out: MapPerson[] = [];
@@ -410,7 +470,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const recordedAll = useMemo(() => recordedPoints(
     scopedList.map((s) => ({ id: s.id, personName: s.person.name, sessionLabel: sessionName(s), points: s.points })), dayKey,
     (sid, day) => { const s = scopedList.find((x) => x.id === sid); return s ? colorOf(groupKey(personKeyOf(s.person), s.id, day)).color : "#2563EB"; }), [scopedList, dayKey, colorOf]);
-  const recorded = pickRecorded(recordedAll.points, liveOn, focusSid, focusDay);
+  const recorded = liveOn || layers.raw ? pickRecorded(recordedAll.points, liveOn, focusSid, focusDay) : NO_RECORDED;
   const serverThinned = useMemo(() => scopedList.reduce((n, s) => n + Math.max(0, s.acceptedPoints - s.points.length), 0), [scopedList]);
 
   const toolbarPeople = useMemo(() => personOptions(list), [list]);
@@ -553,14 +613,36 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           {viewLabel || liveOn ? <span role="status" className="rounded-full bg-[#F3F6FB] px-3 py-1 text-xs font-semibold text-[#102449]">{liveOn ? "Live Track — recorded GPS only" : viewLabel}</span> : null}
           {single && split?.unsplitReason && modeCount.road > 0 ? <span className="text-[11px] text-[#6B7280]">Shown as one complete route: Outbound / Return not separated ({JOURNEY_REASON_TEXT[split.unsplitReason]}).</span> : null}
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <LayerBar keys={layerKeys} layers={layers} disabled={layerOff} onToggle={(k, on) => setPicked((l) => ({ ...l, [k]: on }))} />
+          {verify ? <Button size="sm" variant="outline" onClick={() => setCompare(true)}>Route comparison</Button> : null}
+          {verify && layers.roads && uncertainRuns(verify).length ? <UncertainKey /> : null}
+        </div>
+        {layers.traffic ? <p role="status" className="text-xs text-[#6B7280]">{trafficError ?? TRAFFIC_NOTE}</p> : null}
+        {verify && !matched ? <p role="status" className="text-xs text-[#92400E]">No verified road match for this session: recorded GPS is shown, and straight lines between readings are not the road travelled.</p> : null}
+        {canForceEnd && !liveOn && !verifyId && scopedList.length > 1 ? <p className="text-xs text-[#6B7280]">Choose one session to see its actual road route, estimated route and gaps.</p> : null}
+        {verifyId && verifyQ.isError ? <p role="alert" className="text-xs text-[#B91C1C]">The road-matched layers could not be loaded. Recorded GPS is shown.</p> : null}
+        {compare && verify ? <RouteVerificationModal key={verify.sessionId} projectId={projectId} sessionId={verify.sessionId} title={selSession ? labelOf(selSession) : scopedList[0] ? labelOf(scopedList[0]) : "Session"} onClose={() => setCompare(false)} /> : null}
         {!liveOn && (recordedAll.invalid || serverThinned) ? (
           <p role="status" className="text-xs text-[#B45309]">
             {recordedAll.invalid ? `${recordedAll.invalid} invalid coordinate(s) not plotted. ` : ""}{serverThinned ? `Server sent ${serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.` : ""}
           </p>
         ) : null}
+        {!liveOn && cpTotals ? (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[#374151]">
+            <span className="font-semibold text-[#102449]">Map layers:</span>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showCheckpoints} onChange={(e) => setShowCheckpoints(e.target.checked)} /> Stops: anchor (green square A) and 10-minute checkpoints (numbered green triangles)</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showRadius} disabled={!showCheckpoints} onChange={(e) => setShowRadius(e.target.checked)} /> Stationary radius (green circle around each stop)</label>
+          </div>
+        ) : null}
         {locRows.length ? <LocationStatusPanel rows={locRows} refIso={refIso} socket={{ status: sock.connection.status, error: sock.connection.error, lastEventAt: sock.lastEventAt }} /> : null}
         <div className="relative overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
-          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope, refIso, liveOn)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={stationary} onPickStationary={pickStay} onPickSegment={pickSegment} />
+          <MapBlock key={projectId} persons={persons} shops={shops} route={[]} routeColor="#2563EB" routes={mapRoutes} selectedRouteId={null} selectedPersonId={selected} selectedShopId={shopId} command={command} recorded={recorded} manual={manualMarkers(liveOn ? liveRows : inScope, refIso, liveOn)} recordedKey={focusScope} onPickPerson={pickRoute} onPickShop={pickShop} height={560} onMap={onMap} faded={false} stationary={liveOn || layers.stationary ? stationary : NO_STAYS} traffic={layers.traffic} onTrafficError={setTrafficError} onPickStationary={pickStay} onPickSegment={pickSegment} checkpoints={cpMarkers} onPickCheckpoint={setCpPicked} />
+          {cpCard ? (
+            <div className="absolute bottom-3 left-3 max-w-[min(420px,calc(100%-24px))] rounded-xl border border-[#99F6E4] bg-white p-2 text-xs text-[#134E4A] shadow">
+              <div className="flex items-start gap-2"><p className="flex-1">{cpCard.title}</p><button type="button" className="text-[#6B7280]" onClick={() => setCpPicked(null)} aria-label="Close checkpoint details">×</button></div>
+            </div>
+          ) : null}
           {segment && (!dayKey || segment.date === dayKey) && !stay && !shop ? (
             <div className="pointer-events-none absolute left-3 top-3 w-[min(360px,calc(100%-24px))]"><div className="pointer-events-auto"><SegmentCard d={segment} onClose={() => setSeg(null)} /></div></div>
           ) : null}
@@ -629,8 +711,10 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           </div>
         ) : sub === "route" ? (
           <div className="space-y-2 text-xs">
-            <TravelTimeline sessions={analysed} day={dayKey} />
+            <TravelTimeline sessions={analysed} day={dayKey} periodSessions={periodScope} checkpoints={cpTotals} pendingRaw={rawWaiting} />
             <p className="text-[#6B7280]">{d.note} Distances are calculated from every accepted point; the map may draw fewer points for long sessions.</p>
+            <StationaryEpisodes projectId={projectId} sessions={epSessions} day={dayKey} now={d.generatedAt} canInspect={canForceEnd} />
+            <StationaryCheckpoints sessions={cpSessions} day={dayKey} />
             <SessionCapture day={dayKey} picked={hlSession ? hl!.key : null} onPick={pickInterval}
               sessions={(selSession ? [selSession] : scopedList).map((s) => ({ id: s.id, label: labelOf(s), periods: s.periods, periodBasis: s.periodBasis, points: s.points, totalPoints: s.totalPoints, intervals: s.analysis?.intervals }))}
               pointView={

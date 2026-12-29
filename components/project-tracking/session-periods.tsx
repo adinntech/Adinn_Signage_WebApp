@@ -143,7 +143,7 @@ export function SessionCapture({ sessions, day, pointView, picked, onPick }: { s
       )}
       {view === "period" ? (
         <p className="text-[11px] text-[#6B7280]">
-          {motion ? "Movement-based sessions: periods follow the phone's confirmed states (stationary after 25 m held for 2 min, so a stay starts when it was confirmed; movement after a validated 50 m departure). " : ""}
+          {motion ? "Movement-based sessions: periods follow the phone's confirmed states (stationary after 25 m held for 2 min, so a stay starts when it was confirmed; movement after a validated departure: 50 m on config v1 sessions, 25 m plus a 10 m margin on v2 / v3 sessions, exactly 25 m on v4 sessions). " : ""}
           Other sessions use the GPS samples (the same rules as above). A gap without any GPS or status is Unknown, never stationary or movement. Captured Points = accepted GPS points in that period; status heartbeats are never counted as points.
         </p>
       ) : null}
