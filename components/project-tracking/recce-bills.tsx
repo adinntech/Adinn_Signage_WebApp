@@ -12,7 +12,7 @@ import { EmptyState, ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
-import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useReleaseOverflow, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type OverflowPayout, type PendingRelease, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
+import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useReleaseOverflow, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type OverflowAccounts, type OverflowAccountsStatus, type OverflowPayout, type PendingRelease, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
 import { useBalanceReplyDraft, useReleaseBalance } from "@/lib/api/inhouseAllowance";
 import { InhouseMailHistory } from "@/components/inhouse-allowance/mail-history";
 import { usePetrolClaims, type PetrolClaim } from "@/lib/api/petrolClaims";
@@ -56,14 +56,41 @@ const ACTION_LABEL: Record<string, string> = {
  * 2026-12-19: the part of a bill above the released cash. Adjust = inside the allocation (taken off the pending release);
  * pay = above the allocation (paid to the person when CMD approves). Open bills show what it would be now.
  */
+/** 2026-12-29: Accounts' answer on an overflow release mail. */
+const ACC: Record<OverflowAccountsStatus, { text: string; color: string; bg: string }> = {
+  PAID: { text: "Accounts paid", color: "#047857", bg: "#ECFDF5" },
+  AWAITING: { text: "Awaiting accounts", color: "#4B5563", bg: "#F3F4F6" },
+  REJECTED: { text: "Accounts rejected", color: "#B42318", bg: "#FEF3F2" },
+  REVIEW: { text: "Accounts reply to check", color: "#B45309", bg: "#FFFBEB" },
+  FAILED: { text: "Accounts mail failed", color: "#B42318", bg: "#FEF3F2" },
+};
+/** "Accounts: Paid ₹X · Awaiting ₹Y ..." for the released overflow (null = no overflow mail yet). */
+export function accountsText(a?: OverflowAccounts | null) {
+  if (!a?.mails) return null;
+  const parts = [a.paid && `Paid ${inr(a.paid)}`, a.awaiting && `Awaiting ${inr(a.awaiting)}`, a.rejected && `Rejected ${inr(a.rejected)}`, a.review && `To check ${inr(a.review)}`, a.failed && `Mail failed ${inr(a.failed)}`].filter(Boolean);
+  return parts.length ? `Accounts: ${parts.join(" · ")}` : null;
+}
+/** The worst state of a person's overflow mails, for one tag: rejected / failed, then to check, awaiting, all paid. */
+export function OverflowAccountsTag({ a }: { a?: OverflowAccounts | null }) {
+  if (!a?.mails) return null;
+  const s: OverflowAccountsStatus = a.rejected ? "REJECTED" : a.failed ? "FAILED" : a.review ? "REVIEW" : a.awaiting ? "AWAITING" : "PAID";
+  const total = a.paid + a.awaiting + a.rejected + a.review + a.failed;
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold" style={{ color: ACC[s].color, background: ACC[s].bg }} title={accountsText(a) ?? undefined}>
+      Overflow {inr(total)} · {s === "PAID" ? "Paid" : ACC[s].text}
+    </span>
+  );
+}
+
 export function OverflowTag({ o }: { o: NonNullable<RecceBill["overflow"]> }) {
   const parts: { text: string; color: string; bg: string }[] = [];
   if (o.adjust > 0) parts.push(o.adjustedAt
     ? { text: `Overflow ${inr(o.adjust)} · paid back with the pending release`, color: "#047857", bg: "#ECFDF5" }
     : { text: `Overflow ${inr(o.adjust)} · ${o.predicted ? "paid back with the pending release" : "approved, paid back with the pending release"}`, color: "#B45309", bg: "#FFFBEB" });
   if (o.pay > 0) parts.push(o.paidAt
-    ? { text: `Paid overflow ${inr(o.pay)} · above the allocation, paid to the person`, color: "#B42318", bg: "#FEF3F2" }
+    ? { text: `Released overflow ${inr(o.pay)} · above the allocation`, color: "#B42318", bg: "#FEF3F2" }
     : { text: `Overflow ${inr(o.pay)} · above the allocation, ${o.predicted ? "needs CMD approval" : "approved, waiting release"}`, color: "#B42318", bg: "#FEF3F2" });
+  if (o.pay > 0 && o.paidAt && o.accounts) parts.push(ACC[o.accounts]);
   return (
     <div className="flex flex-wrap gap-1.5">
       {parts.map((p) => <span key={p.text} className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ color: p.color, background: p.bg }}>{p.text}</span>)}
@@ -350,13 +377,14 @@ export function BillHistory({ bill, onOpen }: { bill: RecceBill; onOpen: (f: Bil
   );
 }
 
-function BillCard({ bill, onApprove, onReject, onOpen, onUnverify }: { bill: RecceBill; onApprove: () => void; onReject: () => void; onOpen: (f: BillFile) => void; onUnverify?: () => void }) {
+function BillCard({ bill, onApprove, onReject, onOpen, onUnverify, selectable, selected, onSelect }: { bill: RecceBill; onApprove: () => void; onReject: () => void; onOpen: (f: BillFile) => void; onUnverify?: () => void; /** 2026-12-29: a bill Operations can still verify can be picked for "Verify selected". */ selectable?: boolean; selected?: boolean; onSelect?: (v: boolean) => void }) {
   const [history, setHistory] = useState(false);
   return (
     <li className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
+            {selectable && <input type="checkbox" className="size-4 cursor-pointer accent-[#16A34A]" checked={!!selected} onChange={(e) => onSelect?.(e.target.checked)} aria-label={`Select ${bill.billNo}`} />}
             <b className="text-[#111827]">{bill.billNo}</b>
             <BillStatus bill={bill} />
             {bill.currentVersion > 1 && <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 text-xs font-semibold text-[#374151]">V{bill.currentVersion}</span>}
@@ -462,7 +490,7 @@ export function OverflowReleaseModal({ projectId, rows, onClose }: { projectId: 
         open={!!confirm}
         onOpenChange={(o) => !o && !release.isPending && setConfirm(null)}
         title={`Release overflow ${inr(confirm?.overflow ?? 0)} to ${confirm?.name ?? "this person"}?`}
-        description={confirm ? `Above the allocation ${inr(confirm.allocation)}, approved by CMD on ${confirm.bills.length} bill(s). It is marked paid (Paid overflow).` : undefined}
+        description={confirm ? `Above the allocation ${inr(confirm.allocation)}, approved by CMD on ${confirm.bills.length} bill(s). It is marked released (Released overflow); Accounts' answer shows on it.` : undefined}
         confirmLabel="Approve & release"
         loading={release.isPending}
         onConfirm={go}
@@ -647,9 +675,16 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const [verifying, setVerifying] = useState<RecceBill | null>(null);
   const doVerify = (b: RecceBill, amount?: number, why?: string) => approve.mutate({ id: b.id, expectedVersion: b.currentVersion, amount, reason: why }, { onSuccess: (x) => { toast(`${x.billNo} verified${x.cutAmount ? ` · ${inr(x.amount)} approved, ${inr(x.cutAmount)} rejected` : ""}.`); setVerifying(null); }, onError: (e) => toast(errorMessage(e), "error") });
   const toVerify = (q.data?.bills ?? []).filter((b) => b.status === "PENDING" && (b.stage ?? "OPS") === "OPS" && !b.verified);
-  const doVerifyAll = () => verifyMany.mutate(toVerify.map((b) => ({ id: b.id, expectedVersion: b.currentVersion })), {
-    onSuccess: (r) => toast(`${r.verified} bill(s) verified${r.skipped.length ? `; ${r.skipped.length} skipped (${r.skipped[0]!.reason})` : ""}`, r.skipped.length ? "error" : undefined),
-    onError: (e) => toast(errorMessage(e), "error"),
+  // 2026-12-29: Operations pick the bills to verify (full amount); a bill no longer in the list drops out of the pick by itself.
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [askVerify, setAskVerify] = useState(false);
+  const pickedBills = toVerify.filter((b) => picked[b.id]);
+  const pickedAmount = pickedBills.reduce((n, b) => n + b.amount, 0);
+  const allPicked = toVerify.length > 0 && pickedBills.length === toVerify.length;
+  const pickAll = (on: boolean) => setPicked(on ? Object.fromEntries(toVerify.map((b) => [b.id, true])) : {});
+  const doVerifySelected = () => verifyMany.mutate(pickedBills.map((b) => ({ id: b.id, expectedVersion: b.currentVersion })), {
+    onSuccess: (r) => { toast(`${r.verified} bill(s) verified${r.skipped.length ? `; ${r.skipped.length} skipped (${r.skipped[0]!.reason})` : ""}`, r.skipped.length ? "error" : undefined); setPicked({}); setAskVerify(false); },
+    onError: (e) => { toast(errorMessage(e), "error"); setAskVerify(false); },
   });
   const ready = q.data?.summary.verified;
   const doMove = () => move.mutate({ projectId, ...(userId ? { userId } : {}) }, {
@@ -734,7 +769,8 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
           { key: "overflow", title: "Overflow", side: "right", color: "#DC2626", icon: AlertTriangle, total: (d.suspense?.excess?.excessAmount ?? 0) + (d.money?.petrol?.pay ?? 0), totalLabel: d.money?.petrol?.pay ? "Bills + petrol overflow" : "Above the issued cash", leaves: [
             ...(d.money?.petrol && (d.money.petrol.pay > 0) ? [{ key: "pov", label: "Petrol Overflow", amount: d.money.petrol.pay, alert: true, sub: d.money.petrol.paid >= d.money.petrol.pay ? "Paid to the person" : "Waiting CMD release", onClick: () => setTab("petrol") }] : []),
             { key: "ov", label: "Overflow Amount", amount: d.suspense?.excess?.excessAmount, alert: true, sub: d.money?.overflow.waiting ? `Waiting approval ${inr(d.money.overflow.waiting)}` : undefined, onClick: d.suspense?.excess ? () => setExcessOpen(true) : undefined },
-            { key: "po", label: "Paid Overflow", amount: d.money?.overflow.paid, sub: d.money?.overflow.payApproved ? `Approved, waiting release ${inr(d.money.overflow.payApproved)}` : "Released to the person" },
+            // 2026-12-29: released by CMD; Accounts' answer on those mails shown under it (opens Accounts Payment).
+            { key: "po", label: "Released Overflow", amount: d.money?.overflow.paid, alert: !!(d.overflowAccounts?.rejected || d.overflowAccounts?.failed), sub: accountsText(d.overflowAccounts) ?? (d.money?.overflow.payApproved ? `Approved, waiting release ${inr(d.money.overflow.payApproved)}` : "Released to the person"), onClick: d.overflowAccounts?.mails ? () => setTab("payments") : undefined },
           ] },
         ]}
       />
@@ -811,7 +847,13 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
                 <Clock3 className="size-4" aria-hidden />Overflow {inr(d.payouts.reduce((n, p) => n + p.overflow, 0))} · waiting for CMD release ({d.payouts.length})
               </span>
             )}
-            <Button size="sm" variant="outline" disabled={!toVerify.length} loading={verifyMany.isPending} onClick={doVerifyAll}><CheckCircle2 className="size-4" aria-hidden />Verify all shown ({toVerify.length})</Button>
+            {toVerify.length > 0 && (
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E5E7EB] px-3 py-1.5 text-sm font-medium text-navy">
+                <input type="checkbox" className="size-4 accent-[#16A34A]" checked={allPicked} ref={(el) => { if (el) el.indeterminate = pickedBills.length > 0 && !allPicked; }} onChange={(e) => pickAll(e.target.checked)} aria-label="Select all bills to verify" />
+                Select all ({toVerify.length})
+              </label>
+            )}
+            <Button size="sm" variant="outline" disabled={!pickedBills.length} loading={verifyMany.isPending} onClick={() => setAskVerify(true)}><CheckCircle2 className="size-4" aria-hidden />Verify selected ({pickedBills.length}{pickedBills.length ? ` · ${inr(pickedAmount)}` : ""})</Button>
             <Button size="sm" className="bg-[#F97316] text-white hover:bg-[#EA580C]" disabled={!ready?.count} onClick={() => setMoving(true)}>Move to Operation Head ({ready?.count ?? 0} · {inr(ready?.amount ?? 0)})</Button>
           </span>
           )}
@@ -837,10 +879,22 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
                 onUnverify={() => unverify.mutate({ id: b.id }, { onError: (e) => toast(errorMessage(e), "error") })}
                 onReject={() => { setReason(""); setRejecting(b); }}
                 onOpen={(file) => setViewing({ billId: b.id, file })}
+                selectable={toVerify.some((x) => x.id === b.id)}
+                selected={!!picked[b.id]}
+                onSelect={(v) => setPicked((p) => ({ ...p, [b.id]: v }))}
               />
             ))}
           </ul>
         )}
+        <ConfirmDialog
+          open={askVerify}
+          onOpenChange={(o) => !o && !verifyMany.isPending && setAskVerify(false)}
+          title={`Verify ${pickedBills.length} bill(s) · ${inr(pickedAmount)}?`}
+          description={`${pickedBills.map((b) => b.billNo).join(", ")}. Each is verified at its full amount; to cut a part, use the Verify button on that bill.`}
+          confirmLabel="Verify"
+          loading={verifyMany.isPending}
+          onConfirm={doVerifySelected}
+        />
         {q.isFetching && !q.isPending && <p className="mt-2 flex items-center gap-1 text-xs text-[#6B7280]"><Clock3 className="size-3" aria-hidden />Refreshing…</p>}
       </div>
 

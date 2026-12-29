@@ -25,7 +25,7 @@ import { usePetrolClaims, useApproverPetrolProjects } from "@/lib/api/petrolClai
 import { useRecceReturns } from "@/lib/api/recceReturns";
 import { PetrolClaimsPanel } from "@/components/project-tracking/petrol-claims";
 import { RecceReturnsPanel } from "@/components/project-tracking/recce-returns";
-import { BillHistory, BillStatus, ClaimBreakdown, TravelModeTag, travelOf, type BillsTab, FileChips, FileViewer, inr, OverflowReleaseModal, OverflowTag } from "@/components/project-tracking/recce-bills";
+import { BillHistory, BillStatus, ClaimBreakdown, TravelModeTag, travelOf, type BillsTab, FileChips, FileViewer, inr, OverflowAccountsTag, OverflowReleaseModal, OverflowTag } from "@/components/project-tracking/recce-bills";
 import { AmountCut, ApproveAmountModal } from "@/components/project-tracking/approve-amount";
 import { fmtAt } from "@/components/project-tracking/ui";
 
@@ -311,7 +311,9 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
               return (
                 <section key={uid} className="overflow-hidden rounded-2xl border border-[#EEF0F3] bg-white shadow-sm">
                   <div className={cn("flex flex-wrap items-center gap-3 bg-[#F8FAFC] px-4 py-3", isOpen && "border-b border-[#EEF0F3]")}>
-                    <button type="button" onClick={() => setOpenId(isOpen ? null : uid)} aria-expanded={isOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                    <button type="button" onClick={() => setOpenId(isOpen ? null : uid)} aria-expanded={isOpen} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 text-left">
+                      {/* 2026-12-29: name block keeps its width; the tags wrap below it when the page is narrow (sidebar open / half screen). */}
+                      <span className="flex min-w-[14rem] flex-1 items-center gap-3">
                       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#e7f9ef] text-[#059669]"><UserRound className="size-5" aria-hidden /></span>
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-2">
@@ -326,20 +328,19 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
                         </span>
                         <span className="block text-xs text-[#6B7280]">{p?.employeeId ? `Employee ID ${p.employeeId} · ` : ""}{bills.length} bill{bills.length === 1 ? "" : "s"} · {inr(sum(bills))}</span>
                       </span>
+                      </span>
                       {/* 2026-12-25: last submitted / updated as tags on the right. */}
-                      <span className="hidden shrink-0 flex-wrap items-center justify-end gap-2 sm:flex">
+                      <span className="flex flex-wrap items-center gap-2">
+                        {/* 2026-12-29: Accounts' answer on the person's overflow release mails. */}
+                        <OverflowAccountsTag a={p?.overflowAccounts} />
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-2.5 py-1 text-xs text-[#1E40AF] ring-1 ring-[#BFDBFE]"><Clock className="size-3.5" aria-hidden />Last Submitted <b className="tabular-nums">{istStamp(p?.lastSubmittedAt) ?? "Not submitted"}</b></span>
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-xs text-[#047857] ring-1 ring-[#A7F3D0]"><RefreshCw className="size-3.5" aria-hidden />Last Updated <b className="tabular-nums">{istStamp(p?.lastUpdatedAt) ?? "Not available"}</b></span>
                       </span>
                       <ChevronDown className={cn("size-5 shrink-0 text-[#6B7280] transition-transform", isOpen && "rotate-180")} aria-hidden />
                     </button>
-                    <span className="flex w-full flex-wrap gap-1.5 sm:hidden">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-2.5 py-1 text-xs text-[#1E40AF] ring-1 ring-[#BFDBFE]"><Clock className="size-3.5" aria-hidden />Submitted <b className="tabular-nums">{istStamp(p?.lastSubmittedAt) ?? "Not submitted"}</b></span>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-xs text-[#047857] ring-1 ring-[#A7F3D0]"><RefreshCw className="size-3.5" aria-hidden />Updated <b className="tabular-nums">{istStamp(p?.lastUpdatedAt) ?? "Not available"}</b></span>
-                    </span>
                     {canAct && bills.length > 0 && (
-                      <>
-                        <label className="inline-flex items-center gap-2 text-sm font-medium text-navy">
+                      <span className="ml-auto flex flex-wrap items-center gap-3">
+                        <label className="inline-flex items-center gap-2 whitespace-nowrap text-sm font-medium text-navy">
                           <input type="checkbox" className="size-4 accent-[#16A34A]" checked={allMine}
                             onChange={(e) => setTicked((t) => ({ ...t, ...Object.fromEntries(bills.map((b) => [b.id, e.target.checked])) }))} />
                           Select all ({bills.length})
@@ -347,14 +348,14 @@ export function ApproverProjectBills({ stage }: { stage: ApproverStage }) {
                         <Button size="sm" className="bg-[#16A34A] text-white hover:bg-[#15803D]" disabled={!mine.length} onClick={() => setBulkList(mine)}>
                           <CheckCircle2 className="size-4" aria-hidden />Approve selected ({mine.length})
                         </Button>
-                      </>
+                      </span>
                     )}
                   </div>
                   {isOpen && p && (
                     <div className="grid grid-cols-2 gap-2 border-b border-[#EEF0F3] px-4 py-3 text-xs sm:grid-cols-4">
                       {/* 2026-12-19: pending release and overflow (waiting approval / approved from the pending release / paid). */}
                       {/* 2026-12-21: plus the Operations page figures (submitted / approved / overflow / rejected), same small boxes. */}
-                      {([["Approved allowance", p.approved, "#102449"], ["Released (issued)", p.issued, "#2563EB"], ["Pending release", p.pendingRelease ?? 0, "#0D9488"], ["Cleared by bills", p.settled, "#059669"], ["Returned", p.returned, "#6B7280"], ["Balance to clear", p.outstanding, "#DC2626"], ["Overflow waiting", (p.overflow?.waiting ?? 0) + (p.overflow?.adjustPending ?? 0), "#B45309"], ["Paid overflow", p.overflow?.paid ?? 0, "#047857", p.overflow?.payApproved ? `Approved, waiting release ${inr(p.overflow.payApproved)}` : undefined],
+                      {([["Approved allowance", p.approved, "#102449"], ["Released (issued)", p.issued, "#2563EB"], ["Pending release", p.pendingRelease ?? 0, "#0D9488"], ["Cleared by bills", p.settled, "#059669"], ["Returned", p.returned, "#6B7280"], ["Balance to clear", p.outstanding, "#DC2626"], ["Overflow waiting", (p.overflow?.waiting ?? 0) + (p.overflow?.adjustPending ?? 0), "#B45309"], ["Released overflow", p.overflow?.paid ?? 0, "#047857", p.overflow?.payApproved ? `Approved, waiting release ${inr(p.overflow.payApproved)}` : undefined],
                         // 2026-12-24 (Stage E): CMD-approved petrol: paid from the allocation, and above it (petrol overflow).
                         ...(p.petrol && (p.petrol.within + p.petrol.adjust + p.petrol.pay) > 0 ? [["Petrol from allocation", p.petrol.within + p.petrol.adjust, "#7C3AED", p.petrol.adjust ? `Of it ${inr(p.petrol.adjust)} with the pending release` : "From cash in hand"], ["Petrol overflow", p.petrol.pay, "#DC2626", p.petrol.pay ? (p.petrol.paid >= p.petrol.pay ? "Paid to the person" : "Waiting CMD release") : undefined]] : []),
                         ...(p.summary ? [["Submitted bills", p.summary.submittedBillsAmount, "#B45309", `${p.summary.submittedBillsCount} bill${p.summary.submittedBillsCount === 1 ? "" : "s"}`], ["Approved amount", p.summary.approved.amount, "#16A34A", `${p.summary.approved.count} bill${p.summary.approved.count === 1 ? "" : "s"}`], ["Overflow amount", p.excessAmount ?? 0, "#DC2626", p.excessAmount == null ? "Not available" : undefined], ["Rejected amount", p.summary.rejected.amount, "#DC2626", `${p.summary.rejected.count} bill${p.summary.rejected.count === 1 ? "" : "s"}${p.summary.rejected.partCut?.amount ? ` · incl. part cut ${inr(p.summary.rejected.partCut.amount)}` : ""}`]] : [])] as [string, number, string, string?][]).map(([k, v, c, sub]) => (

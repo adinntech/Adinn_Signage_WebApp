@@ -77,7 +77,7 @@ export interface RecceBill {
    * 2026-12-19: the part above the released cash (null = none). adjust: inside the allocation, taken off the pending release;
    * pay: above the allocation, paid to the person at CMD's approval. predicted = open bill (what it would be now).
    */
-  overflow?: { adjust: number; pay: number; adjustedAt: string | null; paidAt: string | null; predicted: boolean } | null;
+  overflow?: { adjust: number; pay: number; adjustedAt: string | null; paidAt: string | null; predicted: boolean; /** 2026-12-29: Accounts' answer on the overflow mail. */ accounts?: OverflowAccountsStatus } | null;
 }
 /** 2026-12-19: one in-house suspense with a balance still to release ("Release pending amount"). */
 export interface PendingRelease {
@@ -139,7 +139,12 @@ export interface RecceBillList {
   money?: OverflowMoney;
   releases?: PendingRelease[];
   payouts?: OverflowPayout[];
+  /** 2026-12-29: Accounts' answer on the overflow release mails (the person picked, or the whole project). */
+  overflowAccounts?: OverflowAccounts | null;
 }
+/** 2026-12-29: Accounts' answer on an overflow release mail (from their reply in the thread, or marked by hand). FAILED = the mail did not go. */
+export type OverflowAccountsStatus = "PAID" | "AWAITING" | "REJECTED" | "REVIEW" | "FAILED";
+export interface OverflowAccounts { paid: number; awaiting: number; rejected: number; review: number; failed: number; mails: number; last: { status: string | null; from: string | null; at: string | null; snippet: string | null } | null }
 export interface BillFilter {
   status?: BillStatusFilter | "";
   userId?: string;
@@ -260,6 +265,8 @@ export interface ApproverPerson {
   excessAmount?: number | null;
   /** 2026-12-25: latest bill submission and latest bill change of the person on this project. */
   lastSubmittedAt?: string | null; lastUpdatedAt?: string | null;
+  /** 2026-12-29: Accounts' answer on this person's overflow release mails. */
+  overflowAccounts?: OverflowAccounts | null;
 }
 /** payouts (2026-12-21): CMD-approved overflow waiting for CMD to release it. */
 export interface ApproverProject { id: string; code: string; name: string | null; client: string | null; people: ApproverPerson[]; payouts?: OverflowPayout[] }
