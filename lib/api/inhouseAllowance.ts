@@ -37,18 +37,42 @@ export function useSaveAllowanceRecipients() {
 }
 
 /** 2026-12-24 (CMD): the CMD approval / overflow release mails, sent or failed, with resend. */
-export type InhouseMailSource = "CMD_APPROVAL" | "OVERFLOW_RELEASE";
+export type InhouseMailSource = "CMD_APPROVAL" | "OVERFLOW_RELEASE" | "BALANCE_RELEASE";
+/** 2026-12-28: Accounts' answer on a mail (read from their reply, or marked by hand). */
+export type PaymentStatus = "AWAITING" | "PAID" | "REJECTED" | "REVIEW" | "MIXED";
+export interface PaymentReply { status: string | null; from: string | null; receivedAt: string | null; snippet: string | null; reason: string | null; manual: boolean; at: string | null }
+export interface MailPayment { status: PaymentStatus; reply: PaymentReply | null }
 export interface InhouseMail {
   id: string; projectId: string; projectCode: string | null; projectName: string | null; people: string[]; userIds?: string[]; subject?: string | null; versions?: number[]; amount: number;
   to: string[]; cc: string[]; status: "SENT" | "FAILED"; error: string | null; sentAt: string | null; createdAt: string | null; attempts: number; resentAt: string | null; canResend: boolean;
+  source?: InhouseMailSource | null; payment?: MailPayment | null;
 }
-export const useInhouseMails = (source: InhouseMailSource, projectId?: string) =>
-  useQuery({ queryKey: ["inhouse-mails", source, projectId ?? "all"], queryFn: () => api<InhouseMail[]>(`/inhouse-mails?source=${source}${projectId ? `&projectId=${projectId}` : ""}`) });
+/** "ALL" (2026-12-28, Recce Tracking): every allowance mail; userId = one person's lines. */
+export const useInhouseMails = (source: InhouseMailSource | "ALL", projectId?: string, userId?: string) => {
+  const qs = new URLSearchParams({ ...(source !== "ALL" ? { source } : {}), ...(projectId ? { projectId } : {}), ...(userId ? { userId } : {}) }).toString();
+  return useQuery({ queryKey: ["inhouse-mails", source, projectId ?? "all", userId ?? "all"], queryFn: () => api<InhouseMail[]>(`/inhouse-mails${qs ? `?${qs}` : ""}`) });
+};
+export function useMarkInhousePayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...b }: { id: string; status: "PAID" | "REJECTED"; note?: string; userId?: string }) => api<{ status: string; count: number }>(`/inhouse-mails/${encodeURIComponent(id)}/payment`, { method: "POST", body: JSON.stringify(b) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["inhouse-mails"] }),
+  });
+}
+/** Reads the reply mailbox now for these mails (Accounts' answers). */
+export function useCheckInhouseReplies() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => api<{ checked: number; outcomes: Record<string, number> }>("/inhouse-mails/check-replies", { method: "POST", body: JSON.stringify({ ids }) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["inhouse-mails"] }),
+  });
+}
 /** 2026-12-26 (CMD): one saved mail, read only (opening it never sends anything). */
 export interface InhouseMailDetail {
   id: string; source: string | null; projectCode: string | null; projectName: string | null; to: string[]; cc: string[]; bcc: string[]; subject: string | null; body: string; attachments: string[];
   status: "SENT" | "FAILED"; error: string | null; sentAt: string | null; createdAt: string | null; attempts: number; resentAt: string | null; versions: number[];
-  people: { name: string | null; employeeId: string | null; version: number | null; total: number; rows: { fromDate: string; toDate: string; description: string; days: number; perDay: number; amount: number }[] }[];
+  people: { userId?: string; name: string | null; employeeId: string | null; version: number | null; total: number; rows: { fromDate: string; toDate: string; description: string; days: number; perDay: number; amount: number }[]; payment?: MailPayment | null; history?: PaymentReply[] }[];
+  payment?: MailPayment | null;
 }
 export const useInhouseMailDetail = (id: string | null) =>
   useQuery({ queryKey: ["inhouse-mails", "detail", id], queryFn: () => api<InhouseMailDetail>(`/inhouse-mails/${encodeURIComponent(id!)}`), enabled: !!id });
@@ -66,8 +90,17 @@ export const useBalanceReleases = () => useQuery({ queryKey: [...KEY, "balance-r
 export function useReleaseBalance() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api<{ released: number; balance?: number; adjusted?: number; mail: { sent: number; error?: string } }>(`${P}/balance-releases/${id}/release`, { method: "POST" }),
+    // 2026-12-28: message = the reply text Operations typed (none = the default text).
+    mutationFn: (v: string | { id: string; message?: string }) => {
+      const id = typeof v === "string" ? v : v.id;
+      const message = typeof v === "string" ? undefined : v.message;
+      return api<{ released: number; balance?: number; adjusted?: number; mail: { sent: number; error?: string; threaded?: boolean } }>(`${P}/balance-releases/${id}/release`, { method: "POST", ...(message ? { body: JSON.stringify({ message }) } : {}) });
+    },
     // 2026-12-19: the Recce Bills page shows the release too.
-    onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); qc.invalidateQueries({ queryKey: ["recce-bills"] }); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); qc.invalidateQueries({ queryKey: ["recce-bills"] }); qc.invalidateQueries({ queryKey: ["inhouse-mails"] }); },
   });
 }
+/** 2026-12-28: the reply box of a balance release: recipients, the CMD mail thread it goes in, the default text. */
+export interface BalanceReplyDraft { to: string[]; cc: string[]; subject: string; thread: { requestId: string; sentAt: string | null } | null; message: string; amount: number }
+export const useBalanceReplyDraft = (id: string | null) =>
+  useQuery({ queryKey: [...KEY, "reply-draft", id], queryFn: () => api<BalanceReplyDraft>(`${P}/balance-releases/${id}/reply-draft`), enabled: !!id, staleTime: 0, gcTime: 0 });
