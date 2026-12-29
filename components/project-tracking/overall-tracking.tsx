@@ -24,6 +24,8 @@ import { sessionsOfPerson, advanceQueue, liveQueryFilters, ALL, assignColors, ca
 import { segmentDetails } from "@/lib/tracking-segment";
 import { SegmentCard } from "./segment-card";
 import { CoverageStatus } from "./road-coverage";
+import { SavedRouteStatus } from "./saved-route-status";
+import { gapChords, GAP_COLOR, pickRoadAnswer } from "@/lib/route-persistence";
 import { buildDays, dayKeyIST, dayLabel, GAP_MS, roadScope, runsDistanceM, scopeCoverage, scopeRuns, segmentsOf, timelineTotals, type Track } from "@/lib/tracking-playback";
 import { confirmedRoadPath, DEFAULT_CONFIRM_BUFFER, missingPairs, provisionalCut, provisionalTail } from "@/lib/route-confirmation";
 import { intervalPoints, stayGroups, stayMarkers, StayCard, TravelTimeline, type AnalysedSession, type PickedInterval } from "./travel-timeline";
@@ -199,8 +201,10 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
     const m = new Map<string, SessionRoadRoute>();
     for (const [id, r] of cached) if (shown.has(shownKey(id, dayKey))) m.set(id, r);
     if (dayKey) for (const [id, r] of whole) if (!m.has(id) && shown.has(shownKey(id, null))) m.set(id, r);
+    // A saved Estimated Road Route of exactly this session + day (database read, no road request) is drawn without pressing Load.
+    for (const [id, r] of road.saved) if (!m.has(id)) { const pick = pickRoadAnswer(undefined, r, id, dayKey); if (pick) m.set(id, pick); }
     return m;
-  }, [cached, whole, shown, dayKey]);
+  }, [cached, whole, shown, dayKey, road.saved]);
   /** Pair END time after which a running session's newest points are provisional (null = ended, nothing provisional). */
   const cutOf = useCallback((s: OverallSession) => provisionalCut(drawn(s), s.status === "ACTIVE" && !s.endedAt, buffer), [drawn, buffer]);
   const coveredTo = useCallback((id: string) => { const rs = roadData.get(id)?.routeState; return { coveredTo: rs?.coveredTo ?? null, builtAt: rs?.builtAt ?? null }; }, [roadData]);
@@ -281,8 +285,13 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           hideSampled: false, pointMarkers: liveOn, numbered: liveOn });
       });
     }
+    // GPS gaps: red dashed chord between the two real recorded points that bound the gap (visibly unverified; never a travelled road).
+    if (!liveOn && !focusId) for (const s of inScope) {
+      const r = roadData.get(s.id);
+      for (const c of gapChords(s.points, r?.gapDetails)) out.push({ id: `gap|${s.id}|${c.key}`, color: GAP_COLOR, dashed: true, label: `GPS gap (no recorded location) · ${s.person.name}`, points: [{ ...c.from }, { ...c.to }], arrows: false, start: null, end: null, hideSampled: false, pointMarkers: false });
+    }
     return focusId ? out.filter((r) => r.id === focusId) : out;
-  }, [sets, focusId, liveOn]);
+  }, [sets, focusId, liveOn, inScope, roadData]);
   const modeCount = useMemo(() => ({ road: sets.filter((x) => x.mode === "ROAD").length, cleaned: sets.filter((x) => x.mode === "CLEANED").length }), [sets]);
   const viewLabel = !sets.length ? null : modeCount.cleaned === 0 ? "Estimated Road Route" : modeCount.road === 0 ? "Cleaned GPS — Recorded Location Data" : "Estimated Road Route · some routes show Cleaned GPS";
   const split = sets.find((x) => x.unsplitReason);
@@ -682,6 +691,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
         {entries.length && !liveOn ? <LoadedRoutes rows={entries} map={gmap} resetKey={resetKey} focusId={focusId} onFocus={pickEntry} /> : null}
         {road.enabled && !liveOn && inScope.length ? <RouteGenerationStatus rows={inScope.slice(0, 12).map((s) => ({ id: s.id, label: labelOf(s), r: routeGen.summaries.get(s.id) ?? { status: "NONE", latest: null, lastCompletedAt: null, outstanding: [] } }))} /> : null}
         {!liveOn && jobsOn ? <RouteJobStatus roadOn={!!routing?.roadRouteEnabled} rows={inScope.slice(0, 12).flatMap((s) => { const j = fresher(s.id) ?? countsOnly(s.routeJobs ?? null, s.status === "ACTIVE"); return j ? [{ id: s.id, label: labelOf(s), j }] : []; })} /> : null}
+        {!multi && inScope.length && !liveOn ? <SavedRouteStatus enabled={!road.disabled} loading={road.loading || road.savedLoading} failed={road.failed} rows={inScope.slice(0, 12).map((s) => ({ id: s.id, label: labelOf(s), answer: roadData.get(s.id) ?? road.saved.get(s.id) ?? null }))} fmt={(iso) => `${istText(iso)} IST`} /> : null}
         {inScope.length && !liveOn ? <CoverageStatus road={road} cov={cov} scope={`${scopeText} · ${inScope.length} session${inScope.length === 1 ? "" : "s"}`} outdated={false} perPerson={multi} sampledOnly={road.disabled}
           note={thinnedLoaded ? "Long sessions are drawn with fewer points than recorded; road coverage counts every matched pair, so the drawn road can be shorter than the matched coverage." : null} /> : null}
       </div>}
