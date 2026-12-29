@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouteMatchEvents } from "@/lib/use-route-match";
 import { useMemo, useState } from "react";
 import { AlertTriangle, MapPinned, Route as RouteIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,7 @@ const NEVER_SPLIT = Number.MAX_SAFE_INTEGER; // the layers below are already spl
 /** `canRecompute` false = read-only (Client Service): the layers and results are shown, the Google request and gap review buttons are not. The server refuses them too. */
 export function RouteVerificationModal({ projectId, sessionId, title, onClose, canRecompute = true }: { projectId: string; sessionId: string; title: string; onClose: () => void; canRecompute?: boolean }) {
   const q = useRouteVerification(projectId, sessionId);
+  useRouteMatchEvents(projectId, sessionId);
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Route verification · ${title}`} description="Raw GPS, Google road-matched and estimated routes are shown separately. Route gaps are never drawn as travel." className="max-w-6xl">
       {q.isLoading ? <Skeleton className="h-[520px] w-full" /> : q.isError || !q.data ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : <Body projectId={projectId} sessionId={sessionId} v={q.data} canRecompute={canRecompute} />}

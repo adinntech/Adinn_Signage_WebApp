@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouteMatchEvents } from "@/lib/use-route-match";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Maximize, OctagonX } from "lucide-react";
 import { CurrentLocationButton } from "./current-location";
@@ -341,6 +342,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   // Verification layers of ONE session (Operations / Coordinator / Super Admin). Reads the server's stored results; never calls Google.
   const verifyId = canViewRoute && !liveOn ? (selected ?? (scopedList.length === 1 ? scopedList[0]!.id : null)) : null;
   const verifyQ = useRouteVerification(projectId, verifyId);
+  useRouteMatchEvents(projectId, verifyId);
   const verify = verifyId && verifyQ.data?.sessionId === verifyId ? verifyQ.data : null;
   const matched = hasRoadMatch(verify);
   const [picked, setPicked] = useState<Partial<Record<VerifyLayer, boolean>>>({});

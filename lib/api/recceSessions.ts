@@ -1,4 +1,5 @@
 import type { ShopVisitRow } from "@/lib/shop-visit";
+import { matchPollInterval } from "@/lib/route-verify";
 import type { TrackingStateInfo } from "@/lib/tracking-state";
 import { useCallback, useMemo } from "react";
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -522,10 +523,10 @@ export interface RouteVerification {
   notes: { raw: string; roads: string; estimate: string; gaps: string; cache: string };
 }
 
-const verifyKey = (projectId: string, sessionId: string) => [KEY, "verification", projectId, sessionId];
+export const verifyKey = (projectId: string, sessionId: string) => [KEY, "verification", projectId, sessionId];
 /** Read only; never calls Google (the server reads its own cached results). */
 export const useRouteVerification = (projectId: string, sessionId: string | null) =>
-  useQuery({ queryKey: verifyKey(projectId, sessionId ?? ""), enabled: !!sessionId, queryFn: () => api<RouteVerification>(`${B(projectId)}/sessions/${sessionId}/verification`) });
+  useQuery({ queryKey: verifyKey(projectId, sessionId ?? ""), enabled: !!sessionId, queryFn: () => api<RouteVerification>(`${B(projectId)}/sessions/${sessionId}/verification`), refetchInterval: (q) => matchPollInterval(q.state.data) });
 
 /** Raw 10-second readings of one stop, one page at a time (Operations / Coordinator). Mounted only while the row is open. */
 export const useRawObservations = (projectId: string, sessionId: string, episodeId: string, page: number, limit: number) =>
@@ -556,4 +557,4 @@ export function useReviewGap(projectId: string, sessionId: string) {
   });
 }
 
-export type AutoRoadMatch = { state: "QUEUED" | "PROCESSING" | "COMPLETED" | "PARTIAL" | "NO_MOVEMENT" | "FAILED" | "RETRY_PENDING" | "BUDGET_DEFERRED" | "DISABLED"; trigger: string | null; queuedAt: string | null; lastRunAt: string | null; attempts: number; lastStatus: string | null; lastError: string | null; requests: number };
+export type AutoRoadMatch = { state: "QUEUED" | "PROCESSING" | "COMPLETED" | "PARTIAL" | "NO_MOVEMENT" | "FAILED" | "RETRY_PENDING" | "BUDGET_DEFERRED" | "DISABLED"; trigger: string | null; queuedAt: string | null; lastRunAt: string | null; attempts: number; lastStatus: string | null; lastError: string | null; requests: number; expired?: boolean };
