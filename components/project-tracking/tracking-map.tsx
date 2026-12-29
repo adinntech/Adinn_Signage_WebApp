@@ -399,10 +399,11 @@ function TrackingMapImpl({ onPickSegment, persons, shops, route, routeColor, sel
     for (const c of clusters) {
       const one = c.points.length === 1 ? c.points[0]! : null;
       const kindColor = one?.kind === "START" ? "#16A34A" : one?.kind === "END" ? "#DC2626" : one?.color ?? "#102449";
-      const m = new google.maps.Marker({ map, position: { lat: c.lat, lng: c.lng }, zIndex: one ? 30 : 32, clickable: true,
+      // A cluster of several points is a small translucent dot with NO number on it (a big numbered circle hid the route line it sits on);
+      // the count is in its tooltip and in the list that opens on click. Single points and Start / End look as before.
+      const m = new google.maps.Marker({ map, position: { lat: c.lat, lng: c.lng }, zIndex: one ? 30 : 12, clickable: true,
         title: one ? `${one.person} · ${one.session} · ${new Date(one.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : `${c.points.length} recorded GPS points (click to list them)`,
-        ...(one ? {} : { label: { text: String(c.points.length), color: "#fff", fontSize: "11px", fontWeight: "700" } }),
-        icon: { path: google.maps.SymbolPath.CIRCLE, scale: one ? 6 : 12, fillColor: one ? kindColor : "#102449", fillOpacity: one && one.sync === "DELAYED" ? 0.75 : 1, strokeColor: "#fff", strokeWeight: 2 } });
+        icon: { path: google.maps.SymbolPath.CIRCLE, scale: one ? 6 : 5, fillColor: one ? kindColor : "#102449", fillOpacity: one ? (one.sync === "DELAYED" ? 0.75 : 1) : 0.55, strokeColor: "#fff", strokeWeight: one ? 2 : 1 } });
       m.addListener("click", () => open(c, m));
       recObjs.current.push(m);
     }
