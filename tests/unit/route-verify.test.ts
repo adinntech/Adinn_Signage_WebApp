@@ -51,3 +51,11 @@ test("petrol approved distance: odometer by default, a different figure needs a 
   assert.equal(approvedDistanceInput(27, "", "").ok, false);
   assert.equal(approvedDistanceInput(27, "6000", "too much").ok, false);
 });
+
+test("automatic road match status in words; never queued = Not requested", async () => {
+  const { autoMatchText } = await import("@/lib/route-verify");
+  assert.equal(autoMatchText(null), "Not requested");
+  assert.equal(autoMatchText({ state: "QUEUED" }), "Waiting for road matching");
+  assert.match(autoMatchText({ state: "BUDGET_DEFERRED", attempts: 0 }), /limit reached/);
+  assert.match(autoMatchText({ state: "RETRY_PENDING", attempts: 2, lastRunAt: "2026-12-29T04:30:00Z" }), /attempt 2 · .*10:00.*IST/i);
+});

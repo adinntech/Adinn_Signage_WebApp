@@ -173,3 +173,15 @@ export function rawRuns<P extends { at: string }>(points: P[], gaps: { from: str
   if (cur.length) runs.push(cur);
   return runs;
 }
+
+const AUTO_TEXT: Record<string, string> = {
+  QUEUED: "Waiting for road matching", PROCESSING: "Processing", COMPLETED: "Completed", PARTIAL: "Partially completed",
+  NO_MOVEMENT: "No moving stretch to match", FAILED: "Failed", RETRY_PENDING: "Failed, will retry", BUDGET_DEFERRED: "Daily request limit reached, will retry tomorrow", DISABLED: "Switched off on the server",
+};
+/** Automatic Roads match after End, in words (null = never queued: older session or the feature is off). */
+export function autoMatchText(a: { state: string; lastRunAt?: string | null; attempts?: number } | null | undefined): string {
+  if (!a) return "Not requested";
+  const base = AUTO_TEXT[a.state] ?? a.state;
+  const at = a.lastRunAt ? ` · ${new Date(a.lastRunAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST` : "";
+  return `${base}${a.attempts ? ` · attempt ${a.attempts}` : ""}${at}`;
+}

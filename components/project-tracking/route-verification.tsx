@@ -12,7 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
 import { useRequestEstimate, useRequestRoadMatch, useReviewGap, useRouteVerification, type RouteGap, type RouteVerification } from "@/lib/api/recceSessions";
 import {
-  apiStatusText, defaultLayers, distanceRows, durationText, GAP_REASON_TEXT, GAP_STATUS_TEXT, gapNeedsReview, gapReviewBody, gapReviewProblem, km,
+  apiStatusText, autoMatchText, defaultLayers, distanceRows, durationText, GAP_REASON_TEXT, GAP_STATUS_TEXT, gapNeedsReview, gapReviewBody, gapReviewProblem, km,
   hasRoadMatch, LAYER_COLOR, LAYER_SHORT, LAYER_TEXT, matchQualityRows, rawRuns, reasonText, UNCERTAIN_COLOR, uncertainRuns, verificationLines, type GapReviewInput, type VerifyLayer, type VerifyLine,
 } from "@/lib/route-verify";
 import { recordedPoints } from "@/lib/recorded-points";
@@ -52,16 +52,17 @@ const NEVER_SPLIT = Number.MAX_SAFE_INTEGER; // the layers below are already spl
  * Route Verification (Operations / Coordinator / Super Admin). Reads only cached server data when opened; Google is called only by the two
  * explicit buttons (server idempotent + daily budget). Each geometry is its own layer; nothing is merged or invented.
  */
-export function RouteVerificationModal({ projectId, sessionId, title, onClose }: { projectId: string; sessionId: string; title: string; onClose: () => void }) {
+/** `canRecompute` false = read-only (Client Service): the layers and results are shown, the Google request and gap review buttons are not. The server refuses them too. */
+export function RouteVerificationModal({ projectId, sessionId, title, onClose, canRecompute = true }: { projectId: string; sessionId: string; title: string; onClose: () => void; canRecompute?: boolean }) {
   const q = useRouteVerification(projectId, sessionId);
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Route verification · ${title}`} description="Raw GPS, Google road-matched and estimated routes are shown separately. Route gaps are never drawn as travel." className="max-w-6xl">
-      {q.isLoading ? <Skeleton className="h-[520px] w-full" /> : q.isError || !q.data ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : <Body projectId={projectId} sessionId={sessionId} v={q.data} />}
+      {q.isLoading ? <Skeleton className="h-[520px] w-full" /> : q.isError || !q.data ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : <Body projectId={projectId} sessionId={sessionId} v={q.data} canRecompute={canRecompute} />}
     </Modal>
   );
 }
 
-function Body({ projectId, sessionId, v }: { projectId: string; sessionId: string; v: RouteVerification }) {
+function Body({ projectId, sessionId, v, canRecompute }: { projectId: string; sessionId: string; v: RouteVerification; canRecompute: boolean }) {
   const toast = useToast();
   const matched = hasRoadMatch(v);
   const [picked, setPicked] = useState<Partial<Record<VerifyLayer, boolean>>>({}); // only what the user changed; the rest follows the data
@@ -135,7 +136,7 @@ function Body({ projectId, sessionId, v }: { projectId: string; sessionId: strin
             </ul>
           </section>
         ) : null}
-        <GapList projectId={projectId} sessionId={sessionId} gaps={v.gaps} note={v.notes.gaps} />
+        <GapList projectId={projectId} sessionId={sessionId} gaps={v.gaps} note={v.notes.gaps} readOnly={!canRecompute} />
       </div>
       <aside className="space-y-3">
         <section className="rounded-lg border border-[#E5E7EB] p-3">
@@ -149,6 +150,7 @@ function Body({ projectId, sessionId, v }: { projectId: string; sessionId: strin
           <dl className="space-y-1 text-xs">
             {matchQualityRows(v).map((r) => <div key={r.label} className="flex justify-between gap-2"><dt className="text-[#4B5563]">{r.label}</dt><dd className="font-semibold tabular-nums text-[#111827]">{r.value}</dd></div>)}
             <div className="flex justify-between gap-2"><dt className="text-[#4B5563]">Last road matching</dt><dd className="text-right font-semibold text-[#111827]">{v.roadMatch ? fmt(v.roadMatch.finishedAt ?? v.roadMatch.startedAt) : "Not requested"}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-[#4B5563]">Automatic matching</dt><dd className="text-right font-semibold text-[#111827]">{autoMatchText(v.autoMatch)}</dd></div>
             <div className="flex justify-between gap-2"><dt className="text-[#4B5563]">Last Google request</dt><dd className="text-right font-semibold text-[#111827]">{v.lastAttempt ? `${v.lastAttempt.status}${v.lastAttempt.error ? ` (${v.lastAttempt.error})` : ""}` : "None"}</dd></div>
           </dl>
           <p className="mt-2 text-[11px] text-[#6B7280]">Gaps: {v.counts.gaps} · needing review: {v.counts.unresolved} · missing in received sequence: {v.sync.missingSequence} · distance rules v{v.distanceVersion}</p>
@@ -156,21 +158,21 @@ function Body({ projectId, sessionId, v }: { projectId: string; sessionId: strin
         <ApiCard
           icon={<RouteIcon className="size-4" aria-hidden />} title={LAYER_TEXT.roads} cfg={roadsCfg} usage={v.usage.roads}
           detail={v.roadMatch ? `${v.roadMatch.status} · ${v.roadMatch.matchedPoints}/${v.roadMatch.inputPoints} readings matched · ${v.roadMatch.requests} request(s) · ${km(v.roadMatch.distanceM)} · processing v${v.roadMatch.processingVersion}${v.roadMatch.error ? ` · ${v.roadMatch.error}` : ""} · ${fmt(v.roadMatch.startedAt)}` : "Not requested for this session."}
-          note={v.notes.roads} busy={roads.isPending} disabled={roadsCfg.tone !== "ok" && v.config.roads.status !== "MOCK"} action="Match recorded GPS to roads" onRun={() => run("roads")}
+          note={v.notes.roads} busy={roads.isPending} disabled={roadsCfg.tone !== "ok" && v.config.roads.status !== "MOCK"} action="Match recorded GPS to roads" onRun={() => run("roads")} readOnly={!canRecompute}
         />
         <ApiCard
           icon={<MapPinned className="size-4" aria-hidden />} title={LAYER_TEXT.estimate} cfg={estCfg} usage={v.usage.estimate}
           detail={v.estimate ? `${v.estimate.status} · ${v.estimate.travelMode} · ${v.estimate.points.length} point(s) · path ${km(v.estimate.pathLengthM)}${v.estimate.google?.distanceM != null ? ` · Google ${km(v.estimate.google.distanceM)}` : ""}${v.estimate.error ? ` · ${v.estimate.error}` : ""} · ${fmt(v.estimate.startedAt)}` : "Not requested for this session."}
-          note={v.notes.estimate} busy={estimate.isPending} disabled={estCfg.tone !== "ok" && v.config.estimate.status !== "MOCK"} action="Estimate route (start → opened shops → end)" onRun={() => run("estimate")}
+          note={v.notes.estimate} busy={estimate.isPending} disabled={estCfg.tone !== "ok" && v.config.estimate.status !== "MOCK"} action="Estimate route (start → opened shops → end)" onRun={() => run("estimate")} readOnly={!canRecompute}
         />
       </aside>
     </div>
   );
 }
 
-function ApiCard({ icon, title, cfg, usage, detail, note, busy, disabled, action, onRun }: {
+function ApiCard({ icon, title, cfg, usage, detail, note, busy, disabled, action, onRun, readOnly }: {
   icon: React.ReactNode; title: string; cfg: ReturnType<typeof apiStatusText>; usage: { requests: number; dailyLimit: number }; detail: string; note: string;
-  busy: boolean; disabled: boolean; action: string; onRun: () => void;
+  busy: boolean; disabled: boolean; action: string; onRun: () => void; readOnly?: boolean;
 }) {
   const tone = cfg.tone === "ok" ? "text-[#047857]" : cfg.tone === "warn" ? "text-[#B45309]" : "text-[#6B7280]";
   return (
@@ -180,12 +182,12 @@ function ApiCard({ icon, title, cfg, usage, detail, note, busy, disabled, action
       {cfg.setup ? <p className="mt-1 flex gap-1 rounded bg-[#FFFBEB] p-2 text-[#92400E]"><AlertTriangle className="size-3.5 shrink-0" aria-hidden />{cfg.setup}</p> : null}
       <p className="mt-1 text-[#374151]">{detail}</p>
       <p className="mt-1 text-[11px] text-[#9CA3AF]">{note}</p>
-      <Button size="sm" variant="outline" className="mt-2 w-full" loading={busy} disabled={disabled || busy} onClick={onRun}>{action}</Button>
+      {readOnly ? <p className="mt-2 text-[11px] text-[#6B7280]">View only. Recce Operations or Admin can request a new match.</p> : <Button size="sm" variant="outline" className="mt-2 w-full" loading={busy} disabled={disabled || busy} onClick={onRun}>{action}</Button>}
     </section>
   );
 }
 
-function GapList({ projectId, sessionId, gaps, note }: { projectId: string; sessionId: string; gaps: RouteGap[]; note: string }) {
+function GapList({ projectId, sessionId, gaps, note, readOnly }: { projectId: string; sessionId: string; gaps: RouteGap[]; note: string; readOnly?: boolean }) {
   const [open, setOpen] = useState<RouteGap | null>(null);
   if (!gaps.length) return <p className="text-xs text-[#6B7280]">No route gaps in this session.</p>;
   return (
@@ -203,7 +205,7 @@ function GapList({ projectId, sessionId, gaps, note }: { projectId: string; sess
                 <td className="px-2 py-1.5">{GAP_REASON_TEXT[g.reason]}{g.heartbeats ? <span className="block text-[11px] text-[#9CA3AF]">{g.heartbeats} heartbeat(s)</span> : null}</td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{km(g.straightM)}</td>
                 <td className="px-2 py-1.5">{GAP_STATUS_TEXT[g.status]}{g.review ? <span className="block text-[11px] text-[#6B7280]">{g.review.distanceM != null ? `${km(g.review.distanceM)} · ` : ""}{g.review.note} · {g.review.role ?? ""} {fmt(g.review.at)}</span> : null}</td>
-                <td className="px-2 py-1.5">{g.reason !== "STATIONARY" ? <Button size="sm" variant={gapNeedsReview(g) ? "default" : "outline"} onClick={() => setOpen(g)}>{gapNeedsReview(g) ? "Review" : "Change"}</Button> : null}</td>
+                <td className="px-2 py-1.5">{g.reason !== "STATIONARY" && !readOnly ? <Button size="sm" variant={gapNeedsReview(g) ? "default" : "outline"} onClick={() => setOpen(g)}>{gapNeedsReview(g) ? "Review" : "Change"}</Button> : null}</td>
               </tr>
             ))}
           </tbody>

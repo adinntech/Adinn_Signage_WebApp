@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/states";
-import { useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadRouteStates, useRoadScope, useRouteVerification, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
+import { roadDisabledText, useForceEnd, useLiveView, type SessionRoadRoute, useOverallRoute, useRoadRouteStates, useRoadScope, useRouteVerification, useSessionVisits, type LiveShop, type OverallSession, type SessionFilters } from "@/lib/api/recceSessions";
 import { hms } from "./recce-sessions";
 import { ShopCard } from "./session-tracking";
 import { shopPinColor } from "@/lib/shop-visit";
@@ -33,7 +33,7 @@ import { StationaryCheckpoints, type CheckpointSession } from "./stationary-chec
 import { CHECKPOINT_STATUS_TEXT, checkpointStatus, checkpointSummary, checkpointsInDay } from "@/lib/stationary-checkpoints";
 import type { MapCheckpoint } from "./tracking-map";
 import { asMapRoutes, LayerBar, RouteVerificationModal, TRAFFIC_NOTE, UncertainKey } from "./route-verification";
-import { defaultLayers, hasRoadMatch, uncertainRuns, verificationLines, type VerifyLayer } from "@/lib/route-verify";
+import { autoMatchText, defaultLayers, hasRoadMatch, uncertainRuns, verificationLines, type VerifyLayer } from "@/lib/route-verify";
 import { fmtAt } from "./ui";
 import { ACCURACY_TEXT, actualFix, ageText, classifyAccuracy, FRESHNESS_TEXT, gpsFreshness, manualIsRecent, newestPerPerson, pickLocation, RAW_STATE_TEXT, STATIONARY_CIRCLE_STYLE, UNVERIFIED_COLOR } from "@/lib/gps-location";
 import { LocationStatusPanel, type LocationRow } from "./location-status";
@@ -110,7 +110,7 @@ function MapLegend({ road }: { road: boolean }) {
   );
 }
 
-export function OverallTracking({ projectId, projectCode, filters, personName, canForceEnd, onBack, onOpenShop }: { projectId: string; projectCode: string; onOpenShop?: (siteId: string, siteCode: string | null) => void; filters: SessionFilters; personName: string | null; canForceEnd: boolean; onBack: () => void }) {
+export function OverallTracking({ projectId, projectCode, filters, personName, canForceEnd, canViewRoute = canForceEnd, onBack, onOpenShop }: { projectId: string; projectCode: string; onOpenShop?: (siteId: string, siteCode: string | null) => void; filters: SessionFilters; personName: string | null; canForceEnd: boolean; canViewRoute?: boolean; onBack: () => void }) {
   // Force End from the Live Track panel (Operations / Coordinator; the server checks the role and the project scope again).
   const force = useForceEnd(projectId);
   const [forceId, setForceId] = useState<string | null>(null);
@@ -339,7 +339,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   }, [seg, list, roadView, roadData, days, colorOf, drawn]);
   const pickSegment = useCallback((p: { routeId: string; at: string }) => { setSeg(p); setStayId(null); }, [setSeg, setStayId]);
   // Verification layers of ONE session (Operations / Coordinator / Super Admin). Reads the server's stored results; never calls Google.
-  const verifyId = canForceEnd && !liveOn ? (selected ?? (scopedList.length === 1 ? scopedList[0]!.id : null)) : null;
+  const verifyId = canViewRoute && !liveOn ? (selected ?? (scopedList.length === 1 ? scopedList[0]!.id : null)) : null;
   const verifyQ = useRouteVerification(projectId, verifyId);
   const verify = verifyId && verifyQ.data?.sessionId === verifyId ? verifyQ.data : null;
   const matched = hasRoadMatch(verify);
@@ -483,7 +483,7 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
   const onLoad = () => {
     setNotice(null);
     if (!inScope.length) return;
-    if (road.disabled) { say("Road routes are disabled on the server. Recorded GPS is still available."); return; }
+    if (road.disabled) { say(roadDisabledText(routing?.roadDisabledReason)); return; }
     if (allShown && fresh.count > 0 && !multi) { void loadAgain(); return; }
     if (allShown) { say("Not enough confirmed GPS points yet. The newest points stay provisional until more GPS points arrive."); return; }
     if (allCached) { markShown(inScopeIds, dayKey); fitLoaded(new Map(cached)); return; } // already answered earlier: show it again, no request
@@ -619,10 +619,11 @@ export function OverallTracking({ projectId, projectCode, filters, personName, c
           {verify && layers.roads && uncertainRuns(verify).length ? <UncertainKey /> : null}
         </div>
         {layers.traffic ? <p role="status" className="text-xs text-[#6B7280]">{trafficError ?? TRAFFIC_NOTE}</p> : null}
-        {verify && !matched ? <p role="status" className="text-xs text-[#92400E]">No verified road match for this session: recorded GPS is shown, and straight lines between readings are not the road travelled.</p> : null}
-        {canForceEnd && !liveOn && !verifyId && scopedList.length > 1 ? <p className="text-xs text-[#6B7280]">Choose one session to see its actual road route, estimated route and gaps.</p> : null}
+        {verify && !matched ? <p role="status" className="text-xs text-[#92400E]">No verified road match for this session ({autoMatchText(verify.autoMatch)}): recorded GPS is shown, and straight lines between readings are not the road travelled.</p> : null}
+        {verify && matched ? <p role="status" className="text-xs text-[#9A3412]">Actual road route (orange): recorded GPS snapped to roads by Google Roads. Automatic matching: {autoMatchText(verify.autoMatch)}.</p> : null}
+        {canViewRoute && !liveOn && !verifyId && scopedList.length > 1 ? <p className="text-xs text-[#6B7280]">Choose one session to see its actual road route, estimated route and gaps.</p> : null}
         {verifyId && verifyQ.isError ? <p role="alert" className="text-xs text-[#B91C1C]">The road-matched layers could not be loaded. Recorded GPS is shown.</p> : null}
-        {compare && verify ? <RouteVerificationModal key={verify.sessionId} projectId={projectId} sessionId={verify.sessionId} title={selSession ? labelOf(selSession) : scopedList[0] ? labelOf(scopedList[0]) : "Session"} onClose={() => setCompare(false)} /> : null}
+        {compare && verify ? <RouteVerificationModal key={verify.sessionId} projectId={projectId} sessionId={verify.sessionId} title={selSession ? labelOf(selSession) : scopedList[0] ? labelOf(scopedList[0]) : "Session"} onClose={() => setCompare(false)} canRecompute={canForceEnd} /> : null}
         {!liveOn && (recordedAll.invalid || serverThinned) ? (
           <p role="status" className="text-xs text-[#B45309]">
             {recordedAll.invalid ? `${recordedAll.invalid} invalid coordinate(s) not plotted. ` : ""}{serverThinned ? `Server sent ${serverThinned} fewer points than recorded for very long sessions; narrow the dates to see them all.` : ""}

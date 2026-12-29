@@ -49,7 +49,7 @@ const Card = ({ icon: Icon, label, value, tone, onClick, hint }: { icon: typeof 
 );
 
 /** Recce Sessions tab of /recce-tracking: one row per Start-to-End session of the selected project. */
-export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpenShop }: { projectId: string; projectCode: string; canForceEnd: boolean; onOpenShop?: (siteId: string, siteCode: string | null) => void }) {
+export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, canViewRoute = canForceEnd, onOpenShop }: { projectId: string; projectCode: string; canForceEnd: boolean; canViewRoute?: boolean; onOpenShop?: (siteId: string, siteCode: string | null) => void }) {
   const [f, setF] = useState<SessionFilters>({ page: 1, limit: 20 });
   const [overall, setOverall] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,7 +63,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
   const d = q.data;
   const th = "bg-[#F9FAFB] px-3 py-2.5 text-left text-xs font-semibold text-[#4B5563]";
 
-  if (overall) return <OverallTracking projectId={projectId} projectCode={projectCode} onOpenShop={onOpenShop} filters={f} canForceEnd={canForceEnd} personName={f.personId ? (d?.persons.find((p) => p.id === f.personId)?.name ?? null) : null} onBack={() => setOverall(false)} />;
+  if (overall) return <OverallTracking projectId={projectId} projectCode={projectCode} onOpenShop={onOpenShop} filters={f} canForceEnd={canForceEnd} canViewRoute={canViewRoute} personName={f.personId ? (d?.persons.find((p) => p.id === f.personId)?.name ?? null) : null} onBack={() => setOverall(false)} />;
 
   const drift = d ? Math.max(0, now - new Date(d.generatedAt).getTime()) : 0; // the active sessions kept running since the answer
   const shown = (r: RecceSession) => (r.status === "ACTIVE" ? r.applicableMs + drift : r.applicableMs);
@@ -79,7 +79,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
         <Card icon={Clock3} label="Total Sessions" value={String(d?.summary.total ?? 0)} tone="#7C3AED" onClick={() => setView("total")} />
       </div>
       <SessionAnalyticsModal view={view} data={a.data} loading={a.isLoading} error={a.isError} onClose={() => setView(null)} />
-      {verify ? <RouteVerificationModal key={verify.id} projectId={projectId} sessionId={verify.id} title={`${verify.person.name} · ${fmtAt(verify.start.at)}`} onClose={() => setVerify(null)} /> : null}
+      {verify ? <RouteVerificationModal key={verify.id} projectId={projectId} sessionId={verify.id} title={`${verify.person.name} · ${fmtAt(verify.start.at)}`} onClose={() => setVerify(null)} canRecompute={canForceEnd} /> : null}
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-xs font-medium text-[#4B5563]">Person
@@ -112,7 +112,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
           <>
             <div className="overflow-auto rounded-xl border border-[#EEF0F3]">
               <table className="w-full min-w-[1100px] text-sm">
-                <thead><tr><th className={th}>#</th><th className={th}>Person</th><th className={th}>Type</th><th className={`${th} text-right`}>Assigned Shops</th><th className={th}>Status</th><th className={th}>Start Time &amp; Location</th><th className={th}>End Time &amp; Location</th><th className={th}>Duration</th>{canForceEnd ? <th className={th}>Route</th> : null}</tr></thead>
+                <thead><tr><th className={th}>#</th><th className={th}>Person</th><th className={th}>Type</th><th className={`${th} text-right`}>Assigned Shops</th><th className={th}>Status</th><th className={th}>Start Time &amp; Location</th><th className={th}>End Time &amp; Location</th><th className={th}>Duration</th>{canViewRoute ? <th className={th}>Route</th> : null}</tr></thead>
                 <tbody className="divide-y divide-[#F3F4F6]">
                   {d.items.map((r, i) => (
                     <tr key={r.id} className="align-top hover:bg-[#FAFAFB]">
@@ -126,7 +126,7 @@ export function RecceSessionsPanel({ projectId, projectCode, canForceEnd, onOpen
                       <td className="px-3 py-2.5"><div>{fmtAt(r.start.at)}</div><Place g={r.start.gps} none="Location not available" /></td>
                       <td className="px-3 py-2.5">{r.end ? <><div>{fmtAt(r.end.at)}</div>{!r.end.locationInfo ? (r.end.gps ? <Place g={r.end.gps} /> : <span className="text-xs text-[#9CA3AF]">Location not available{r.end.locationUnavailable ? ` (${reason[r.end.locationUnavailable.reason] ?? r.end.locationUnavailable.reason})` : ""}</span>) : (() => { const n = endLocationNote(r.end); return <>{n.showGps ? <Place g={r.end.gps} /> : <span className="text-xs text-[#9CA3AF]">{n.fallback}</span>}{n.note ? <span className="block text-xs text-[#6B7280]">{n.note}</span> : null}</>; })()}</> : <span className="text-[#9CA3AF]">-</span>}</td>
                       <td className="px-3 py-2.5 tabular-nums font-medium">{hms(shown(r))}{(f.from || f.to) && r.durationMs !== r.applicableMs ? <span className="block text-[11px] font-normal text-[#9CA3AF]">full {hms(r.status === "ACTIVE" ? r.durationMs + drift : r.durationMs)}</span> : null}</td>
-                      {canForceEnd ? <td className="px-3 py-2.5"><Button size="sm" variant="outline" onClick={() => setVerify(r)}><Route className="size-3.5" aria-hidden />Verify route</Button></td> : null}
+                      {canViewRoute ? <td className="px-3 py-2.5"><Button size="sm" variant="outline" onClick={() => setVerify(r)}><Route className="size-3.5" aria-hidden />Verify route</Button></td> : null}
                     </tr>
                   ))}
                 </tbody>

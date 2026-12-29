@@ -34,6 +34,8 @@ const TABS: { key: Tab; label: string; icon: LucideIcon }[] = [
 ];
 /** In-house recce bills and cash returns are reviewed by Recce Operations / Coordinator (Super Admin passes too); the backend enforces the same. */
 const BILL_REVIEWERS = new Set(["OPERATIONS", "RECCE_COORDINATOR", "SUPER_ADMIN"]);
+/** Who may VIEW the road-matched route (Client Service read-only; recompute stays with BILL_REVIEWERS). The server checks again. */
+const ROUTE_VIEWERS = new Set(["OPERATIONS", "RECCE_COORDINATOR", "SUPER_ADMIN", "CLIENT_SERVICING"]);
 const REQ: Record<string, string> = { ASO: "ASO", SHOP_DETAILS: "Shop Details", SHOP_MEASUREMENT: "Signage" };
 
 function Stat({ icon: Icon, color, label, value, sub }: { icon: LucideIcon; color: string; label: string; value: number; sub?: string }) {
@@ -185,9 +187,9 @@ export function ProjectTrackingPage() {
               )}
               {tab === "allocation" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><AllocationTabs data={d} onSelect={openMember} /></div>}
               {tab === "shops" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><ApprovalViewContext.Provider value={view}><ShopsTable key={`all-${d.project.id}`} data={d} onOpen={(s) => openShop(s.siteId, s.siteCode)} /></ApprovalViewContext.Provider></div>}
-              {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} onOpenShop={openShop} />}
+              {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} canViewRoute={!!user && ROUTE_VIEWERS.has(user.role)} onOpenShop={openShop} />}
                  {/* {tab === "shops" && <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm"><ShopsTable key={`all-${d.project.id}`} data={d} onOpen={(s) => openShop(s.siteId, s.siteCode)} /></div>}
-              {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} onOpenShop={openShop} />} */}
+              {tab === "sessions" && <RecceSessionsPanel key={`sess-${d.project.id}`} projectId={d.project.id} projectCode={d.project.code} canForceEnd={!!user && BILL_REVIEWERS.has(user.role)} canViewRoute={!!user && ROUTE_VIEWERS.has(user.role)} onOpenShop={openShop} />} */}
               {tab === "approvals" && (
                 <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
                   <p className="mb-3 text-sm text-[#4B5563]">Submitted shops waiting for the Client Servicing decision.</p>

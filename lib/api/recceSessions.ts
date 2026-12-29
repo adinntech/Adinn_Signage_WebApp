@@ -287,6 +287,12 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
     againPlan: planTotals(plans.flatMap((p) => (p.data ? [p.data] : []))),
   };
 }
+/** Message for a server that reports estimated road routes as unavailable (reason sent by the backend; key values never reach the browser). */
+export function roadDisabledText(reason?: string | null): string {
+  if (reason === "API_KEY_MISSING") return "Estimated road routes are switched on but the server has no Google Maps key configured. Recorded GPS is still available.";
+  if (reason === "PROVIDER_OFF") return "Estimated road routes are switched off on the server (TRACKING_ROAD_ROUTE). Recorded GPS is still available.";
+  return "Road routes are disabled on the server. Recorded GPS is still available.";
+}
 export type RoadScopeState = ReturnType<typeof useRoadScope>;
 
 /** Interaction time in the app (shop screen open), not a confirmed physical visit. exit UNKNOWN = the app never reported leaving. */
@@ -389,7 +395,7 @@ export interface OverallRoute {
   filters: { personId: string | null; type: string | null; status: string | null; from: string | null; to: string | null };
   generatedAt: string;
   /** Additive (Phase 3d): which route features the server runs. Older servers: absent. */
-  routing?: { roadRouteEnabled: boolean; routeJobsEnabled: boolean; roadProvider?: "GOOGLE_ROUTES" | "MOCK" | null; confirmBuffer?: number };
+  routing?: { roadRouteEnabled: boolean; routeJobsEnabled: boolean; roadProvider?: "GOOGLE_ROUTES" | "MOCK" | null; roadDisabledReason?: "PROVIDER_OFF" | "API_KEY_MISSING" | null; confirmBuffer?: number };
   totals: { sessions: number; persons: number; combinedApplicableMs: number; combinedFullMs: number; distanceM: number; stationaryMs: number };
   truncated: boolean; maxSessions: number;
   sessions: OverallSession[];
@@ -510,6 +516,8 @@ export interface RouteVerification {
   roadMatch: RoadMatchView | null; estimate: EstimateView | null;
   /** Additive (newer servers): newest matching attempt, which may have failed after the shown result. */
   lastAttempt?: { status: string; error: string | null; at: string } | null;
+  /** Additive: automatic Google Roads match after End (null = never queued: older session or feature off). */
+  autoMatch?: AutoRoadMatch | null;
   stationaryCheckpoints?: import("../stationary-checkpoints").StationaryCheckpoint[]; stationaryRadiusM?: number;
   notes: { raw: string; roads: string; estimate: string; gaps: string; cache: string };
 }
@@ -547,3 +555,5 @@ export function useReviewGap(projectId: string, sessionId: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: verifyKey(projectId, sessionId) }),
   });
 }
+
+export type AutoRoadMatch = { state: "QUEUED" | "PROCESSING" | "COMPLETED" | "PARTIAL" | "NO_MOVEMENT" | "FAILED" | "RETRY_PENDING" | "BUDGET_DEFERRED" | "DISABLED"; trigger: string | null; queuedAt: string | null; lastRunAt: string | null; attempts: number; lastStatus: string | null; lastError: string | null; requests: number };
