@@ -33,11 +33,11 @@ export const defaultLayers = (hasMatch: boolean): Record<VerifyLayer, boolean> =
 export const LEG_REASON_TEXT: Record<string, string> = {
   POOR_ACCURACY: "GPS accuracy worse than 50 m",
   OFFSET_ABOVE_ACCURACY: "Road is further from the reading than its accuracy allows",
-  OFFSET_BORDERLINE: "Road is at the edge of the GPS accuracy",
+  OFFSET_BORDERLINE: "Road is at the edge of the GPS accuracy, or readings run beside it (possible parallel / service road)",
   DIRECTION_MISMATCH: "Phone was heading another way than this road",
   DETOUR_TOO_LONG: "Road is much longer than the distance between the readings",
   IMPLAUSIBLE_SPEED: "Would need an impossible speed",
-  ROAD_FLIP: "One reading jumped to a neighbouring road",
+  ROAD_FLIP: "Readings briefly jumped to a neighbouring road (parallel road, service road or flyover)",
   UNMATCHED_READING: "Google found no road for a reading here",
   BATCH_CONFLICT: "Two requests placed the same reading on different roads",
   SPARSE_READINGS: "Readings more than 300 m apart",
