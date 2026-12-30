@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { InhouseMailHistory } from "@/components/inhouse-allowance/mail-history";
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Clock, Eye, FileText, Fuel, History, ReceiptIndianRupee, RefreshCw, Undo2, RotateCcw, Search, UserRound, XCircle } from "lucide-react";
+import { VendorProjects } from "./vendor-projects";
+import { AlertTriangle, ArrowLeft, Building2, CheckCircle2, ChevronDown, Clock, Eye, FileText, Fuel, History, ReceiptIndianRupee, RefreshCw, Undo2, RotateCcw, Search, UserRound, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -79,7 +80,29 @@ function istStamp(s?: string | null) {
 
 type Row = { id: string; code: string; name: string; client: string; people: string[]; bills: number; amount: number; last: string; petrolCount?: number; petrolAmount?: number };
 
+/** Recce Bills list (Operation Head / CMD): In-house bills (unchanged) or Vendor projects (read only, 2026-12-29). Kept in ?view=vendor. */
 export function ApproverBills({ stage }: { stage: ApproverStage }) {
+  const [kind, setKind] = useState<"inhouse" | "vendor">(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "vendor" ? "vendor" : "inhouse"));
+  const pick = (k: "inhouse" | "vendor") => {
+    setKind(k);
+    const u = new URL(window.location.href);
+    if (k === "vendor") u.searchParams.set("view", "vendor"); else u.searchParams.delete("view");
+    window.history.replaceState(window.history.state, "", u.toString());
+  };
+  const switcher = (
+    <div role="tablist" aria-label="Recce bills view" className="inline-flex rounded-xl border border-[#E5E7EB] bg-white p-1 shadow-sm">
+      {([["inhouse", "In-house", UserRound], ["vendor", "Vendor", Building2]] as const).map(([k, label, Icon]) => (
+        <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => pick(k)}
+          className={cn("inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition", kind === k ? "bg-[#102449] text-white" : "text-[#374151] hover:bg-[#F3F4F6]")}>
+          <Icon className="size-4" aria-hidden />{label}
+        </button>
+      ))}
+    </div>
+  );
+  return kind === "vendor" ? <VendorProjects stage={stage} switcher={switcher} /> : <InhouseBills stage={stage} switcher={switcher} />;
+}
+
+function InhouseBills({ stage, switcher }: { stage: ApproverStage; switcher: ReactNode }) {
   const [tab, setTab] = useState<ApproverTab>("pending");
   const [q, setQ] = useState("");
   const [client, setClient] = useState("");
@@ -126,6 +149,7 @@ export function ApproverBills({ stage }: { stage: ApproverStage }) {
     <div className="space-y-4">
       <PageHeader title="Recce Bills" icon={ReceiptIndianRupee}
         subtitle={stage === "HEAD" ? "Bills and petrol claims verified by Operations. Your approval sends them to CMD." : "Bills and petrol claims approved by the Operation Head. Your approval is the final one."} />
+      {switcher}
       <Tabs stage={stage} tab={tab} setTab={(t) => { setTab(t); setPage(1); }} />
 
       <div className="grid gap-2 rounded-2xl border border-[#EEF0F3] bg-white p-3 sm:grid-cols-[1fr_220px_200px_auto]">

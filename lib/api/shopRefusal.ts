@@ -115,6 +115,24 @@ export interface VendorMoney {
   vendorId: string; name: string; code: string | null; shops: number; rateMissing: number; allocated: number; normalEligible: number; normalShops: number;
   refusalEligible: number; refusalShops: number; refusalPending: number; refusalDeduction: number; pending: number; pendingShops: number; totalEligible: number; paid: number; payable: number;
 }
+/** Where one vendor shop stands. A rejected recce is REWORK (the shop goes back to the vendor). */
+export type VendorShopStatus = "APPROVED" | "REFUSED" | "REFUSAL_PENDING" | "PENDING_APPROVAL" | "REWORK" | "NOT_STARTED";
+export interface VendorShop {
+  siteId: string; siteCode: string; shopName: string; vendorId: string; status: VendorShopStatus;
+  boards: { total: number; approved: number; rework: number; pending: number };
+  ratePaise: number | null; eligible: number; deduction: number; pending: number; refusalId: string | null; updatedAt: string | null;
+}
+export interface VendorShopHistory { at: string | null; kind: string; title: string; by: string | null; role: string | null; boards: string[]; note: string; amountPaise: number | null }
+export interface VendorShopDetail {
+  site: { id: string; siteCode: string; shopName: string | null };
+  recce: { status: string; version: number } | null;
+  boards: {
+    key: string; name: string;
+    units: { unitId: string; status: string; version: number; measurement: { width?: number | null; height?: number | null; unit?: string | null } | null; approvedBy: { name: string | null; stage: string; at: string | null } | null; photos: { id: string; url: string | null; label: string }[] }[];
+  }[];
+  refusals: { id: string; status: RefusalStatus; reasonLabel: string; photoFileId: string | null; at: string }[];
+  history: VendorShopHistory[];
+}
 export interface VendorSummary {
   project: { id: string; code: string; name: string; status: string; completed: boolean };
   paymentLocked: boolean;
@@ -122,6 +140,7 @@ export interface VendorSummary {
   paidSource: "NO_LEDGER";
   totals: Omit<VendorMoney, "vendorId" | "name" | "code" | "normalShops"> & { vendors: number };
   vendors: VendorMoney[];
+  shops: VendorShop[];
   revertedHistory: { id: string; siteId: string; siteCode: string; shopName: string | null; vendorId: string | null; vendorName: string | null; reasonLabel: string; revertedAt: string | null; revertedBy: string | null; revertedRole: string | null; revertReason: string; previousEntitlementPaise: number | null }[];
 }
 
@@ -133,3 +152,21 @@ export const useVendorSummary = (projectId: string | null) =>
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
+
+/** One vendor shop: boards + recce / refusal history. Fetched only when the shop is opened. */
+export const useVendorShopDetail = (projectId: string, siteId: string | null) =>
+  useQuery({
+    queryKey: [VENDOR_KEY, projectId, "shop", siteId],
+    queryFn: () => api<VendorShopDetail>(`/cost/vendor-summary/shops/${encodeURIComponent(siteId!)}?projectId=${encodeURIComponent(projectId)}`),
+    enabled: !!siteId,
+  });
+
+/** Operation Head / CMD: every project with vendor shops (read only). Amounts in paise. */
+export interface VendorProjectRow {
+  projectId: string; code: string; name: string; client: string; status: string; completed: boolean; locked: boolean;
+  vendors: string[]; shops: number;
+  counts: { approved: number; refused: number; pending: number; rework: number; notStarted: number };
+  allocated: number; totalEligible: number; pending: number; refusalDeduction: number; paid: number; payable: number; updatedAt: string | null;
+}
+export const useVendorProjects = (enabled = true) =>
+  useQuery({ queryKey: [VENDOR_KEY, "projects"], queryFn: () => api<VendorProjectRow[]>("/cost/vendor-projects"), enabled, refetchInterval: 60_000 });

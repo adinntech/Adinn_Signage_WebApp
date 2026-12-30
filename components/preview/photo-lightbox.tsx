@@ -26,7 +26,7 @@ const MAX = 5;
  * Full-screen photo viewer used for every uploaded picture (local disk or Spaces alike): the picture fills the screen,
  * previous / next (arrow keys), zoom (buttons, +/-, wheel, double click), rotate, thumbnail strip, download.
  */
-export function PhotoLightbox({ photos, index, onIndexChange, onClose }: { photos: LightboxPhoto[]; index: number | null; onIndexChange: (i: number) => void; onClose: () => void }) {
+export function PhotoLightbox({ photos, index, onIndexChange, onClose, solid }: { photos: LightboxPhoto[]; index: number | null; onIndexChange: (i: number) => void; onClose: () => void; /** 2026-12-29 (opt-in): fully black backdrop, nothing of the screen behind shows (opened over a drawer). */ solid?: boolean }) {
   const open = index !== null && photos.length > 0;
   const i = open ? Math.min(Math.max(index!, 0), photos.length - 1) : 0;
   const photo = photos[i];
@@ -71,8 +71,8 @@ export function PhotoLightbox({ photos, index, onIndexChange, onClose }: { photo
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/95" />
-        <Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-[70] flex flex-col text-white focus:outline-none" data-testid="photo-lightbox">
+        <Dialog.Overlay className={cn("fixed inset-0 z-[70]", solid ? "bg-black" : "bg-black/95")} />
+        <Dialog.Content aria-describedby={undefined} className={cn("fixed inset-0 z-[70] flex flex-col text-white focus:outline-none", solid && "bg-black")} data-testid="photo-lightbox">
           <header className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-3">
             <div className="min-w-0 flex-1">
               <Dialog.Title className="truncate text-sm font-semibold">{photo.title}</Dialog.Title>
