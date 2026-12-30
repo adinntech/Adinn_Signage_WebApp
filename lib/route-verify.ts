@@ -33,11 +33,11 @@ export const defaultLayers = (hasMatch: boolean): Record<VerifyLayer, boolean> =
 export const LEG_REASON_TEXT: Record<string, string> = {
   POOR_ACCURACY: "GPS accuracy worse than 50 m",
   OFFSET_ABOVE_ACCURACY: "Road is further from the reading than its accuracy allows",
-  OFFSET_BORDERLINE: "Road is at the edge of the GPS accuracy",
+  OFFSET_BORDERLINE: "Road is at the edge of the GPS accuracy, or readings run beside it (possible parallel / service road)",
   DIRECTION_MISMATCH: "Phone was heading another way than this road",
   DETOUR_TOO_LONG: "Road is much longer than the distance between the readings",
   IMPLAUSIBLE_SPEED: "Would need an impossible speed",
-  ROAD_FLIP: "One reading jumped to a neighbouring road",
+  ROAD_FLIP: "Readings briefly jumped to a neighbouring road (parallel road, service road or flyover)",
   UNMATCHED_READING: "Google found no road for a reading here",
   BATCH_CONFLICT: "Two requests placed the same reading on different roads",
   SPARSE_READINGS: "Readings more than 300 m apart",
@@ -172,4 +172,28 @@ export function rawRuns<P extends { at: string }>(points: P[], gaps: { from: str
   }
   if (cur.length) runs.push(cur);
   return runs;
+}
+
+const AUTO_TEXT: Record<string, string> = {
+  QUEUED: "Waiting for road matching", PROCESSING: "Processing", COMPLETED: "Completed", PARTIAL: "Partially completed",
+  NO_MOVEMENT: "No moving stretch to match", FAILED: "Failed", RETRY_PENDING: "Failed, will retry", BUDGET_DEFERRED: "Daily request limit reached, will retry tomorrow", DISABLED: "Switched off on the server",
+};
+/** Automatic Roads match after End, in words (null = never queued: older session or the feature is off). */
+export function autoMatchText(a: { state: string; lastRunAt?: string | null; attempts?: number; expired?: boolean } | null | undefined): string {
+  if (!a) return "Not requested";
+  if ((a as { expired?: boolean }).expired) return "Matched road geometry expired after 30 days (Google storage limit). Recorded GPS is still available; Recce Operations can request a fresh match (uses today's request budget)";
+  const base = AUTO_TEXT[a.state] ?? a.state;
+  const at = a.lastRunAt ? ` · ${new Date(a.lastRunAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST` : "";
+  return `${base}${a.attempts ? ` · attempt ${a.attempts}` : ""}${at}`;
+}
+
+/** Automatic match states that are still moving: the verification view is re-read every 30 s only while in one of these. */
+export const ACTIVE_MATCH_STATES = new Set(["QUEUED", "PROCESSING", "RETRY_PENDING"]);
+export const MATCH_POLL_MS = 30_000;
+export const matchPollInterval = (v: { autoMatch?: { state: string } | null } | undefined): number | false => (v?.autoMatch && ACTIVE_MATCH_STATES.has(v.autoMatch.state) ? MATCH_POLL_MS : false);
+/** True when a `tracking:route-match` event is about this project + session (the payload is ids + state + time only). */
+export function isMatchEventFor(raw: unknown, projectId: string, sessionId: string): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const r = raw as { v?: unknown; projectId?: unknown; sessionId?: unknown };
+  return r.v === 1 && r.projectId === projectId && r.sessionId === sessionId;
 }

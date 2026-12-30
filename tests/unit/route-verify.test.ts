@@ -51,3 +51,27 @@ test("petrol approved distance: odometer by default, a different figure needs a 
   assert.equal(approvedDistanceInput(27, "", "").ok, false);
   assert.equal(approvedDistanceInput(27, "6000", "too much").ok, false);
 });
+
+test("automatic road match status in words; never queued = Not requested", async () => {
+  const { autoMatchText } = await import("@/lib/route-verify");
+  assert.equal(autoMatchText(null), "Not requested");
+  assert.equal(autoMatchText({ state: "QUEUED" }), "Waiting for road matching");
+  assert.match(autoMatchText({ state: "BUDGET_DEFERRED", attempts: 0 }), /limit reached/);
+  assert.match(autoMatchText({ state: "RETRY_PENDING", attempts: 2, lastRunAt: "2026-12-29T04:30:00Z" }), /attempt 2 · .*10:00.*IST/i);
+});
+
+test("route-match polling only for active states; event filter is per session; expired text", async () => {
+  const { matchPollInterval, isMatchEventFor } = await import("@/lib/route-verify");
+  const { autoMatchText } = await import("@/lib/route-verify");
+  for (const s of ["QUEUED", "PROCESSING", "RETRY_PENDING"]) assert.equal(matchPollInterval({ autoMatch: { state: s } }), 30_000);
+  for (const s of ["COMPLETED", "PARTIAL", "FAILED", "BUDGET_DEFERRED", "NO_MOVEMENT", "DISABLED"]) assert.equal(matchPollInterval({ autoMatch: { state: s } }), false);
+  assert.equal(matchPollInterval(undefined), false);
+  assert.equal(matchPollInterval({ autoMatch: null }), false);
+  assert.equal(isMatchEventFor({ v: 1, projectId: "p", sessionId: "s", state: "COMPLETED" }, "p", "s"), true);
+  assert.equal(isMatchEventFor({ v: 1, projectId: "p", sessionId: "other" }, "p", "s"), false);
+  assert.equal(isMatchEventFor({ v: 2, projectId: "p", sessionId: "s" }, "p", "s"), false);
+  assert.equal(isMatchEventFor(null, "p", "s"), false);
+  const t = autoMatchText({ state: "COMPLETED", expired: true });
+  assert.match(t, /expired after 30 days/);
+  assert.match(t, /Recorded GPS is still available/);
+});

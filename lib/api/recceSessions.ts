@@ -1,4 +1,5 @@
 import type { ShopVisitRow } from "@/lib/shop-visit";
+import { matchPollInterval } from "@/lib/route-verify";
 import type { TrackingStateInfo } from "@/lib/tracking-state";
 import { useCallback, useMemo } from "react";
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import type { EndLocationInfo } from "@/lib/end-location";
  * Recce Sessions + live GPS tracking of ONE project (Recce Operations / Coordinator / Client Servicing read, Operations / Coordinator
  * force-end). The server decides every status, duration and distance; the web only shows them (the running timer is local).
  */
+import type { GapDetail, RoutePersistence } from "@/lib/route-persistence";
 const KEY = "recce-sessions";
 const B = (projectId: string) => `/recce-review/tracking/projects/${projectId}`;
 
@@ -154,6 +156,8 @@ export interface RoadSegment {
   support?: "DENSE" | "SPARSE" | null;
   /** Classified from a stored permanent outcome of the same endpoints (no request was sent for it). */
   cached?: boolean;
+  /** Served from a saved Estimated Road Route record (no road request). Older servers: absent. */
+  saved?: boolean;
 }
 /** Estimated road route (presentation only, server-side road service; disabled = `enabled:false`). Never used for money. */
 export interface SessionRoadRoute {
@@ -170,6 +174,13 @@ export interface SessionRoadRoute {
   /** Progressive Load answer (confirmed=1). `mock` = the server's MOCK provider (local testing only). */
   confirmed?: boolean; mock?: boolean;
   confirmation?: { buffer: number; ended: boolean; confirmedTo: string | null; provisionalFrom: string | null; points: number; eligiblePairs: number; eligibleAfterRange: number; remaining: number };
+  /** Saved Estimated Road Route metadata (older servers: absent). */
+  persistence?: RoutePersistence;
+  /** GPS gaps with duration + reason ("Reason unavailable" when unknown). Older servers: absent. */
+  gapDetails?: GapDetail[];
+  /** `/road-route/saved` only: database read, never a road request. */
+  savedOnly?: boolean;
+  diagnostics?: { lateArrivals: { late: number; total: number; thresholdMs: number } };
 }
 /** REST recovery of the road-route generation state (metadata only). */
 export interface RoadRouteStateAnswer {
@@ -178,6 +189,7 @@ export interface RoadRouteStateAnswer {
   /** Stage 4 route-job queue (older servers: absent). Parse with `parseRouteJobs` (lib/route-state.ts). */
   jobsEnabled?: boolean; jobs?: unknown;
 }
+export const roadSavedKey = (projectId: string, sessionId: string, day: string | null) => [KEY, "road-saved", projectId, sessionId, day ?? "ALL"] as const;
 export const roadStateKey = (projectId: string, sessionId?: string) => (sessionId ? [KEY, "road-state", projectId, sessionId] : [KEY, "road-state", projectId]);
 /** At most ROAD_MAX_SESSIONS sessions; read on mount and after a socket reconnect (invalidated), never polled. */
 export function useRoadRouteStates(projectId: string, sessionIds: string[], enabled: boolean) {
@@ -242,11 +254,23 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
   const missing = asked.filter((t) => !data.has(t.id));
   const plans = useQueries({ queries: asked.map((t) => ({ queryKey: [KEY, "road-plan", projectId, t.id, day ?? "ALL", t.stamp], queryFn: () => api<RoadPlan>(`${B(projectId)}/sessions/${t.id}/road-route/plan${qs({ day })}`), enabled: active, staleTime: Infinity, retry: false, refetchOnWindowFocus: false })) });
   const missingPlans = asked.flatMap((t, i) => (data.has(t.id) || !plans[i]?.data ? [] : [plans[i]!.data!]));
+  // Saved Estimated Road Route of the selection (database only, never a road request): read automatically for one person's selection, so a
+  // route loaded earlier (this browser or another user) is drawn after refresh / reopen. Keyed by session + day: never another selection's.
+  const savedQs = useQueries({ queries: asked.map((t) => ({ queryKey: roadSavedKey(projectId, t.id, day), queryFn: () => api<SessionRoadRoute>(`${B(projectId)}/sessions/${t.id}/road-route/saved${qs({ day })}`), enabled: active && !!projectId, staleTime: 60_000, retry: false, refetchOnWindowFocus: false })) });
+  const askedIds = asked.map((t) => t.id).join(",");
+  const savedStamp = savedQs.map((q) => `${q.dataUpdatedAt}:${q.status}`).join(",");
+  const saved = useMemo(() => {
+    const m = new Map<string, SessionRoadRoute>();
+    asked.forEach((t, i) => { const r = savedQs[i]?.data; if (r && answersScope(r, t.id, day)) m.set(t.id, r); });
+    return m;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedStamp, day, askedIds]);
   /** Returns the sessions that now really hold an answer for this scope (for fitting the map / the queue outcome). */
   const load = async (again = false) => {
     const ids = (again ? asked : missing).slice(0, ROAD_MAX_SESSIONS).map((t) => t.id);
     const failed = await loadRoads(qc, projectId, ids, day, fetcher, again);
     void qc.invalidateQueries({ queryKey: [KEY, "road-plan"] }); // the daily remainder changed (dry run only, no road request)
+    void qc.invalidateQueries({ queryKey: [KEY, "road-saved", projectId] }); // saved status re-read from the database
     const answers = new Map<string, SessionRoadRoute>();
     for (const id of ids) { const r = qc.getQueryData<SessionRoadRoute>(roadKey(projectId, id, day)); if (r && r.enabled && answersScope(r, id, day)) answers.set(id, r); }
     return { ids, failed, loaded: [...answers.keys()], answers };
@@ -274,7 +298,8 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
   };
   const targetIds = new Set(asked.map((t) => t.id));
   return {
-    data, whole, load, loadNew, reload, stamp,
+    data, whole, saved, load, loadNew, reload, stamp,
+    savedLoading: savedQs.some((q) => q.isFetching), savedFailed: savedQs.some((q) => q.isError),
     loading: answers.some((a, i) => a.isFetching && targetIds.has(visible[i]!)),
     failed: answers.some((a, i) => a.isError && targetIds.has(visible[i]!)),
     /** The server has road estimation switched off. */
@@ -286,6 +311,11 @@ export function useRoadScope(projectId: string, visible: string[], targets: { id
     /** Upper bound of loading the whole selection again. */
     againPlan: planTotals(plans.flatMap((p) => (p.data ? [p.data] : []))),
   };
+}
+/** Message for a server that reports estimated road routes as unavailable (reason sent by the backend; key values never reach the browser). */
+export function roadDisabledText(reason?: string | null): string {
+  if (reason === "API_KEY_MISSING") return "Google Routes API configuration is incomplete. Please contact the server administrator. Recorded GPS is still available.";
+  return "Estimated road routes are currently disabled on this server. Please contact the server administrator. Recorded GPS is still available.";
 }
 export type RoadScopeState = ReturnType<typeof useRoadScope>;
 
@@ -389,7 +419,7 @@ export interface OverallRoute {
   filters: { personId: string | null; type: string | null; status: string | null; from: string | null; to: string | null };
   generatedAt: string;
   /** Additive (Phase 3d): which route features the server runs. Older servers: absent. */
-  routing?: { roadRouteEnabled: boolean; routeJobsEnabled: boolean; roadProvider?: "GOOGLE_ROUTES" | "MOCK" | null; confirmBuffer?: number };
+  routing?: { roadRouteEnabled: boolean; routeJobsEnabled: boolean; roadProvider?: "GOOGLE_ROUTES" | "MOCK" | null; roadDisabledReason?: "PROVIDER_OFF" | "API_KEY_MISSING" | null; confirmBuffer?: number };
   totals: { sessions: number; persons: number; combinedApplicableMs: number; combinedFullMs: number; distanceM: number; stationaryMs: number };
   truncated: boolean; maxSessions: number;
   sessions: OverallSession[];
@@ -510,14 +540,16 @@ export interface RouteVerification {
   roadMatch: RoadMatchView | null; estimate: EstimateView | null;
   /** Additive (newer servers): newest matching attempt, which may have failed after the shown result. */
   lastAttempt?: { status: string; error: string | null; at: string } | null;
+  /** Additive: automatic Google Roads match after End (null = never queued: older session or feature off). */
+  autoMatch?: AutoRoadMatch | null;
   stationaryCheckpoints?: import("../stationary-checkpoints").StationaryCheckpoint[]; stationaryRadiusM?: number;
   notes: { raw: string; roads: string; estimate: string; gaps: string; cache: string };
 }
 
-const verifyKey = (projectId: string, sessionId: string) => [KEY, "verification", projectId, sessionId];
+export const verifyKey = (projectId: string, sessionId: string) => [KEY, "verification", projectId, sessionId];
 /** Read only; never calls Google (the server reads its own cached results). */
 export const useRouteVerification = (projectId: string, sessionId: string | null) =>
-  useQuery({ queryKey: verifyKey(projectId, sessionId ?? ""), enabled: !!sessionId, queryFn: () => api<RouteVerification>(`${B(projectId)}/sessions/${sessionId}/verification`) });
+  useQuery({ queryKey: verifyKey(projectId, sessionId ?? ""), enabled: !!sessionId, queryFn: () => api<RouteVerification>(`${B(projectId)}/sessions/${sessionId}/verification`), refetchInterval: (q) => matchPollInterval(q.state.data) });
 
 /** Raw 10-second readings of one stop, one page at a time (Operations / Coordinator). Mounted only while the row is open. */
 export const useRawObservations = (projectId: string, sessionId: string, episodeId: string, page: number, limit: number) =>
@@ -547,3 +579,5 @@ export function useReviewGap(projectId: string, sessionId: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: verifyKey(projectId, sessionId) }),
   });
 }
+
+export type AutoRoadMatch = { state: "QUEUED" | "PROCESSING" | "COMPLETED" | "PARTIAL" | "NO_MOVEMENT" | "FAILED" | "RETRY_PENDING" | "BUDGET_DEFERRED" | "DISABLED"; trigger: string | null; queuedAt: string | null; lastRunAt: string | null; attempts: number; lastStatus: string | null; lastError: string | null; requests: number; expired?: boolean };

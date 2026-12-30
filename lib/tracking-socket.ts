@@ -15,6 +15,8 @@ import { GPS_EVENT } from "@/lib/tracking-live";
 import { ROUTE_EVENT, ROUTE_JOB_EVENT } from "@/lib/route-state";
 /** Backend `EVENTS.sessionEnded` (project-lifecycle/tracking.bus.ts). */
 export const SESSION_ENDED_EVENT = "tracking:session-ended";
+/** Automatic Roads match state of one session (ids + state + time only); the screen re-reads `/verification`. */
+export const ROUTE_MATCH_EVENT = "tracking:route-match";
 
 export type TrackingConnection = "CONNECTING" | "CONNECTED" | "RECONNECTING" | "DISCONNECTED" | "ERROR";
 export interface ProjectConnection { status: TrackingConnection; error: string | null }
@@ -45,7 +47,7 @@ export function __setTrackingDeps(d: Deps | null) {
   deps = d;
 }
 
-interface Watcher { onEvent: (raw: unknown) => void; onRecovered: () => void; /** `tracking:route-state` (Phase 2); optional for older callers. */ onRoute?: (raw: unknown) => void; /** `tracking:route-job` (Phase 3d); optional. */ onJob?: (raw: unknown) => void; /** `tracking:session-ended` (server-closed session, e.g. automatic End); optional. */ onSession?: (raw: unknown) => void }
+interface Watcher { onEvent: (raw: unknown) => void; onRecovered: () => void; /** `tracking:route-state` (Phase 2); optional for older callers. */ onRoute?: (raw: unknown) => void; /** `tracking:route-job` (Phase 3d); optional. */ onJob?: (raw: unknown) => void; /** `tracking:session-ended` (server-closed session, e.g. automatic End); optional. */ onSession?: (raw: unknown) => void; /** `tracking:route-match`; optional. */ onMatch?: (raw: unknown) => void }
 interface ProjectEntry { watchers: Set<Watcher>; joined: boolean; everJoined: boolean; error: string | null }
 
 let sock: TrackingSocketLike | null = null;
@@ -158,6 +160,13 @@ function open(): TrackingSocketLike {
     const p = typeof pid === "string" ? projects.get(pid) : undefined;
     if (!p || !p.joined) return;
     p.watchers.forEach((w) => w.onSession?.(raw));
+  }) as (...a: never[]) => void);
+  // Automatic Roads match state: same project-room rule.
+  s.on(ROUTE_MATCH_EVENT, ((raw: unknown) => {
+    const pid = raw && typeof raw === "object" ? (raw as { projectId?: unknown }).projectId : undefined;
+    const p = typeof pid === "string" ? projects.get(pid) : undefined;
+    if (!p || !p.joined) return;
+    p.watchers.forEach((w) => w.onMatch?.(raw));
   }) as (...a: never[]) => void);
   return s;
 }
