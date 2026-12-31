@@ -74,7 +74,9 @@ export function answerRows(board: BoardItem, questions: CatalogQuestion[]): Answ
   return Object.entries(board.answers ?? {})
     .map(([key, value]) => {
       const q = questions.filter((x) => x.id === key && applies(x)).sort((a, b) => rank(a) - rank(b))[0] ?? questions.find((x) => x.id === key);
-      return { key, label: q?.label ?? keyLabel(key), value: answerText(q, value), sort: q ? rank(q) * 1000 + q.order : 9999 };
+      // Pole length (single / double pole Site Question, 2026-12-31) is a phone question in feet; label + unit when the server catalog has no entry.
+      const known = q ?? (key === "pole_length" ? { unit: "ft" } : undefined);
+      return { key, label: q?.label ?? (key === "pole_length" ? "Pole length" : keyLabel(key)), value: answerText(known, value), sort: q ? rank(q) * 1000 + q.order : 9999 };
     })
     .sort((a, b) => a.sort - b.sort)
     .map((r): AnswerRow => ({ key: r.key, label: r.label, value: r.value }));
