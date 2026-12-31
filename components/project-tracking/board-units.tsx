@@ -38,7 +38,7 @@ function unitsOf(w: Workspace, v: WsVersion): Unit[] {
   const photos = w.photos.filter((p) => ids.has(p.id) && !RENDERS.includes(p.category));
   const boards = v.mediaItems ?? [];
   const known = new Set(boards.map((b) => b.key));
-  const loose = photos.filter((p) => !known.has(p.mediaKey));
+  const loose = photos.filter((p) => !known.has(p.mediaKey) && !isShopOverview(p)); // the shop overview has its own card
   return [
     ...boards.map((b) => ({ key: b.key, board: b, label: boardLabel(b), photos: photos.filter((p) => p.mediaKey === b.key) })),
     ...(loose.length ? [{ key: LOOSE, board: null, label: "Other photos", photos: loose }] : []),
@@ -111,8 +111,39 @@ export function RenderTile({ label, p, onOpen }: { label: string; p: WsPhoto | n
 
 /** Shops with a unit record (quantity 2 = two units): each unit is its own card with its own photos, measurement, Q&A, versions and Approve / Rework. */
 export function BoardUnits({ w, version, onZoom }: { w: Workspace; version: WsVersion; onZoom: (p: WsPhoto) => void }) {
-  if (allUnits(w).length) return <UnitReview w={w} oneByOne rejectLabel="Rework" />;
-  return <OlderBoardUnits w={w} version={version} onZoom={onZoom} />;
+  return (
+    <>
+      <ShopOverview w={w} onZoom={onZoom} />
+      {allUnits(w).length ? <UnitReview w={w} oneByOne rejectLabel="Rework" /> : <OlderBoardUnits w={w} version={version} onZoom={onZoom} />}
+    </>
+  );
+}
+
+/** The shop-level overview photo (one per shop, shared by every media type): no board key. */
+const isShopOverview = (p: WsPhoto) => p.category === "SHOP_OVERVIEW" && !p.mediaKey;
+
+/** Shown once per shop above the boards (never repeated per media type). Data comes from the same authorised workspace read. */
+function ShopOverview({ w, onZoom }: { w: Workspace; onZoom: (p: WsPhoto) => void }) {
+  const photo = w.photos.find((p) => isShopOverview(p) && p.state !== "REMOVED" && p.state !== "SUPERSEDED");
+  const [broken, setBroken] = useState(false);
+  return (
+    <section className="mb-3 flex items-center gap-3 rounded-xl border border-[#EEF0F3] bg-white p-3" aria-label="Shop overview">
+      {photo?.url && !broken ? (
+        <button type="button" onClick={() => onZoom(photo)} className="shrink-0 overflow-hidden rounded-lg border border-[#EEF0F3]" aria-label="Open shop overview">
+          {/* eslint-disable-next-line @next/next/no-img-element -- signed storage link */}
+          <img src={photo.editedUrl ?? photo.url} alt="Shop overview" loading="lazy" onError={() => setBroken(true)} className="h-20 w-28 bg-[#F8FAFC] object-cover" />
+        </button>
+      ) : (
+        <div className="grid h-20 w-28 shrink-0 place-items-center rounded-lg border border-dashed border-[#E5E7EB] bg-[#F9FAFB] text-[#9CA3AF]"><ImageIcon className="size-5" /></div>
+      )}
+      <div className="min-w-0">
+        <p className="text-sm font-bold text-[#102449]">Shop overview</p>
+        <p className="text-xs text-[#6B7280]">
+          {!photo ? "No shop overview photo uploaded" : broken || !photo.url ? "Could not load the shop overview photo" : "Shop level · shared by every media type of this shop"}
+        </p>
+      </div>
+    </section>
+  );
 }
 
 /** Older shops with no unit record: one card per board, decided with the shop-level marks. */
