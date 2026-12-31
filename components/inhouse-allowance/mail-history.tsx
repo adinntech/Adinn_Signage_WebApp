@@ -39,7 +39,7 @@ function ReplyLine({ r }: { r: PaymentReply }) {
 }
 
 /** 2026-12-24 (CMD): the allowance mails to Accounts (CMD approval / overflow release), sent or failed; a failed one can be resent. */
-export function InhouseMailHistory({ source, projectId, userId, allowResend = true, title, people, full }: { source: InhouseMailSource | "ALL"; projectId?: string; /** 2026-12-28: one person's lines only. */ userId?: string; /** Resend is CMD only; Operations (2026-12-28) only the balance release mails. */ allowResend?: boolean | InhouseMailSource[]; title?: string; /** 2026-12-25: given = the filter bar (search, dates, person). */ people?: { id: string; name: string }[]; /** 2026-12-26: S.No, subject, version, status filter, pages and View email. */ full?: boolean }) {
+export function InhouseMailHistory({ source, projectId, userId, allowResend = true, title, people, full, listing }: { source: InhouseMailSource | "ALL"; projectId?: string; /** 2026-12-28: one person's lines only. */ userId?: string; /** Resend is CMD only; Operations (2026-12-28) only the balance release mails. */ allowResend?: boolean | InhouseMailSource[]; title?: string; /** 2026-12-25: given = the filter bar (search, dates, person). */ people?: { id: string; name: string }[]; /** 2026-12-26: S.No, subject, version, status filter, pages and View email. */ full?: boolean; /** 2026-12-31 (CMD Approvals > Mail history): compact filters, S.No and pages on the compact table. */ listing?: boolean }) {
   const toast = useToast();
   const q = useInhouseMails(source, projectId, userId);
   const resend = useResendInhouseMail();
@@ -47,11 +47,14 @@ export function InhouseMailHistory({ source, projectId, userId, allowResend = tr
   const check = useCheckInhouseReplies();
   const [marking, setMarking] = useState<{ m: InhouseMail; status: "PAID" | "REJECTED" } | null>(null);
   const [note, setNote] = useState("");
-  const [f, setFState] = useState({ q: "", from: "", to: "", person: "", status: "", pay: "" });
+  const [f, setFState] = useState({ q: "", from: "", to: "", person: "", status: "", pay: "", pname: "" });
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
   const [viewing, setViewing] = useState<string | null>(null);
   const setF = (v: typeof f) => { setFState(v); setPage(1); };
-  const filtered = !!(f.q.trim() || f.from || f.to || f.person || f.status || f.pay);
+  const filtered = !!(f.q.trim() || f.from || f.to || f.person || f.status || f.pay || f.pname);
+  // Listing: the in-house persons of the loaded mails (one mail may carry several persons).
+  const personNames = useMemo(() => (listing ? [...new Set((q.data ?? []).flatMap((m) => m.people))].sort((a, b) => a.localeCompare(b)) : []), [listing, q.data]);
   // Newest first (the server sends them so; sorted again to be sure). Dates: the time the mail went (or was tried, if it failed).
   const rows = useMemo(() => {
     const t = f.q.trim().toLowerCase();
@@ -65,10 +68,26 @@ export function InhouseMailHistory({ source, projectId, userId, allowResend = tr
         if (f.person && !(m.userIds ?? []).includes(f.person)) return false;
         if (f.status && m.status !== f.status) return false;
         if (f.pay && m.payment?.status !== f.pay) return false;
+        if (f.pname && !m.people.includes(f.pname)) return false;
+        if (listing) return !t || [m.id, m.projectCode ?? "", m.projectName ?? "", m.client ?? "", m.orderNo ?? "", ...m.people, ...m.to, ...m.cc].some((x) => x.toLowerCase().includes(t));
         if (t && ![m.id, ...m.people, ...m.to, ...m.cc, m.subject ?? "", m.status, m.status === "SENT" ? "sent" : "failed"].some((x) => x.toLowerCase().includes(t))) return false;
         return true;
       });
-  }, [q.data, f]);
+  }, [q.data, f, listing]);
+  const listBar = listing && (
+    <div className="grid gap-2 rounded-xl border border-border bg-surface p-3 sm:grid-cols-[1fr_10rem_13rem_auto]">
+      <span className="relative block"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Request ID, project code, client, order no, person, email" className="pl-8" aria-label="Search mails" /></span>
+      <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Mail status">
+        <option value="">All mail status</option><option value="SENT">Sent</option><option value="FAILED">Failed</option>
+      </Select>
+      <Select value={f.pname} onChange={(e) => setF({ ...f, pname: e.target.value })} aria-label="In-house person">
+        <option value="">All persons</option>
+        {personNames.map((n) => <option key={n} value={n}>{n}</option>)}
+      </Select>
+      <Button variant="outline" disabled={!filtered} onClick={() => setF({ q: "", from: "", to: "", person: "", status: "", pay: "", pname: "" })}><X className="mr-1 size-4" aria-hidden />Clear filters</Button>
+    </div>
+  );
   const bar = people && (
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface p-3">
       <label className="min-w-[14rem] flex-1 text-xs font-medium text-muted-foreground">Search
@@ -129,7 +148,7 @@ export function InhouseMailHistory({ source, projectId, userId, allowResend = tr
     onSuccess: (r) => { const n = (r.outcomes.saved ?? 0) + (r.outcomes.confirmed ?? 0); toast(n ? `${n} new reply(s) from Accounts read` : "No new reply from Accounts yet"); },
     onError: (e) => toast(errorMessage(e), "error"),
   });
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const pages = Math.max(1, Math.ceil(rows.length / (listing ? limit : PAGE)));
   const cur = Math.min(page, pages);
   const fullTable = (
     <div className="overflow-hidden rounded-xl border border-border bg-surface">
@@ -164,16 +183,18 @@ export function InhouseMailHistory({ source, projectId, userId, allowResend = tr
     : !q.data.length ? <EmptyState title="No mails yet" description={source === "CMD_APPROVAL" ? "The mail to Accounts after your approval of an in-house allocation shows here." : source === "OVERFLOW_RELEASE" ? "The mail to Accounts after you release an overflow amount shows here." : "The allowance mails to Accounts (CMD approval, balance and overflow release) show here with Accounts' answer."} />
     : full ? fullTable
     : (
-      <div className="max-h-[32rem] overflow-auto rounded-xl border border-border bg-surface">
+      <div className="overflow-hidden rounded-xl border border-border bg-surface">
+      <div className="max-h-[32rem] overflow-auto">
         <table className="w-full min-w-[68rem] text-sm">
           <thead className="sticky top-0 bg-[#f4f7fc] text-left text-xs uppercase text-muted-foreground">
-            <tr><th className="p-3">Request ID</th>{!projectId && <th className="p-3">Project</th>}<th className="p-3">Person</th><th className="p-3 text-right">Amount</th><th className="p-3">To / Cc</th><th className="p-3">Status</th><th className="p-3">Accounts payment</th><th className="p-3">Time</th></tr>
+            <tr>{listing && <th className="w-14 p-3 text-right">S.No</th>}<th className="p-3">Request ID</th>{!projectId && <th className="p-3">Project</th>}<th className="p-3">Person</th><th className="p-3 text-right">Amount</th><th className="p-3">To / Cc</th><th className="p-3">Status</th><th className="p-3">Accounts payment</th><th className="p-3">Time</th></tr>
           </thead>
           <tbody>
-            {rows.map((m) => (
+            {(listing ? rows.slice((cur - 1) * limit, cur * limit) : rows).map((m, i) => (
               <tr key={m.id} className="border-t border-border align-top">
+                {listing && <td className="p-3 text-right tabular-nums text-muted-foreground">{(cur - 1) * limit + i + 1}</td>}
                 <td className="p-3 font-mono text-xs">{m.id}</td>
-                {!projectId && <td className="p-3">{m.projectCode ?? "-"}<div className="text-xs text-muted-foreground">{m.projectName}</div></td>}
+                {!projectId && <td className="p-3">{m.projectCode ?? "-"}<div className="text-xs text-muted-foreground">{m.projectName}</div>{listing && (m.client || m.orderNo) && <div className="text-[11px] text-muted-foreground">{[m.client, m.orderNo].filter(Boolean).join(" · ")}</div>}</td>}
                 <td className="p-3">{m.people.join(", ") || "-"}</td>
                 <td className="p-3 text-right font-semibold tabular-nums">{inr(m.amount)}</td>
                 <td className="max-w-[16rem] p-3 text-xs"><div className="break-words">{m.to.join(", ") || "-"}</div>{m.cc.length > 0 && <div className="break-words text-muted-foreground">Cc: {m.cc.join(", ")}</div>}</td>
@@ -185,14 +206,17 @@ export function InhouseMailHistory({ source, projectId, userId, allowResend = tr
           </tbody>
         </table>
       </div>
+        {listing && <Pagination meta={{ page: cur, limit, total: rows.length, totalPages: pages }} onPage={setPage} onLimit={(l) => { setLimit(l); setPage(1); }} sizes={[10, 25, 50]} numbers noun="records" />}
+      </div>
     );
   return (
     <section className="space-y-2">
       {title && <h2 className="font-semibold text-navy">{title}</h2>}
       {bar}
+      {listBar}
       {!q.isPending && !q.isError && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">{people ? <>{filtered ? `${rows.length} of ${q.data.length}` : q.data.length} mail{(filtered ? rows.length : q.data.length) === 1 ? "" : "s"}</> : null}</p>
+          <p className="text-xs text-muted-foreground">{people || listing ? <>{filtered ? `${rows.length} of ${q.data.length}` : q.data.length} mail{(filtered ? rows.length : q.data.length) === 1 ? "" : "s"}</> : null}</p>
           {/* 2026-12-28: Accounts' replies are read by themselves every few minutes; this reads them now. */}
           {waiting.length > 0 && <Button size="sm" variant="outline" loading={check.isPending} onClick={doCheck}><MailSearch className="mr-1 size-3.5" aria-hidden />Check accounts reply ({waiting.length})</Button>}
         </div>

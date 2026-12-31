@@ -43,7 +43,7 @@ export type PaymentStatus = "AWAITING" | "PAID" | "REJECTED" | "REVIEW" | "MIXED
 export interface PaymentReply { status: string | null; from: string | null; receivedAt: string | null; snippet: string | null; reason: string | null; manual: boolean; at: string | null }
 export interface MailPayment { status: PaymentStatus; reply: PaymentReply | null }
 export interface InhouseMail {
-  id: string; projectId: string; projectCode: string | null; projectName: string | null; people: string[]; userIds?: string[]; subject?: string | null; versions?: number[]; amount: number;
+  id: string; projectId: string; projectCode: string | null; projectName: string | null; client?: string | null; orderNo?: string | null; people: string[]; userIds?: string[]; subject?: string | null; versions?: number[]; amount: number;
   to: string[]; cc: string[]; status: "SENT" | "FAILED"; error: string | null; sentAt: string | null; createdAt: string | null; attempts: number; resentAt: string | null; canResend: boolean;
   source?: InhouseMailSource | null; payment?: MailPayment | null;
 }

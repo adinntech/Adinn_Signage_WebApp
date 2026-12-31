@@ -114,6 +114,15 @@ export function useRefusalFileUrl(refusalId: string, fileId: string, enabled: bo
 export interface VendorMoney {
   vendorId: string; name: string; code: string | null; shops: number; rateMissing: number; allocated: number; normalEligible: number; normalShops: number;
   refusalEligible: number; refusalShops: number; refusalPending: number; refusalDeduction: number; pending: number; pendingShops: number; totalEligible: number; paid: number; payable: number;
+  /** 2026-12-30: true until every shop of the vendor is completed. payable = eligible − paid (0 while locked); requested = mail waiting for Accounts. */
+  locked: boolean; requested: number; requests: VendorPayment[];
+}
+/** One vendor payment release mail to Accounts and their answer (amount in paise). */
+export interface VendorPayment {
+  id: string; requestId: string; kind: "FULL" | "PARTIAL"; amountPaise: number; status: "SENDING" | "SENT" | "FAILED";
+  paymentStatus: "PAID" | "REJECTED" | "REVIEW" | null; open: boolean; to: string[]; cc: string[]; subject: string;
+  sentAt: string | null; createdAt: string | null; sentByName: string | null; error: string | null; attempts: number; paidAt: string | null;
+  reply: { from: string; receivedAt: string | null; snippet: string; reason: string } | null;
 }
 /** Where one vendor shop stands. A rejected recce is REWORK (the shop goes back to the vendor). */
 export type VendorShopStatus = "APPROVED" | "REFUSED" | "REFUSAL_PENDING" | "PENDING_APPROVAL" | "REWORK" | "NOT_STARTED";
@@ -137,8 +146,10 @@ export interface VendorSummary {
   project: { id: string; code: string; name: string; status: string; completed: boolean };
   paymentLocked: boolean;
   paymentNote: string | null;
-  paidSource: "NO_LEDGER";
-  totals: Omit<VendorMoney, "vendorId" | "name" | "code" | "normalShops"> & { vendors: number };
+  paidSource: "NO_LEDGER" | "ACCOUNTS_MAIL";
+  /** Recce Operations only: who the payment mail goes to (In-house Allowance > Mail recipients). null for Head / CMD. */
+  paymentMail: { to: string[]; cc: string[] } | null;
+  totals: Omit<VendorMoney, "vendorId" | "name" | "code" | "normalShops" | "locked" | "requests"> & { vendors: number };
   vendors: VendorMoney[];
   shops: VendorShop[];
   revertedHistory: { id: string; siteId: string; siteCode: string; shopName: string | null; vendorId: string | null; vendorName: string | null; reasonLabel: string; revertedAt: string | null; revertedBy: string | null; revertedRole: string | null; revertReason: string; previousEntitlementPaise: number | null }[];
@@ -166,7 +177,33 @@ export interface VendorProjectRow {
   projectId: string; code: string; name: string; client: string; status: string; completed: boolean; locked: boolean;
   vendors: string[]; shops: number;
   counts: { approved: number; refused: number; pending: number; rework: number; notStarted: number };
-  allocated: number; totalEligible: number; pending: number; refusalDeduction: number; paid: number; payable: number; updatedAt: string | null;
+  allocated: number; totalEligible: number; pending: number; refusalDeduction: number; paid: number; payable: number; requested: number; updatedAt: string | null;
 }
 export const useVendorProjects = (enabled = true) =>
   useQuery({ queryKey: [VENDOR_KEY, "projects"], queryFn: () => api<VendorProjectRow[]>("/cost/vendor-projects"), enabled, refetchInterval: 60_000 });
+
+/* ---------------------------------------------------------------- 2026-12-30: vendor payment release mail (Recce Operations) */
+
+export interface SendVendorPayment { projectId: string; vendorId: string; kind: "FULL" | "PARTIAL"; amountPaise?: number }
+export function useSendVendorPayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: SendVendorPayment) => api<{ requestId: string; amountPaise: number; kind: string }>("/cost/vendor-payments", { method: "POST", body: JSON.stringify(b) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: [VENDOR_KEY] }),
+  });
+}
+export function useResendVendorPayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<{ requestId: string }>(`/cost/vendor-payments/${encodeURIComponent(id)}/resend`, { method: "POST" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: [VENDOR_KEY] }),
+  });
+}
+/** "Check accounts reply": reads the reply mailbox for these request IDs now (the server also reads it every 120 s). */
+export function useCheckVendorPaymentReplies() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (requestIds: string[]) => api<{ checked: number; outcomes: Record<string, number> }>("/mail-replies/check", { method: "POST", body: JSON.stringify({ requestIds }) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: [VENDOR_KEY] }),
+  });
+}
