@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
 import { showMobile } from "@/lib/input-format";
+import { useAuth } from "@/lib/auth";
+import { reviewInbox } from "@/lib/role-routes";
 import { type Workspace, type WsVersion } from "@/lib/api/recceReview";
 import { DECISION, DecisionBadge, OverdueBadge, STAGE_LABEL, STATUS, StatusBadge, fmtDate } from "./common";
 
@@ -15,6 +17,7 @@ import { DECISION, DecisionBadge, OverdueBadge, STAGE_LABEL, STATUS, StatusBadge
  * what they are reviewing without scrolling.
  */
 export function ReviewHeader({ w, cur, version, onVersion, onOpenPhoto }: { w: Workspace; cur: number; version: WsVersion | undefined; onVersion: (n: number) => void; onOpenPhoto: (photoId: string) => void }) {
+  const { user } = useAuth();
   const stage = w.me.stage;
   const inVersion = new Set(version?.photoIds ?? []);
   // The picture of the shop: a front / shop photo of this version when there is one, else its first photo.
@@ -30,7 +33,7 @@ export function ReviewHeader({ w, cur, version, onVersion, onOpenPhoto }: { w: W
   return (
     <header className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Button asChild variant="ghost" size="icon" aria-label="Back to the inbox"><Link href="/recce-review"><ArrowLeft className="size-5" aria-hidden /></Link></Button>
+        <Button asChild variant="ghost" size="icon" aria-label="Back to the inbox"><Link href={reviewInbox(user?.role)}><ArrowLeft className="size-5" aria-hidden /></Link></Button>
         <h1 className="min-w-0 truncate text-xl font-semibold text-primary" title={`${w.project.code}-${w.shop.code}`}>{w.project.code}-{w.shop.code}</h1>
         <StatusBadge status={w.status} />
         {w.overdue && <OverdueBadge />}

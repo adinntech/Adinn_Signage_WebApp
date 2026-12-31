@@ -3,10 +3,11 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Check } from "lucide-react";
+import { Check, FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { errorMessage } from "@/lib/api";
+import { formatNumber } from "@/lib/format";
 import {
   discardImport,
   extractFromFile,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/api/sites";
 import { cn } from "@/lib/utils";
 import { MappingStep, type MappingSettings } from "./mapping-step";
+import { FooterActions, type FooterSlots } from "./footer";
 import { ResultStep } from "./result-step";
 import { ReviewStep } from "./review-step";
 import { UploadStep } from "./upload-step";
@@ -27,23 +29,23 @@ const ZERO: ImportSummary = { valid: 0, warning: 0, error: 0, duplicates: 0, ski
 
 function Stepper({ step }: { step: number }) {
   return (
-    <ol className="mb-5 flex items-center gap-2 text-sm" aria-label="Import progress">
+    <ol className="flex items-center justify-center gap-2 text-sm" aria-label="Import progress">
       {STEPS.map((s, i) => {
         const n = i + 1;
         const done = n < step;
         const cur = n === step;
         return (
-          <li key={s} className="flex flex-1 items-center gap-2" aria-current={cur ? "step" : undefined}>
+          <li key={s} className="flex items-center gap-2" aria-current={cur ? "step" : undefined}>
             <span
               className={cn(
-                "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                done ? "bg-success text-white" : cur ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+                "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                done ? "bg-success text-white" : cur ? "bg-navy text-white" : "bg-muted text-muted-foreground",
               )}
             >
               {done ? <Check className="size-3.5" aria-hidden /> : n}
             </span>
-            <span className={cn("hidden truncate sm:inline", cur ? "font-medium text-foreground" : "text-muted-foreground")}>{s}</span>
-            {n < STEPS.length && <span className="h-px flex-1 bg-border" aria-hidden />}
+            <span className={cn("hidden whitespace-nowrap md:inline", cur ? "font-semibold text-navy" : "text-muted-foreground")}>{s}</span>
+            {n < STEPS.length && <span className="mx-1 h-px w-4 bg-border lg:w-10" aria-hidden />}
           </li>
         );
       })}
@@ -78,6 +80,9 @@ export function ImportWizard({
   const [discarding, setDiscarding] = React.useState(false);
   const [extractError, setExtractError] = React.useState<string | null>(null);
   const started = React.useRef(false);
+  const [left, setLeft] = React.useState<HTMLDivElement | null>(null);
+  const [right, setRight] = React.useState<HTMLDivElement | null>(null);
+  const slots: FooterSlots = { left, right };
 
   React.useEffect(() => {
     if (!fromFile || started.current) return;
@@ -115,6 +120,11 @@ export function ImportWizard({
     setResult(null);
     setSummary(ZERO);
   }
+  /** Back from the column screen to choose another file: the staged one is thrown away. */
+  function backToUpload() {
+    if (upload) void discardImport(projectId, upload.batch._id).catch(() => {});
+    reset();
+  }
 
   const body = (() => {
     if (fromFile && !upload) {
@@ -122,7 +132,7 @@ export function ImportWizard({
         <div role="alert" className="space-y-3 p-6 text-center">
           <p className="text-sm font-medium text-danger">Could not read {fromFile.name}</p>
           <p className="text-sm text-muted-foreground">{extractError}</p>
-          <Button variant="outline" onClick={onClose}>Close</Button>
+          <FooterActions slots={slots} left={<Button variant="outline" onClick={onClose}>Close</Button>} />
         </div>
       ) : (
         <p role="status" className="p-10 text-center text-sm text-muted-foreground">Reading {fromFile.name} from the project…</p>
@@ -131,6 +141,8 @@ export function ImportWizard({
     if (step === 1 || !upload) {
       return (
         <UploadStep
+          slots={slots}
+          onCancel={requestClose}
           projectId={projectId}
           scenario={scenario}
           onScenario={setScenario}
@@ -140,7 +152,7 @@ export function ImportWizard({
               mapping: r.suggestedMapping,
               scenario,
               unit: "ft",
-              policy: "skip",
+              policy: "update",
             });
             setStep(2);
           }}
@@ -150,6 +162,8 @@ export function ImportWizard({
     if (step === 2 && settings) {
       return (
         <MappingStep
+          slots={slots}
+          onBack={fromFile ? requestClose : backToUpload}
           projectId={projectId}
           upload={upload}
           settings={settings}
@@ -166,6 +180,7 @@ export function ImportWizard({
     if (step === 3 && batch && settings) {
       return (
         <ReviewStep
+          slots={slots}
           projectId={projectId}
           batch={batch}
           summary={summary}
@@ -182,24 +197,49 @@ export function ImportWizard({
       );
     }
     if (step === 4 && result) {
-      return <ResultStep batch={result} onView={() => onViewSites(result._id)} onAnother={fromFile ? onClose : reset} />;
+      return <ResultStep slots={slots} batch={result} onView={() => onViewSites(result._id)} onAnother={fromFile ? onClose : reset} />;
     }
     return null;
   })();
+
+  const fileName = result?.fileName ?? upload?.batch.fileName ?? fromFile?.name;
+  const fileNote = upload ? [upload.batch.sheetName, `${formatNumber(upload.batch.totalRows)} rows`].filter(Boolean).join(" · ") : extractError ? "Could not be read" : "Reading…";
 
   return (
     <>
       <Modal
         open
         onOpenChange={(o) => !o && requestClose()}
-        title={fromFile ? `Extract shops from ${fromFile.name}` : "Import sites from Excel"}
-        description={fromFile ? "Columns are matched automatically. Check the mapping, review the rows and confirm the import. You can edit any shop later." : "Upload, map columns, review and import. Nothing is saved until you confirm the import."}
+        title="Import shops"
+        titleClassName="text-xl text-navy"
+        {...(fileName ? {} : { description: "Upload your Excel. Nothing is saved until you confirm the import." })}
+        titleExtra={
+          fileName ? (
+            <div className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-muted/40 py-1.5 pl-2 pr-4">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-success text-white">
+                <FileSpreadsheet className="size-5" aria-hidden />
+              </span>
+              <span className="min-w-0">
+                <span className="block max-w-[50vw] truncate text-sm font-semibold text-navy sm:max-w-md" title={fileName}>{fileName}</span>
+                <span className="block truncate text-xs text-muted-foreground">{fileNote}</span>
+              </span>
+            </div>
+          ) : undefined
+        }
+        // The buttons of the step and the step flow stay at the bottom while the step scrolls.
+        footer={
+          <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <div ref={setLeft} className="flex justify-start" />
+            <Stepper step={step} />
+            <div ref={setRight} className="flex justify-end" />
+          </div>
+        }
         className="h-[94vh] max-w-[96vw] 2xl:max-w-[1600px]"
       >
-        <Stepper step={step} />
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={step}
+            className={step === 2 ? "lg:h-full" : undefined}
             initial={reduce ? false : { opacity: 0, x: 16 }}
             animate={{ opacity: 1, x: 0 }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, x: -16 }}

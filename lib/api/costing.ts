@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { StoredFile } from "./pipeline";
+import type { ZohoPrice } from "./vendors";
 
 export type Channel = "VENDOR" | "IN_HOUSE";
 export type PlanStatus = "DRAFT" | "APPROVAL_PENDING" | "APPROVED" | "REJECTED" | "CONFIRMED" | "ASSIGNED";
@@ -299,7 +300,7 @@ export const useDeleteExpense = (pid: string) => useExpenseMutation(pid, (id: st
 
 /* ------------------------------ smart suggestion ------------------------------ */
 
-export interface SuggestVendor { vendorId: string; name: string; local: boolean; skillMatch: boolean; skills: string[]; perShopRate: number; normalRate?: number; farRate?: number; far?: boolean; farAvailable?: boolean; awayKm?: number | null; total: number; perShop: number; needsApproval: boolean; shopsPerDay?: number | null; days?: number | null; nearKm?: number | null; covers?: boolean; rateSource?: "VENDOR" | "COMPANY"; pendingRate?: number | null; tags?: string[]; registered?: boolean; place?: string | null }
+export interface SuggestVendor { vendorId: string; name: string; local: boolean; skillMatch: boolean; skills: string[]; perShopRate: number; normalRate?: number; farRate?: number; far?: boolean; farAvailable?: boolean; awayKm?: number | null; total: number; perShop: number; needsApproval: boolean; shopsPerDay?: number | null; days?: number | null; nearKm?: number | null; covers?: boolean; rateSource?: "VENDOR" | "COMPANY"; pendingRate?: number | null; tags?: string[]; registered?: boolean; place?: string | null; /** The cost saved in Vendor master. */ cardRate?: number | null; cardFarRate?: number | null }
 export interface SuggestProposal {
   key: string; name: string; district: string; towns: string[]; siteIds: string[]; shops: number; located: number; distanceKm: number; firstKm?: number; routeKm: number;
   /** The Recce engine's day plan: shops per day inside the working window (null when the earlier estimate was used). */
@@ -338,6 +339,18 @@ export function useSplitPreview(pid: string, legKey: string, parts: { userId?: s
   });
 }
 export const usePlanHistory = (pid: string, enabled = true) => useQuery({ queryKey: [...key(pid), "history"], queryFn: () => api<PlanHistoryRow[]>(`/projects/${pid}/cost/history`), enabled: enabled && !!pid });
+/**
+ * Operations changes a vendor's price per shop from the route card. It is the Vendor master cost (every project uses it, and above the company rate
+ * it waits for approval); the server writes who changed it, when and from what into this project's planning history.
+ */
+export function useSetPlanVendorRate(pid: string, vendorId: string, areaName: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { contactId: string; ratePerShop: number | null; farRatePerShop: number | null; skills?: string[] }) =>
+      api<ZohoPrice>(`/projects/${pid}/cost/vendor-rate`, { method: "PUT", body: JSON.stringify({ vendorId, areaName, ratePerShop: v.ratePerShop, farRatePerShop: v.farRatePerShop, ...(v.skills ? { skills: v.skills } : {}) }) }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ["zoho"] }), qc.invalidateQueries({ queryKey: ["vendors"] }), qc.invalidateQueries({ queryKey: [...key(pid), "history"] })]),
+  });
+}
 export interface BasePlace { _id: string; name: string; lat: number; lng: number }
 export const useBases = () => useQuery({ queryKey: ["cost-bases"], queryFn: () => api<BasePlace[]>("/base-locations"), staleTime: 60_000 });
 export const findPlace = (address: string) => api<{ lat: number; lng: number; exact: boolean; quality: string }>("/base-locations/find", { method: "POST", body: JSON.stringify({ address }) });

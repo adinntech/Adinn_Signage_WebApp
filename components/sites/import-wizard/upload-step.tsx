@@ -15,6 +15,7 @@ import {
   type UploadResult,
 } from "@/lib/api/sites";
 import { cn } from "@/lib/utils";
+import { FooterActions, type FooterSlots } from "./footer";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const SCENARIO_HELP: Record<Scenario, string> = {
@@ -34,11 +35,15 @@ export function UploadStep({
   scenario,
   onScenario,
   onUploaded,
+  onCancel,
+  slots,
 }: {
   projectId: string;
   scenario: Scenario;
   onScenario: (s: Scenario) => void;
   onUploaded: (r: UploadResult) => void;
+  onCancel: () => void;
+  slots: FooterSlots;
 }) {
   const toast = useToast();
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -153,14 +158,18 @@ export function UploadStep({
             </button>
           </React.Fragment>
         ))}
-        . To upload a revised sheet, use this same flow and choose &quot;Update existing sites&quot; as the duplicate policy in the next step.
+        . To change shops already imported (for example, to add GST numbers), upload the corrected sheet the same way: matching shops are updated, not added twice.
       </p>
 
-      <div className="flex justify-end">
-        <Button onClick={upload} disabled={!file} loading={uploading}>
-          {uploading ? "Uploading and reading the file..." : "Upload and continue"}
-        </Button>
-      </div>
+      <FooterActions
+        slots={slots}
+        left={<Button variant="outline" onClick={onCancel} disabled={uploading}>Cancel</Button>}
+        right={
+          <Button className="bg-navy hover:bg-navy/90" onClick={upload} disabled={!file} loading={uploading}>
+            {uploading ? "Uploading and reading the file..." : "Upload and continue"}
+          </Button>
+        }
+      />
     </div>
   );
 }

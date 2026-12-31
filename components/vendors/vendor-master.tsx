@@ -2,20 +2,18 @@
 import { showMobile } from "@/lib/input-format";
 
 import { useEffect, useState } from "react";
-import { BadgeIndianRupee, Check, ChevronDown, CloudDownload, MapPin, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { BadgeIndianRupee, Check, ChevronDown, CloudDownload, MapPin, Pencil, Search, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { useDebounced } from "@/hooks/use-debounced";
 import { errorMessage } from "@/lib/api";
-import { downloadZohoVendors, useAddVendorSkill, useCompanyRates, useCostHistory, useSetZohoPrice, useVendorSkills, useZohoDirectory, useStartZohoCitySync, useZohoVendorCities, type ZohoVendorRow } from "@/lib/api/vendors";
+import { downloadZohoVendors, useCostHistory, useSetZohoPrice, useZohoDirectory, useStartZohoCitySync, useZohoVendorCities, type ZohoVendorRow } from "@/lib/api/vendors";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ExportMenu } from "./export-menu";
@@ -23,6 +21,7 @@ import { ZohoToggle } from "./zoho-toggle";
 import { ApprovalTag, RateStatusDialog } from "./rate-status-dialog";
 import { ZohoVendorDrawer } from "./zoho-vendor-drawer";
 import { VendorBankDialog } from "./vendor-bank-dialog";
+import { VendorCostDialog } from "./vendor-cost-dialog";
 
 const money = (n: number | null) => (n == null ? "–" : `₹${n}`);
 
@@ -280,92 +279,5 @@ function WithCost({ canWrite, onView, onEdit, onRemove, onStatus, onBank }: { ca
       </div>
       <Pagination meta={list.data?.meta} onPage={setPage} onLimit={(n) => { setLimit(n); setPage(1); }} />
     </section>
-  );
-}
-
-/** Add or change the cost of one vendor: price per shop, travelling cost, skills (pick from the list or add a new one). */
-function VendorCostDialog({ vendor, onClose }: { vendor: ZohoVendorRow; onClose: () => void }) {
-  const toast = useToast();
-  const save = useSetZohoPrice();
-  const skills = useVendorSkills();
-  const addSkill = useAddVendorSkill();
-  const company = useCompanyRates().data;
-  // Untouched boxes show the vendor's own cost, else the company rate set by the Super Admin.
-  const [typedRate, setRate] = useState<string | null>(vendor.price.ratePerShop != null ? String(vendor.price.ratePerShop) : null);
-  const [typedFar, setFar] = useState<string | null>(vendor.price.farRatePerShop != null ? String(vendor.price.farRatePerShop) : null);
-  const rate = typedRate ?? (company ? String(company.ratePerShop) : "");
-  const far = typedFar ?? (company && vendor.price.ratePerShop == null ? String(company.farRatePerShop) : "");
-  const over = !!company && ((rate.trim() !== "" && Number(rate) > company.ratePerShop) || (far.trim() !== "" && Number(far) > company.farRatePerShop));
-  const [picked, setPicked] = useState<string[]>(vendor.price.skills ?? []);
-  const [newSkill, setNewSkill] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  function submit() {
-    const e: Record<string, string> = {};
-    const r = rate.trim() === "" ? null : Number(rate);
-    const f = far.trim() === "" ? null : Number(far);
-    if (r == null) e.rate = "Enter the price per shop";
-    else if (!(r >= 0)) e.rate = "Enter an amount";
-    if (f != null && !(f >= 0)) e.far = "Enter an amount";
-    else if (r != null && f != null && f < r) e.far = "Travelling cost cannot be lower than the price per shop";
-    setErrors(e);
-    if (Object.keys(e).length) return;
-    save.mutate({ contactId: vendor.zohoContactId, ratePerShop: r, farRatePerShop: f, skills: picked }, { onSuccess: (p) => { toast(p.pending ? `${vendor.name}: ${money(p.pending.ratePerShop)} is above the company rate ${money(p.pending.limitRate)}. Sent for approval; the current cost stays until the reply.` : `${vendor.name}: cost saved`); onClose(); }, onError: (err) => toast(errorMessage(err), "error") });
-  }
-  function createSkill() {
-    const name = newSkill.trim();
-    if (name.length < 2) return setErrors((x) => ({ ...x, skill: "Enter the skill name" }));
-    addSkill.mutate(name, {
-      onSuccess: (s) => { setPicked((p) => (p.includes(s.name) ? p : [...p, s.name])); setNewSkill(""); setErrors((x) => ({ ...x, skill: "" })); },
-      onError: (err) => setErrors((x) => ({ ...x, skill: errorMessage(err) })),
-    });
-  }
-  const toggle = (name: string) => setPicked((p) => (p.includes(name) ? p.filter((x) => x !== name) : [...p, name]));
-  const all = skills.data ?? [];
-
-  return (
-    <Modal
-      persistent
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={vendor.price.ratePerShop != null ? "Edit cost" : "Add cost"}
-      description={`${vendor.vendorNo ? `${vendor.vendorNo} · ` : ""}${vendor.name}`}
-      className="max-w-xl"
-      footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button className="bg-vendor hover:bg-vendor/90" loading={save.isPending} onClick={submit}>{over ? "Send for approval" : "Save cost"}</Button></div>}
-    >
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Price per shop (₹)" htmlFor="c-rate" required error={errors.rate} hint={company ? `Company rate ₹${company.ratePerShop}` : undefined}><Input id="c-rate" format="decimal" maxLength={7} value={rate} onChange={(e) => { setRate(e.target.value); setErrors((x) => ({ ...x, rate: "" })); }} aria-invalid={!!errors.rate} autoFocus /></Field>
-          <Field label="Travelling cost (₹)" htmlFor="c-far" error={errors.far} hint={company ? `Company rate ₹${company.farRatePerShop}. Optional, not lower than the price per shop` : "Optional. Not lower than the price per shop"}><Input id="c-far" format="decimal" maxLength={7} value={far} onChange={(e) => { setFar(e.target.value); setErrors((x) => ({ ...x, far: "" })); }} aria-invalid={!!errors.far} /></Field>
-        </div>
-        {over && company && (
-          <p role="status" className="rounded-lg border border-[#fbd9b5] bg-[#fff4e6] px-3 py-2 text-sm text-[#9a3412]">
-            This is above the company rate (₹{company.ratePerShop} / travelling cost ₹{company.farRatePerShop}). Saving sends an approval email. The current cost stays until the approver replies: APPROVED applies this amount, NOT APPROVED applies the company rate.
-          </p>
-        )}
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-medium text-navy">Skills</legend>
-          {all.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No skills yet. Add the first one below.</p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {all.map((s) => {
-                const on = picked.includes(s.name);
-                return <button key={s._id} type="button" aria-pressed={on} onClick={() => toggle(s.name)} className={cn("rounded-full border px-3 py-1 text-xs font-medium transition-colors", on ? "border-vendor bg-vendor text-white" : "border-border hover:border-vendor/50 hover:bg-[#f6f0ff]")}>{on && <Check className="mr-1 inline size-3" aria-hidden />}{s.name}</button>;
-              })}
-            </div>
-          )}
-          <div className="mt-3 flex items-start gap-2">
-            <div className="min-w-0 flex-1">
-              <label htmlFor="c-skill" className="sr-only">New skill</label>
-              <Input id="c-skill" maxLength={60} value={newSkill} onChange={(e) => { setNewSkill(e.target.value); setErrors((x) => ({ ...x, skill: "" })); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); createSkill(); } }} placeholder="New skill, e.g. Flex printing" aria-invalid={!!errors.skill} />
-              {errors.skill && <p role="alert" className="mt-1 text-xs text-loss">{errors.skill}</p>}
-            </div>
-            <Button type="button" variant="outline" loading={addSkill.isPending} disabled={newSkill.trim().length < 2} onClick={createSkill}><Plus className="size-4" aria-hidden /> Add skill</Button>
-          </div>
-        </fieldset>
-        <button type="submit" className="sr-only" tabIndex={-1}>Save</button>
-      </form>
-    </Modal>
   );
 }

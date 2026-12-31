@@ -24,6 +24,7 @@ import {
   type RowState,
 } from "@/lib/api/sites";
 import { cn } from "@/lib/utils";
+import { FooterActions, type FooterSlots } from "./footer";
 
 const COLS: { key: string; label: string; width: number; align?: "right" }[] = [
   { key: "shopName", label: "Shop", width: 180 },
@@ -51,7 +52,9 @@ function issueFor(row: ImportRow, key: string): CellIssue | undefined {
 }
 
 const STATE_TONE = { VALID: "success", WARNING: "warning", ERROR: "danger" } as const;
-const POLICY_TEXT: Record<DuplicatePolicy, string> = { skip: "skip duplicates", import: "import anyway", update: "update existing" };
+/** The server's notes that say "this is the same shop" (the others are about one cell). */
+const DUPLICATE_CODES = new Set(["DUPLICATE_IN_FILE", "DUPLICATE_EXISTING"]);
+const issueLabel = (field: string) => COLS.find((c) => c.key === field)?.label ?? (field === "size" ? "Size" : field);
 
 export function ReviewStep({
   projectId,
@@ -61,6 +64,7 @@ export function ReviewStep({
   policy,
   onBack,
   onCommitted,
+  slots,
 }: {
   projectId: string;
   batch: ImportBatch;
@@ -69,6 +73,7 @@ export function ReviewStep({
   policy: DuplicatePolicy;
   onBack: () => void;
   onCommitted: (b: ImportBatch) => void;
+  slots: FooterSlots;
 }) {
   const qc = useQueryClient();
   const [state, setState] = React.useState<RowState | "">("");
@@ -112,6 +117,10 @@ export function ReviewStep({
 
   // Estimate: the server decides the final numbers on commit.
   const importable = summary.importable ?? Math.max(0, summary.valid + summary.warning - summary.skipped - (policy === "skip" ? summary.duplicates : 0));
+  const updates = summary.updates ?? 0;
+  const added = Math.max(0, importable - updates);
+  const sameMobile = summary.sameMobile ?? 0;
+  const sameGst = summary.sameGst ?? 0;
 
   async function commit() {
     if (commitLock.current || importable === 0) return;
@@ -136,6 +145,8 @@ export function ReviewStep({
     { key: "WARNING", label: "Warnings", n: summary.warning, tone: "text-warning", filter: true },
     { key: "ERROR", label: "Errors", n: summary.error, tone: "text-danger", filter: true },
     { key: "DUPLICATE", label: "Duplicates", n: summary.duplicates, tone: "", filter: true },
+    { key: "SAME_MOBILE", label: "Same mobile no.", n: sameMobile, tone: "text-warning", filter: true },
+    { key: "SAME_GST", label: "Same GST no.", n: sameGst, tone: "text-warning", filter: true },
     { key: "", label: "Skipped", n: summary.skipped, tone: "", filter: false },
   ];
 
@@ -176,19 +187,26 @@ export function ReviewStep({
         })}
       </div>
 
-      <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm">
-        <strong>Rows with errors are not imported</strong> unless you correct them here (click a cell with the pencil icon to edit it). Rows with warnings are
-        imported. Duplicates follow your selected policy ({POLICY_TEXT[policy]}). After the import, each shop is pinned on the map from its address,
-        and the pin is updated whenever the address is edited in Validate shops.
-      </p>
-
-      <p className="rounded-lg bg-[#eef4ff] px-4 py-3 text-sm text-navy">
-        <strong>{formatNumber(importable)} of {formatNumber(batch.totalRows)} rows will be imported.</strong>{" "}
-        {summary.duplicates > 0 && <>Duplicates (already in this project or repeated in the file, with the same shop, dealer and location): {formatNumber(summary.duplicates)}. </>}
-        {summary.error > 0 && <>Rows with invalid values (for example, an incorrect GST number): {formatNumber(summary.error)}. Correct the red cells to import them. </>}
-        {summary.skipped > 0 && <>Rows you skipped: {formatNumber(summary.skipped)}. </>}
-        All other rows are imported. Select <em>Will import</em> to see which shops are included.
-      </p>
+      <div className="space-y-1.5 rounded-lg bg-[#eef4ff] px-4 py-3 text-sm text-navy">
+        <p>
+          <strong>
+            {formatNumber(importable)} of {formatNumber(batch.totalRows)} rows will be imported
+          </strong>
+          {updates > 0 ? `: ${formatNumber(added)} new, ${formatNumber(updates)} already in this project (updated, not added twice)` : ""}.
+          {summary.error > 0 && <> {formatNumber(summary.error)} red row(s) are left out until you correct them (click a cell with the pencil).</>}
+          {summary.skipped > 0 && <> {formatNumber(summary.skipped)} row(s) you skipped are left out.</>}
+        </p>
+        {(sameMobile > 0 || sameGst > 0) && (
+          <p>
+            {sameMobile > 0 && <>{formatNumber(sameMobile)} row(s) use a mobile number that another shop also has. </>}
+            {sameGst > 0 && <>{formatNumber(sameGst)} row(s) use a GST number that another shop also has. </>}
+            These are only for your information: they are still imported. Select the number above to see them.
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">
+          A duplicate is the same shop name, dealer and area. A GST number is not needed now: add it later and upload the sheet again. After the import each shop is pinned on the map from its address.
+        </p>
+      </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">Bulk:</span>
@@ -196,7 +214,7 @@ export function ReviewStep({
         <Button type="button" size="sm" variant="outline" disabled={summary.error === 0} onClick={() => bulk("ERROR", true)}>Skip all errors ({summary.error})</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => bulk("ALL", true)}>Skip all</Button>
         <Button type="button" size="sm" variant="outline" disabled={summary.skipped === 0} onClick={() => bulk("ALL", false)}>Unskip all ({summary.skipped})</Button>
-        <span className="text-xs text-muted-foreground">A skipped row is not imported. To import a row with an error, correct its cell. A duplicate has the same shop name, dealer and location; a shared mobile number is allowed, and a different GST number, address, dealer or area means a different shop.</span>
+        <span className="text-xs text-muted-foreground">A skipped row is not imported.</span>
       </div>
 
       {error && (
@@ -237,9 +255,9 @@ export function ReviewStep({
                   const td = cn("px-3 py-2.5 align-top", bg);
                   const dupLabel =
                     r.dup?.type === "FILE"
-                      ? `Duplicate of row ${r.dup.ref}`
+                      ? `Repeats row ${r.dup.ref}${policy === "import" ? "" : ": imported once"}`
                       : r.dup?.type === "EXISTING"
-                        ? "Already in project"
+                        ? `Already in project${policy === "update" ? ": will be updated" : ""}`
                         : null;
                   return (
                     <tr key={r._id} className="group border-b border-border">
@@ -279,12 +297,13 @@ export function ReviewStep({
                         <ul className="space-y-0.5">
                           {r.errors?.map((e, i) => (
                             <li key={`e${i}`} className="text-danger">
-                              <span className="font-medium">{e.field}:</span> {e.message}
+                              <span className="font-medium">{issueLabel(e.field)}:</span> {e.message}
                             </li>
                           ))}
                           {r.warnings?.map((w, i) => (
-                            <li key={`w${i}`} className="text-warning">
-                              <span className="font-medium">{w.field}:</span> {w.message}
+                            <li key={`w${i}`} className={w.code && DUPLICATE_CODES.has(w.code) ? "text-muted-foreground" : "text-warning"}>
+                              {!(w.code && DUPLICATE_CODES.has(w.code)) && <span className="font-medium">{issueLabel(w.field)}: </span>}
+                              {w.message}
                             </li>
                           ))}
                         </ul>
@@ -329,19 +348,21 @@ export function ReviewStep({
         {!rowsQ.isError && rows.length > 0 && <Pagination meta={rowsQ.data?.meta} onPage={setPage} />}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="outline" onClick={onBack} disabled={committing}>
-          <ArrowLeft className="size-4" aria-hidden /> Back to mapping
-        </Button>
-        <div className="flex flex-wrap items-center gap-3">
-          {importable === 0 && <span className="text-sm text-muted-foreground">Nothing to import yet. Fix the errors or go back.</span>}
-          <Button onClick={commit} loading={committing} disabled={importable === 0}>
-            {policy === "update" && summary.duplicates > 0
-              ? `Update ${formatNumber(Math.min(summary.duplicates, importable))} existing, add ${formatNumber(Math.max(0, importable - summary.duplicates))} new`
-              : `Import ${formatNumber(importable)} sites`}
+      {importable === 0 && <p className="text-sm text-muted-foreground">Nothing to import yet. Fix the errors or go back.</p>}
+
+      <FooterActions
+        slots={slots}
+        left={
+          <Button variant="outline" onClick={onBack} disabled={committing}>
+            <ArrowLeft className="size-4" aria-hidden /> Back
           </Button>
-        </div>
-      </div>
+        }
+        right={
+          <Button className="bg-navy hover:bg-navy/90" onClick={commit} loading={committing} disabled={importable === 0}>
+            {updates > 0 ? `Update ${formatNumber(updates)} existing, add ${formatNumber(added)} new` : `Import ${formatNumber(importable)} shops`}
+          </Button>
+        }
+      />
     </div>
   );
 }

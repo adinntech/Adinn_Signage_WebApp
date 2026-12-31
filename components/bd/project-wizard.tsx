@@ -105,12 +105,11 @@ const STEP_FIELDS: FieldPath<FormValues>[][] = [
  */
 const WIZARD_PATHS = {
   bd: { form: "/bd/projects/new", dashboard: "/bd/dashboard", view: (id: string) => `/bd/dashboard?view=${id}`, assigned: (id: string) => `/bd/projects/${id}/assigned`, subtitle: "BD / Client Servicing" },
-  cs: { form: "/client-servicing/projects/new", dashboard: "/client-servicing/dashboard", view: (id: string) => `/client-servicing/projects/${id}/assigned`, assigned: (id: string) => `/client-servicing/projects/${id}/assigned`, subtitle: "Client Servicing" },
 };
-type WizardPaths = (typeof WIZARD_PATHS)[keyof typeof WIZARD_PATHS];
+type WizardPaths = (typeof WIZARD_PATHS)["bd"];
 
-export function ProjectWizard({ as = "bd" }: { as?: keyof typeof WIZARD_PATHS }) {
-  const paths = WIZARD_PATHS[as];
+export function ProjectWizard() {
+  const paths = WIZARD_PATHS.bd;
   const editId = useSearchParams().get("edit");
   const [session, setSession] = useState({ n: 0, editId, adopted: null as string | null });
   if (session.editId !== editId) setSession({ n: session.n + (editId && editId === session.adopted ? 0 : 1), editId, adopted: session.adopted });

@@ -31,7 +31,7 @@ export default defineConfig({
       url: "http://localhost:3100/login",
       timeout: 420_000,
       reuseExistingServer: false,
-      env: { NEXT_DIST_DIR: ".next-e2e", NEXT_PUBLIC_API_URL: "http://localhost:4010/api/v1" },
+      env: { NEXT_DIST_DIR: ".next-e2e", NEXT_PUBLIC_API_URL: "http://localhost:4010/api/v1", NEXT_PUBLIC_PRELOADER_MS: "0" },
     },
   ],
 });

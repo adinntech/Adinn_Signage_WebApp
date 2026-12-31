@@ -21,10 +21,24 @@ import { SidebarNav } from "./sidebar-nav";
 const NARROW = "(max-width: 1439px)";
 const subscribeNarrow = (cb: () => void) => { const q = window.matchMedia(NARROW); q.addEventListener("change", cb); return () => q.removeEventListener("change", cb); };
 
-function Brand({ collapsed }: { collapsed?: boolean }) {
+/** With `onToggle` (desktop sidebar) the logo also collapses and expands the sidebar, like the header button. */
+function Brand({ collapsed, onToggle }: { collapsed?: boolean; onToggle?: () => void }) {
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
     <div className={cn("flex h-[72px] shrink-0 items-center border-b border-white/10", collapsed ? "justify-center px-0" : "px-4")}>
-      <AdinnLogo compact={collapsed} />
+      {onToggle ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={label}
+          title={label}
+          className="cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white motion-safe:transition-transform motion-safe:hover:scale-[1.03]"
+        >
+          <AdinnLogo compact={collapsed} />
+        </button>
+      ) : (
+        <AdinnLogo compact={collapsed} />
+      )}
     </div>
   );
 }
@@ -94,7 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           collapsed ? "w-[72px]" : "w-64",
         )}
       >
-        <Brand collapsed={collapsed} />
+        <Brand collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
         <div className="scroll-dark min-h-0 flex-1 overflow-y-auto">
           <SidebarNav scope="desktop" collapsed={collapsed} onExpandRequest={() => setCollapsed(false)} />
         </div>

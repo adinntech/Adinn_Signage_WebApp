@@ -1,0 +1,214 @@
+/*
+ * Start-up screen: a lit sign box turning in 3D over flowing light waves. CSS only (no 3D library), so it is drawn and
+ * moving before the app's JavaScript has loaded. The box is 220 x 124 with a square plan, so half its depth is 110px.
+ * The global reduced-motion rule stops every animation here and leaves the box standing with the logo in front.
+ * A plain stylesheet with a `preloader-` prefix, not a CSS module: next.config.ts runs every *.css file through the
+ * Tailwind loader, which leaves a module's class names empty.
+ */
+.preloader-screen {
+  background: radial-gradient(circle at 50% 44%, #1d4089 0%, #102449 34%, #060e20 100%);
+}
+
+/* No page scrollbar beside the start-up screen. */
+html:has(.preloader-screen) {
+  overflow: hidden;
+}
+
+/* Light waves along the bottom. Each sheet is two screens wide and slides by exactly one, so the loop has no seam. */
+.preloader-wave {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 200%;
+  fill: currentColor;
+  animation: preloader-wave linear infinite;
+}
+.preloader-wave path + path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.preloader-wave path:first-child {
+  opacity: 0.12;
+}
+.preloader-wave-1 {
+  height: 42%;
+  color: #3b82f6;
+  animation-duration: 7s;
+}
+.preloader-wave-2 {
+  height: 34%;
+  color: #ef233c;
+  opacity: 0.55;
+  animation-duration: 9s;
+  animation-delay: -3s;
+  animation-direction: reverse;
+}
+.preloader-wave-3 {
+  height: 26%;
+  color: #93c5fd;
+  animation-duration: 5s;
+  animation-delay: -1.5s;
+}
+
+/* Glow dots drifting up. They start part-way (negative delay), so the screen is alive from the first frame. */
+.preloader-spark {
+  position: absolute;
+  bottom: 10%;
+  border-radius: 50%;
+  background: #bfdbfe;
+  box-shadow: 0 0 10px 3px rgb(96 165 250 / 0.6);
+  opacity: 0;
+  animation: preloader-rise linear infinite;
+}
+
+.preloader-stage {
+  position: relative;
+  width: 220px;
+  height: 124px;
+  perspective: 900px;
+  animation: preloader-enter 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.preloader-tilt,
+.preloader-float,
+.preloader-box {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.preloader-tilt {
+  transform: rotateX(-14deg);
+}
+.preloader-float {
+  animation: preloader-float 2.2s ease-in-out infinite;
+}
+/* Pushed back by half its depth, so the face in front is drawn at its real size and stays sharp. */
+.preloader-box {
+  transform: translateZ(-110px) rotateY(0deg);
+  animation: preloader-turn 4.4s cubic-bezier(0.7, 0, 0.2, 1) infinite;
+}
+
+.preloader-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 6px;
+  backface-visibility: hidden;
+}
+.preloader-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgb(147 197 253 / 0.45) 50%, transparent 65%);
+  transform: translateX(-100%);
+  animation: preloader-shine 2.2s ease-in-out infinite;
+}
+.preloader-front {
+  transform: translateZ(110px);
+}
+.preloader-right {
+  transform: rotateY(90deg) translateZ(110px);
+}
+.preloader-back {
+  transform: rotateY(180deg) translateZ(110px);
+}
+.preloader-left {
+  transform: rotateY(-90deg) translateZ(110px);
+}
+.preloader-blue {
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8 60%, #1e3a8a);
+  box-shadow: inset 0 0 0 2px rgb(191 219 254 / 0.55), inset 0 0 28px rgb(147 197 253 / 0.45);
+}
+.preloader-word {
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-shadow: 0 0 14px rgb(191 219 254 / 0.9);
+}
+.preloader-top {
+  position: absolute;
+  top: -48px;
+  left: 0;
+  width: 220px;
+  height: 220px;
+  border-radius: 6px;
+  background: linear-gradient(160deg, #eef4ff, #7ea8f5 55%, #2f5fc4);
+  transform: rotateX(90deg) translateZ(62px);
+}
+
+/* Glowing floor disc under the box, with the red dot of the logo circling it. */
+.preloader-platform {
+  position: absolute;
+  top: -108px;
+  left: -60px;
+  width: 340px;
+  height: 340px;
+  transform: translateZ(-110px) rotateX(90deg) translateZ(-108px);
+}
+.preloader-platform > span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+.preloader-halo {
+  background: radial-gradient(circle, rgb(96 165 250 / 0.7), rgb(59 130 246 / 0.18) 45%, transparent 70%);
+}
+.preloader-ring {
+  border: 2px solid rgb(147 197 253 / 0.45);
+}
+.preloader-ripple {
+  border: 3px solid #60a5fa;
+  opacity: 0;
+  animation: preloader-ripple 2.2s ease-out infinite;
+}
+.preloader-orbit {
+  animation: preloader-orbit 2.2s linear infinite;
+}
+.preloader-orbit::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ef233c;
+  box-shadow: 0 0 18px 6px rgb(239 35 60 / 0.65);
+}
+
+@keyframes preloader-wave {
+  to { transform: translateX(-50%); }
+}
+@keyframes preloader-rise {
+  0% { opacity: 0; transform: translateY(0); }
+  20% { opacity: 0.85; }
+  100% { opacity: 0; transform: translateY(-60vh); }
+}
+@keyframes preloader-enter {
+  from { opacity: 0; transform: translateY(-40px) scale(0.82); }
+}
+@keyframes preloader-float {
+  50% { transform: translateY(-8px); }
+}
+/* A quarter turn, a short stop to read the face, and on to the next. */
+@keyframes preloader-turn {
+  0%, 10% { transform: translateZ(-110px) rotateY(0deg); }
+  25%, 35% { transform: translateZ(-110px) rotateY(-90deg); }
+  50%, 60% { transform: translateZ(-110px) rotateY(-180deg); }
+  75%, 85% { transform: translateZ(-110px) rotateY(-270deg); }
+  100% { transform: translateZ(-110px) rotateY(-360deg); }
+}
+@keyframes preloader-shine {
+  60%, 100% { transform: translateX(100%); }
+}
+@keyframes preloader-ripple {
+  from { opacity: 0.9; transform: scale(0.45); }
+  to { opacity: 0; transform: scale(1.3); }
+}
+@keyframes preloader-orbit {
+  to { transform: rotate(360deg); }
+}

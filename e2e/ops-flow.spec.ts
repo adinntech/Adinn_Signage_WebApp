@@ -150,7 +150,7 @@ test("Excel/CSV import flags duplicates and bad mobile numbers and only adds the
   ].join("\n");
   await ops.locator('input[type="file"]').setInputFiles({ name: "shops.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   await ops.getByRole("button", { name: "Upload and continue" }).click();
-  await ops.getByRole("button", { name: "Validate" }).click();
+  await ops.getByRole("button", { name: /^Review [\d,]+ rows/ }).click();
   await expect(ops.getByText(/Invalid mobile number "12345"/).first()).toBeVisible();
   await expect(ops.getByText(/Duplicate of row/).first()).toBeVisible();
   await ops.getByRole("button", { name: /^Import \d+ sites/ }).click();

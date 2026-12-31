@@ -1,25 +1,19 @@
 import {
   LayoutDashboard,
   FolderKanban,
-  MapPin,
   ScanSearch,
   Store,
   Wallet,
   MessageSquare,
   AlertTriangle,
   BarChart3,
-  Users,
   Building2,
-  Database,
   Settings,
   ClipboardList,
   ReceiptIndianRupee,
-  FlaskConical,
   Waypoints,
   CloudDownload,
   MessagesSquare,
-  FileCheck2,
-  BadgeCheck,
   Network,
   ClipboardCheck,
   BookUser,
@@ -28,6 +22,7 @@ import {
   BellRing,
   type LucideIcon,
 } from "lucide-react";
+import { ADMIN_ROLES } from "@/lib/role-routes";
 
 export type Permission =
   | "dashboard:view"
@@ -75,22 +70,38 @@ export interface NavItem {
   href?: string;
   permission?: Permission;
   roles?: string[];
+  /** Hidden from the Admin login (Super Admin, Management); other roles still see it. */
+  notAdmin?: boolean;
   children?: NavLeaf[];
 }
 
+/** Settings belongs to the Admin login only. */
+const SETTINGS: NavItem = { label: "Settings", icon: Settings, href: "/settings", roles: ADMIN_ROLES };
+
+/** Vendors and vendor registration: one menu, the same for Admin and Operations. */
+const VENDOR_MASTER: NavItem = {
+  label: "Vendor Master",
+  icon: Store,
+  children: [
+    { label: "Vendors", href: "/vendors/master", permission: "vendors:manage" },
+    { label: "Registration", href: "/vendors/registration", permission: "vendors:manage" },
+    // { label: "KYC", href: "/vendors/kyc", permission: "vendors:manage" },
+    // { label: "Rate Cards", href: "/vendors/rate-cards", permission: "vendors:manage" },
+    // { label: "Performance", href: "/vendors/performance", permission: "vendors:manage" },
+  ],
+};
+
 export const NAV: NavItem[] = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/dashboard", permission: "dashboard:view" },
-  { label: "Lead Management", icon: Waypoints, href: "/leads", permission: "sales:write" },
   { label: "Clients", icon: Building2, href: "/clients", permission: "clients:read" },
   { label: "Order Management", icon: ClipboardList, href: "/orders", permission: "sales:read" },
   { label: "Rate Card Management", icon: ReceiptIndianRupee, href: "/rate-cards", permission: "ratecards:manage" },
   { label: "Projects", icon: FolderKanban, href: "/projects", permission: "projects:read" },
-  { label: "Project Monitoring", icon: Waypoints, href: "/admin/projects", permission: "projects:read", roles: ["SUPER_ADMIN", "MANAGEMENT"] },
-  { label: "Recce Review", icon: ClipboardCheck, href: "/recce-review", roles: ["SUPER_ADMIN", "MANAGEMENT"] },
-  { label: "Sites", icon: MapPin, href: "/sites", permission: "sites:read" },
+  { label: "Project Monitoring", icon: Waypoints, href: "/admin/projects", permission: "projects:read", roles: ADMIN_ROLES },
   {
     label: "Recce",
     icon: ScanSearch,
+    notAdmin: true,
     children: [
       { label: "Requests", href: "/recce/requests", permission: "projects:read" },
       { label: "Planning", href: "/recce/planning", permission: "assignments:manage" },
@@ -101,20 +112,11 @@ export const NAV: NavItem[] = [
       { label: "Client Approval", href: "/recce/client-approval", permission: "verification:manage" },
     ],
   },
-  {
-    label: "Vendor Master",
-    icon: Store,
-    children: [
-      { label: "Vendors", href: "/vendors/master", permission: "vendors:manage" },
-      { label: "Registration", href: "/vendors/registration", permission: "vendors:manage" },
-      // { label: "KYC", href: "/vendors/kyc", permission: "vendors:manage" },
-      // { label: "Rate Cards", href: "/vendors/rate-cards", permission: "vendors:manage" },
-      // { label: "Performance", href: "/vendors/performance", permission: "vendors:manage" },
-    ],
-  },
+  VENDOR_MASTER,
   {
     label: "Finance",
     icon: Wallet,
+    notAdmin: true,
     children: [
       { label: "Vendor Advance", href: "/finance/vendor-advance", permission: "finance:manage" },
       { label: "Expenses", href: "/finance/expenses", permission: "finance:manage" },
@@ -123,21 +125,18 @@ export const NAV: NavItem[] = [
       { label: "PO", href: "/finance/po", permission: "finance:manage" },
     ],
   },
-  { label: "Communication", icon: MessageSquare, href: "/communication", permission: "communications:read" },
+  { label: "Communication", icon: MessageSquare, href: "/communication", permission: "communications:read", notAdmin: true },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
-  { label: "Issues / Rework", icon: AlertTriangle, href: "/issues" },
+  { label: "Issues / Rework", icon: AlertTriangle, href: "/issues", notAdmin: true },
   { label: "Reports & Analytics", icon: BarChart3, href: "/reports", permission: "reports:read" },
-  { label: "Users & Roles", icon: Users, href: "/users", permission: "users:manage" },
-  { label: "Master Data", icon: Database, href: "/master-data", permission: "users:manage" },
   { label: "Import from Zoho", icon: CloudDownload, href: "/admin/zoho-import", permission: "zoho:sync" },
   { label: "Cost Rates", icon: ReceiptIndianRupee, href: "/admin/cost-rates", permission: "finance:manage" },
   { label: "Mail Contacts", icon: BookUser, href: "/admin/mail-contacts", permission: "mail:manage" },
-  { label: "Reply Test Lab", icon: FlaskConical, href: "/admin/reply-test-lab", permission: "mail:manage" },
   { label: "Media Catalog", icon: Boxes, href: "/admin/media-catalog", permission: "catalog:manage" },
   { label: "In-house Amount Approval", icon: ShieldCheck, href: "/admin/inhouse-approval", permission: "inhouse:policy" },
   { label: "In-house Allowance", icon: ReceiptIndianRupee, href: "/inhouse-allowance" },
   { label: "Recce Price Management", icon: ReceiptIndianRupee, href: "/recce-cost" },
-  { label: "Settings", icon: Settings, href: "/settings" },
+  SETTINGS,
 ];
 
 export function filterNav(can: (p?: string) => boolean, source: NavItem[] = NAV): NavItem[] {
@@ -203,29 +202,18 @@ export const ROLE_NAV: Record<string, NavItem[]> = {
     { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
     { label: "Approvals", icon: ScanSearch, href: "/bd/approvals", permission: "projects:read" },
     { label: "Reports", icon: BarChart3, href: "/reports", permission: "reports:read" },
-    { label: "Settings", icon: Settings, href: "/settings" },
   ],
 };
 
 // Client Servicing (active flow): Create Project (the Lead Management screens at /create-project) and Rate Card
 // Creation (rate cards without an order, priced from the master rates; master rates stay with Rate Card Management).
-// My Orders (/orders) and Settings stay implemented, not listed; to show them again add
-// { label: "My Orders", icon: ClipboardList, href: "/orders", permission: "sales:read" } and
-// { label: "Settings", icon: Settings, href: "/settings" } back here.
 ROLE_NAV.CLIENT_SERVICING = [
   { label: "Create Project", icon: FolderKanban, href: "/create-project", permission: "sales:read" },
-  { label: "Create Project1", icon: FolderKanban, href: "/client-servicing/projects/new", permission: "sales:read" },
   { label: "Rate Card Creation", icon: ReceiptIndianRupee, href: "/rate-card-creation", permission: "ratecards:create" },
   // Hidden 2026-12-22 (not used; page still exists): { label: "Project Approval", icon: BadgeCheck, href: "/project-approval", permission: "recce:review-cs" },
   { label: "Recce Tracking", icon: Network, href: "/recce-tracking", permission: "recce:review-cs" },
-    { label: "Dashboard", icon: LayoutDashboard, href: "/client-servicing/dashboard", permission: "sales:read" },
-  { label: "My Orders", icon: ClipboardList, href: "/orders", permission: "sales:read" },
   { label: "Client Finder", icon: Building2, href: "/client-servicing/clients", permission: "clients:read" },
-  { label: "Code Requests", icon: FileCheck2, href: "/client-servicing/codes", permission: "sales:read" },
-  { label: "Code Confirmation", icon: BadgeCheck, href: "/client-servicing/confirmations", permission: "sales:read" },
-  { label: "Recce Review", icon: ClipboardCheck, href: "/recce-review", permission: "recce:review-cs" },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
-  { label: "Settings", icon: Settings, href: "/settings" },
 ];
 
 // BOM Studio: the real app runs on its own server. The CRM keeps only the three BOM logins; their one menu item is a launcher that opens BOM Studio already signed in.
@@ -237,7 +225,8 @@ ROLE_NAV.BOM_INVENTORY = [BOM_LAUNCH];
 export function navFor(role: string | undefined, can: (p?: string) => boolean): NavItem[] {
   const own = role ? ROLE_NAV[role] : undefined;
   const items = own ? filterNav(can, own) : filterNav(can);
-  return items.filter((i) => !i.roles || (!!role && i.roles.includes(role)));
+  const admin = !!role && ADMIN_ROLES.includes(role);
+  return items.filter((i) => (!i.roles || (!!role && i.roles.includes(role))) && !(i.notAdmin && admin));
 }
 
 const OPERATIONS_NAV: NavItem[] = [
@@ -251,12 +240,10 @@ const OPERATIONS_NAV: NavItem[] = [
   // { label: "Cost Comparison", icon: BarChart3, href: "/operations/cost", permission: "sites:read" },
   // { label: "Shop Allocation", icon: MapPin, href: "/operations/allocation", permission: "sites:read" },
   // { label: "Movement", icon: Route, href: "/operations/movement", permission: "sites:read" },
-  { label: "Vendors", icon: Store, href: "/operations/vendors", permission: "vendors:manage" },
+  VENDOR_MASTER,
   { label: "Recce Review", icon: ClipboardCheck, href: "/recce-review", permission: "verification:manage" },
   { label: "In-house Allowance", icon: ReceiptIndianRupee, href: "/inhouse-allowance", permission: "verification:manage" },
-  { label: "Approvals", icon: AlertTriangle, href: "/operations/approvals", permission: "verification:manage" },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
-  { label: "Settings", icon: Settings, href: "/settings" },
 ];
 ROLE_NAV.OPERATIONS = OPERATIONS_NAV;
 ROLE_NAV.RECCE_COORDINATOR = OPERATIONS_NAV;
@@ -271,7 +258,6 @@ ROLE_NAV.OPERATION_HEAD = [
   // Recce bills (2026-12-15): Operations -> Operation Head -> CMD; CMD approval settles.
   { label: "Recce Bills", icon: ReceiptIndianRupee, href: "/operation-head/recce-bills", permission: "inhouse:approve-head" },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
-  { label: "Settings", icon: Settings, href: "/settings" },
 ];
 ROLE_NAV.CMD = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/cmd/dashboard", permission: "inhouse:approve-cmd" },
@@ -279,5 +265,4 @@ ROLE_NAV.CMD = [
   { label: "Project Tracking", icon: FolderKanban, href: "/cmd/project-tracking", permission: "inhouse:approve-cmd" },
   { label: "Recce Bills", icon: ReceiptIndianRupee, href: "/cmd/recce-bills", permission: "inhouse:approve-cmd" },
   { label: "Adinn Connect", icon: MessagesSquare, href: "/connect", permission: "connect:use" },
-  { label: "Settings", icon: Settings, href: "/settings" },
 ];

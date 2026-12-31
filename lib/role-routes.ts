@@ -2,6 +2,9 @@
  * Role-scoped areas of the web CRM. The backend is authoritative (it returns `user.home` and enforces
  * permissions on every API call); this only keeps users out of other roles' pages in the UI.
  */
+/** The roles behind the Admin login card. */
+export const ADMIN_ROLES = ["SUPER_ADMIN", "MANAGEMENT"];
+
 export const ROLE_AREAS: { prefix: string; label: string; roles: string[] }[] = [
   { prefix: "/bd", label: "BD / Client Servicing", roles: ["BD", "SUPER_ADMIN"] },
   // Client Servicing keeps /leads only to be redirected to /create-project (old links).
@@ -22,11 +25,42 @@ export const ROLE_AREAS: { prefix: string; label: string; roles: string[] }[] = 
   { prefix: "/operation-head", label: "Operation Head", roles: ["OPERATION_HEAD", "SUPER_ADMIN"] },
   { prefix: "/cmd", label: "CMD", roles: ["CMD", "SUPER_ADMIN"] },
   { prefix: "/bom", label: "BOM Studio", roles: ["BOM_ADMIN", "BOM_OPERATIONS", "BOM_INVENTORY", "SUPER_ADMIN"] },
+  { prefix: "/settings", label: "Settings", roles: ADMIN_ROLES },
 ];
+
+/**
+ * Sections taken out of the app (2026-12-31). `roles` says who it is closed for; no roles = the page was deleted, closed
+ * for all. `pageOnly` closes the list page only: one record under it (opened from a notification) still works.
+ */
+const CLOSED: { path: string; roles?: string[]; pageOnly?: boolean }[] = [
+  // Deleted pages.
+  { path: "/client-servicing/dashboard" },
+  { path: "/client-servicing/codes" },
+  { path: "/client-servicing/confirmations" },
+  { path: "/client-servicing/projects" },
+  { path: "/client-servicing/recce-assignment" },
+  { path: "/sites" },
+  { path: "/admin/reply-test-lab" },
+  { path: "/operations/approvals" }, // was only an "Upcoming module" placeholder
+  // Client Servicing reviews in Recce Tracking; Admin has no review inbox.
+  { path: "/recce-review", roles: ["CLIENT_SERVICING", ...ADMIN_ROLES], pageOnly: true },
+  // Removed from the Admin login; the roles that use these keep them.
+  { path: "/leads", roles: ADMIN_ROLES },
+  { path: "/recce", roles: ADMIN_ROLES },
+  { path: "/finance", roles: ADMIN_ROLES },
+  { path: "/communication", roles: ADMIN_ROLES },
+  { path: "/issues", roles: ADMIN_ROLES },
+  { path: "/users", roles: ADMIN_ROLES },
+  { path: "/master-data", roles: ADMIN_ROLES },
+];
+
+/** Where "Back" from one recce review goes: the inbox, or the login's own list when it has no inbox. */
+export const reviewInbox = (role?: string) => (role === "CLIENT_SERVICING" ? "/recce-tracking" : role && ADMIN_ROLES.includes(role) ? "/admin/projects" : "/recce-review");
 
 const inArea = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(prefix + "/");
 
 export function canAccessPath(role: string, pathname: string): boolean {
+  if (CLOSED.some((c) => (c.pageOnly ? pathname === c.path : inArea(pathname, c.path)) && (!c.roles || c.roles.includes(role)))) return false;
   const area = ROLE_AREAS.find((a) => inArea(pathname, a.prefix));
   return !area || area.roles.includes(role);
 }

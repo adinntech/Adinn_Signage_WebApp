@@ -308,6 +308,11 @@ export interface ImportSummary {
   skipped: number;
   /** Rows the commit will really bring in (not an error, not skipped, not a duplicate under the skip policy). */
   importable?: number;
+  /** Rows that share a mobile / GST number with another shop. Information only: they are still imported. */
+  sameMobile?: number;
+  sameGst?: number;
+  /** Rows that update a shop already in the project; the other importable rows are new. */
+  updates?: number;
 }
 export interface ImportBatch {
   _id: string;
@@ -348,7 +353,7 @@ export interface ImportRow {
   /** What was changed in the review step, oldest first. */
   edits?: { field: string; from: string; to: string; at: string }[];
 }
-export type RowState = "VALID" | "WARNING" | "ERROR" | "DUPLICATE" | "IMPORT";
+export type RowState = "VALID" | "WARNING" | "ERROR" | "DUPLICATE" | "IMPORT" | "SAME_MOBILE" | "SAME_GST";
 
 export function uploadImport(pid: string, file: File): Promise<UploadResult> {
   const fd = new FormData();

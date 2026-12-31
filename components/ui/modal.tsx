@@ -20,6 +20,7 @@ export function Modal({
   dismissible = true,
   persistent,
   headerAction,
+  titleExtra,
   side = "right",
   icon,
   locked,
@@ -32,6 +33,8 @@ export function Modal({
   side?: "left" | "right";
   /** A button beside the close icon (for example "History"). */
   headerAction?: React.ReactNode;
+  /** Shown beside the title (for example the chosen file). */
+  titleExtra?: React.ReactNode;
   open: boolean;
   onOpenChange: (o: boolean) => void;
   title: string;
@@ -92,6 +95,7 @@ export function Modal({
                         {description ?? title}
                       </Dialog.Description>
                     </div>
+                    {titleExtra}
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       {headerAction}

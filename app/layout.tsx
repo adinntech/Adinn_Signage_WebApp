@@ -4,7 +4,7 @@ import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: "Adinn Signage CRM",
-  description: "Digitize. Track. Approve. Execute.",
+  description: "Adinn signage project management.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
