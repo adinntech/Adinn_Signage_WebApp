@@ -227,7 +227,7 @@ export function SitesToolbar({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
             <DropdownMenuLabel className="text-xs text-muted-foreground">Site ID and Shop are always shown</DropdownMenuLabel>
-            {SITE_COLUMNS.filter((c) => c.key !== "siteCode" && c.key !== "shopName").map((c) => (
+            {SITE_COLUMNS.filter((c) => c.key !== "siteCode" && c.key !== "shopName" && c.key !== "suggestedMedia").map((c) => (
               <DropdownMenuItem
                 key={c.key}
                 onSelect={(e) => {

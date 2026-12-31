@@ -3,6 +3,7 @@ import { api, apiBlob, apiPage, saveBlob } from "@/lib/api";
 import type { Client, ClientContact, ClientType } from "./clients";
 import { qs } from "./common";
 import type { FileRef } from "./files";
+import type { SuggestedMedia } from "./ratecards";
 
 export const ORDER_STAGES = ["NEW_ORDER", "COMPANY_PROFILE", "RATE_CARD", "CLIENT_APPROVAL"] as const;
 export type OrderStage = (typeof ORDER_STAGES)[number];
@@ -535,9 +536,11 @@ export interface HandoverShop {
   attachments?: FileRef[];
   updatedAt?: string;
   updatedByName?: string | null;
+  /** 2026-12-31: Suggested Media Types picked by Client Servicing. */
+  suggestedMedia?: SuggestedMedia[];
 }
 /** Text values of a shop row as typed in the table (the server checks and cleans them). */
-export type ShopRowInput = Partial<Record<"shopName" | "dealerName" | "location" | "district" | "address1" | "address2" | "address3" | "pincode" | "mobile" | "mobileAlt" | "gstin" | "contactPerson" | "width" | "height" | "unit" | "boardType" | "quantity" | "remarks" | "clientSiteCode", string>> & { extra?: Record<string, string>; cells?: Record<string, string> };
+export type ShopRowInput = Partial<Record<"shopName" | "dealerName" | "location" | "district" | "address1" | "address2" | "address3" | "pincode" | "mobile" | "mobileAlt" | "gstin" | "contactPerson" | "width" | "height" | "unit" | "boardType" | "quantity" | "remarks" | "clientSiteCode", string>> & { extra?: Record<string, string>; cells?: Record<string, string>; /** Master media rate row ids. */ suggestedMedia?: string[] };
 export interface ShopLog {
   _id: string;
   rowId?: string | null;

@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Camera, Columns3, FileSpreadsheet, FileText, History, ImagePlus, Loader2, Pencil, Plus, RotateCcw, Ruler, Store, Trash2, Upload, X } from "lucide-react";
 import { FileRefPreview, type PreviewTarget } from "@/components/upload/file-ref-preview";
 import { ShopVersionsDialog } from "./shop-versions";
+import { SuggestedMediaBadges, SuggestedMediaPicker } from "@/components/workflow/suggested-media";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -82,6 +83,21 @@ type FormValues = Partial<Record<Field, string>>;
 const toForm = (r?: HandoverShop): FormValues => Object.fromEntries([...BASE_FIELDS, ...SIZE_FIELDS].map((f) => [f, text(r?.[f])])) as FormValues;
 /** Mapping step targets: the shop fields, a combined Size column, or keep as an extra column / skip. */
 const TARGET_LABELS: Record<string, string> = { ...LABELS, size: "Size (W × H)", extra: "—" };
+/** 2026-12-31: saved Suggested Media Types of a row as the picker value (master rate item ids). */
+const mediaIds = (r?: HandoverShop | null) => (r?.suggestedMedia ?? []).map((m) => m.rateItem).filter((x): x is string => !!x);
+/** Sticky right columns of the shop table (Modified + Actions stay visible while scrolling sideways). */
+const ACTIONS_W = "w-[136px] min-w-[136px]";
+const MODIFIED_W = "w-[176px] min-w-[176px]";
+const STICKY_ACTIONS = "sticky right-0";
+const STICKY_MODIFIED = "sticky right-[136px] shadow-[-8px_0_8px_-8px_rgba(16,36,73,0.35)]";
+
+function MediaField({ id, value, onChange, saved }: { id: string; value: string[]; onChange: (v: string[]) => void; saved?: HandoverShop["suggestedMedia"] }) {
+  return (
+    <Field label="Suggested Media Types" htmlFor={id} hint="Optional. Media / side from the master rate card; the recce person sees them as suggestions.">
+      <SuggestedMediaPicker id={id} value={value} onChange={onChange} saved={saved} />
+    </Field>
+  );
+}
 
 /** Add / edit one shop row. The server checks it with the site import rules and returns its state and issues. */
 function RowDialog({ orderId, measurement, row, open, onClose }: { orderId: string; measurement: boolean; row: HandoverShop | null; open: boolean; onClose: () => void }) {
@@ -91,6 +107,7 @@ function RowDialog({ orderId, measurement, row, open, onClose }: { orderId: stri
   const [values, setValues] = useState<FormValues>(() => toForm(row ?? undefined));
   // Extra (unmapped Excel) columns of the row, editable as name + value pairs.
   const [extra, setExtra] = useState<{ key: string; value: string }[]>(() => Object.entries(row?.extra ?? {}).map(([key, value]) => ({ key, value })));
+  const [media, setMedia] = useState<string[]>(() => mediaIds(row));
   const fields = measurement ? [...BASE_FIELDS.slice(0, 12), ...SIZE_FIELDS, ...BASE_FIELDS.slice(12)] : BASE_FIELDS;
   const busy = add.isPending || update.isPending;
 
@@ -101,6 +118,7 @@ function RowDialog({ orderId, measurement, row, open, onClose }: { orderId: stri
     const body: ShopRowInput = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, (v ?? "").trim()]));
     if (!measurement) for (const f of SIZE_FIELDS) delete body[f];
     body.extra = Object.fromEntries(extra.filter((x) => x.key.trim() && x.value.trim()).map((x) => [x.key.trim(), x.value.trim()]));
+    body.suggestedMedia = media;
     try {
       const r = row ? await update.mutateAsync({ rowId: row.rowId, body }) : await add.mutateAsync(body);
       toast(r.state === "ERROR" ? `Saved with errors: ${r.issues.join("; ")}` : row ? "Shop updated" : "Shop added", r.state === "ERROR" ? "warning" : "success");
@@ -141,6 +159,7 @@ function RowDialog({ orderId, measurement, row, open, onClose }: { orderId: stri
             </Field>
           ))}
         </div>
+        <MediaField id="shop-media" value={media} onChange={setMedia} saved={row?.suggestedMedia} />
         <fieldset className="space-y-2 rounded-lg border border-border p-3">
           <legend className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             <Columns3 className="size-3.5" aria-hidden /> Extra columns
@@ -187,12 +206,13 @@ function ColumnRowDialog({ orderId, columns, measurement, row, onClose }: { orde
   const [cells, setCells] = useState<Record<string, string>>(() => ({ ...(row?.cells ?? {}) }));
   const appSize = measurement && !columns.some((c) => c.field && SIZE_TARGETS.includes(c.field));
   const [size, setSize] = useState({ width: text(row?.width), height: text(row?.height), unit: text(row?.unit) });
+  const [media, setMedia] = useState<string[]>(() => mediaIds(row));
   const busy = add.isPending || update.isPending;
 
   const save = async () => {
     const filled = Object.fromEntries(columns.map((c) => [c.id, cells[c.id] ?? ""]).filter(([, v]) => v.trim() !== ""));
     if (!Object.keys(filled).length && !(appSize && (size.width || size.height))) return toast("Fill at least one cell", "error");
-    const body: ShopRowInput = { cells: filled, ...(appSize ? { width: size.width.trim(), height: size.height.trim(), unit: size.unit.trim() } : {}) };
+    const body: ShopRowInput = { cells: filled, suggestedMedia: media, ...(appSize ? { width: size.width.trim(), height: size.height.trim(), unit: size.unit.trim() } : {}) };
     try {
       const r = row ? await update.mutateAsync({ rowId: row.rowId, body }) : await add.mutateAsync(body);
       toast(r.state === "ERROR" ? `Saved with errors: ${r.issues.join("; ")}` : row ? "Row updated" : "Row added", r.state === "ERROR" ? "warning" : "success");
@@ -247,6 +267,7 @@ function ColumnRowDialog({ orderId, columns, measurement, row, onClose }: { orde
             ))}
           </fieldset>
         )}
+        <MediaField id="row-media" value={media} onChange={setMedia} saved={row?.suggestedMedia} />
         <div className="sticky bottom-0 -mx-1 flex justify-end gap-2 border-t border-border bg-surface/95 px-1 py-3 backdrop-blur">
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             Cancel
@@ -344,7 +365,7 @@ function ImagesDialog({ orderId, source, row, editable, canAdd, onClose }: { ord
 /** Row (or table) history: who changed what, with the old and new values. */
 function HistoryDialog({ orderId, row, onClose }: { orderId: string; row: HandoverShop | null; onClose: () => void }) {
   const q = useShopHistory(orderId, row?.rowId);
-  const fieldName = (k: string) => (k.startsWith("extra:") ? `${k.slice(6)} (extra)` : (LABELS[k as Field] ?? k));
+  const fieldName = (k: string) => (k === "suggestedMedia" ? "Suggested Media Types" : k.startsWith("extra:") ? `${k.slice(6)} (extra)` : (LABELS[k as Field] ?? k));
   // Extra columns are stored nested ({ extra: { Beat: "North" } }); shown as their own lines.
   const flat = (v?: Record<string, unknown>) => {
     const { extra, ...rest } = v ?? {};
@@ -869,9 +890,10 @@ export function ShopTable({
                         <FileSpreadsheet className="size-3.5" aria-hidden /> Uploaded Excel columns ({cols.length})
                       </span>
                     </th>
-                    <th colSpan={(showSize ? 1 : 0) + (measurement ? 1 : 0) + 2} className="border-l-2 border-brand/30 bg-brand-soft/60 px-3 py-1.5 text-brand">
+                    <th colSpan={(showSize ? 1 : 0) + (measurement ? 1 : 0) + 1} className="border-l-2 border-brand/30 bg-brand-soft/60 px-3 py-1.5 text-brand">
                       App
                     </th>
+                    <th colSpan={2} className={cn(STICKY_ACTIONS, "z-20 bg-[#e3ebfb] px-3 py-1.5 text-brand shadow-[-8px_0_8px_-8px_rgba(16,36,73,0.35)]")} />
                   </tr>
                 )}
                 <tr className={cols ? undefined : "uppercase tracking-wide"}>
@@ -893,13 +915,14 @@ export function ShopTable({
                   {showSize && <th className={cn("px-3 py-2.5", cols && "border-l-2 border-brand/30 bg-brand-soft/40")}>Size</th>}
                   {!cols && hasExtra && <th className="px-3 py-2.5">Other Columns</th>}
                   {measurement && <th className={cn("px-3 py-2.5", cols && !showSize && "border-l-2 border-brand/30", cols && "bg-brand-soft/40")}>Images</th>}
-                  <th className={cn("px-3 py-2.5", cols && !showSize && !measurement && "border-l-2 border-brand/30", cols && "bg-brand-soft/40")}>Modified</th>
-                  <th className={cn("px-3 py-2.5 text-right", cols && "bg-brand-soft/40")}>Actions</th>
+                  <th className={cn("min-w-[200px] px-3 py-2.5", cols && !showSize && !measurement && "border-l-2 border-brand/30", cols && "bg-brand-soft/40")}>Suggested Media Types</th>
+                  <th className={cn(STICKY_MODIFIED, MODIFIED_W, "z-20 px-3 py-2.5", cols ? "bg-[#e9effc]" : "bg-muted")}>Modified</th>
+                  <th className={cn(STICKY_ACTIONS, ACTIONS_W, "z-20 px-3 py-2.5 text-right", cols ? "bg-[#e9effc]" : "bg-muted")}>Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {rows.data.data.map((r) => (
-                  <tr key={r.rowId} className="align-top hover:bg-muted/40">
+                  <tr key={r.rowId} className="group align-top hover:bg-muted/40">
                     <td className="px-3 py-2.5 tabular-nums text-muted-foreground">{r.rowNumber}</td>
                     {cols ? (
                       cols.map((c) => (
@@ -943,11 +966,14 @@ export function ShopTable({
                         </Button>
                       </td>
                     )}
-                    <td className={cn("whitespace-nowrap px-3 py-2.5 text-xs text-muted-foreground", cols && !showSize && !measurement && "border-l-2 border-brand/30")}>
-                      {r.updatedAt ? formatDateTimeIST(r.updatedAt) : "-"}
-                      {r.updatedByName && <p>{r.updatedByName}</p>}
+                    <td className={cn("min-w-[200px] max-w-[280px] px-3 py-2.5", cols && !showSize && !measurement && "border-l-2 border-brand/30")}>
+                      <SuggestedMediaBadges items={r.suggestedMedia} />
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className={cn(STICKY_MODIFIED, MODIFIED_W, "z-10 whitespace-nowrap bg-surface px-3 py-2.5 text-xs text-muted-foreground group-hover:bg-[#f6f8fb]")}>
+                      {r.updatedAt ? formatDateTimeIST(r.updatedAt) : "-"}
+                      {r.updatedByName && <p className="truncate">{r.updatedByName}</p>}
+                    </td>
+                    <td className={cn(STICKY_ACTIONS, ACTIONS_W, "z-10 bg-surface px-3 py-2.5 group-hover:bg-[#f6f8fb]")}>
                       <div className="flex justify-end gap-1">
                         {rowEditable(r) && (
                           <Button variant="ghost" size="sm" onClick={() => setEditing(r)} aria-label={`Edit row ${r.rowNumber}`} title="Edit">

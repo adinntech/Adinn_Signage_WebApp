@@ -16,6 +16,7 @@ import { useDebounced } from "@/hooks/use-debounced";
 import { errorMessage, fieldErrorsOf } from "@/lib/api";
 import { useAllocationShops, useAssign, useGeocodeSite, useInhouseLogins, useSetCoords, type AllocShop, type AllocationOverview } from "@/lib/api/allocation";
 import { useActiveVendors } from "@/lib/api/vendors";
+import { SuggestedMediaBadges } from "@/components/workflow/suggested-media";
 import { cn } from "@/lib/utils";
 
 const nameOf = (s: AllocShop) => s.shopName || s.dealerName || s.siteCode;
@@ -100,11 +101,11 @@ export function AllocationShops({ projectId, overview, canEdit }: { projectId: s
           ) : rows.length === 0 ? (
             <EmptyState title="No shops here" description="Change the filters, or add shops in the project first." />
           ) : (
-            <table className="w-full min-w-[820px] text-sm">
+            <table className="w-full min-w-[1020px] text-sm">
               <thead className="sticky top-0 z-10 bg-[#eef4ff] text-left text-xs uppercase tracking-wide text-navy">
                 <tr>
                   {canEdit && <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label="Select all on this page" checked={allOnPage} onChange={() => setPicked((s) => { const n = new Set(s); rows.forEach((r) => (allOnPage ? n.delete(r._id) : n.add(r._id))); return n; })} /></th>}
-                  <th className="px-3 py-2.5">Shop</th><th className="px-3 py-2.5">Area / district</th><th className="px-3 py-2.5 text-right">Distance</th><th className="px-3 py-2.5">Map</th><th className="px-3 py-2.5">Allocated to</th>
+                  <th className="px-3 py-2.5">Shop</th><th className="px-3 py-2.5">Suggested media</th><th className="px-3 py-2.5">Area / district</th><th className="px-3 py-2.5 text-right">Distance</th><th className="px-3 py-2.5">Map</th><th className="px-3 py-2.5">Allocated to</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -112,6 +113,7 @@ export function AllocationShops({ projectId, overview, canEdit }: { projectId: s
                   <tr key={s._id} className={cn("hover:bg-[#f4f8ff]", picked.has(s._id) && "bg-[#eef4ff]")}>
                     {canEdit && <td className="px-3 py-2"><input type="checkbox" aria-label={`Select ${nameOf(s)}`} checked={picked.has(s._id)} onChange={() => toggle(s._id)} /></td>}
                     <td className="px-3 py-2 font-medium text-navy">{nameOf(s)}<span className="block text-xs font-normal text-muted-foreground">{s.siteCode}{s.mobile ? ` · ${showMobile(s.mobile)}` : ""}</span></td>
+                    <td className="max-w-[240px] px-3 py-2"><SuggestedMediaBadges items={s.suggestedMedia} /></td>
                     <td className="px-3 py-2">{s.location ?? "-"}<span className="block text-xs text-muted-foreground">{s.district ?? ""}</span></td>
                     <td className="px-3 py-2 text-right tabular-nums">{s.distanceKm != null ? `${s.distanceKm} km` : <span className="text-xs text-muted-foreground">–</span>}</td>
                     <td className="px-3 py-2">

@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { EditableCell, type CellIssue } from "@/components/sites/editable-cell";
 import { EDITABLE } from "@/components/sites/site-utils";
 import { Badge } from "@/components/ui/badge";
+import { SuggestedMediaBadges } from "@/components/workflow/suggested-media";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { ErrorState, RowsSkeleton } from "@/components/ui/states";
@@ -139,7 +140,7 @@ export function ReviewStep({
     { key: "", label: "Skipped", n: summary.skipped, tone: "", filter: false },
   ];
 
-  const total = 64 + 70 + COLS.reduce((n, c) => n + c.width, 0) + 280 + 90;
+  const total = 64 + 70 + COLS.reduce((n, c) => n + c.width, 0) + 220 + 280 + 90;
 
   return (
     <div className="space-y-4">
@@ -227,6 +228,7 @@ export function ReviewStep({
                       {c.label}
                     </th>
                   ))}
+                  <th style={{ width: 220 }}>Suggested Media</th>
                   <th style={{ width: 280 }}>Issues</th>
                   <th style={{ width: 90 }}>Skip</th>
                 </tr>
@@ -275,6 +277,9 @@ export function ReviewStep({
                           </td>
                         );
                       })}
+                      <td className={td}>
+                        <SuggestedMediaBadges items={r.suggestedMedia} />
+                      </td>
                       <td className={cn(td, "text-xs")}>
                         <ul className="space-y-0.5">
                           {r.errors?.map((e, i) => (
