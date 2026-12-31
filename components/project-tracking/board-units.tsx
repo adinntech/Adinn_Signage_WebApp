@@ -137,10 +137,22 @@ function ShopOverview({ w, onZoom }: { w: Workspace; onZoom: (p: WsPhoto) => voi
         <div className="grid h-20 w-28 shrink-0 place-items-center rounded-lg border border-dashed border-[#E5E7EB] bg-[#F9FAFB] text-[#9CA3AF]"><ImageIcon className="size-5" /></div>
       )}
       <div className="min-w-0">
-        <p className="text-sm font-bold text-[#102449]">Shop overview</p>
+        <p className="text-sm font-bold text-[#102449]">Shop Overview Photo</p>
         <p className="text-xs text-[#6B7280]">
           {!photo ? "No shop overview photo uploaded" : broken || !photo.url ? "Could not load the shop overview photo" : "Shop level · shared by every media type of this shop"}
         </p>
+        {photo && (
+          // Evidence as the server stored it: device capture time, the photo's own GPS fix, server receipt time and who uploaded it.
+          <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-xs text-[#374151]">
+            <dt className="text-[#6B7280]">Captured</dt><dd>{fmtAt(photo.capturedAt)}</dd>
+            <dt className="text-[#6B7280]">GPS</dt>
+            <dd>{photo.lat != null && photo.lng != null ? `${photo.lat.toFixed(5)}, ${photo.lng.toFixed(5)}` : "Not available"}</dd>
+            <dt className="text-[#6B7280]">Accuracy</dt><dd>{photo.gpsAccuracy != null ? `${Math.round(photo.gpsAccuracy)} m` : "Not available"}</dd>
+            <dt className="text-[#6B7280]">Captured by</dt><dd>{personName(photo.uploadedBy) ?? "-"}</dd>
+            <dt className="text-[#6B7280]">Uploaded</dt><dd>{fmtAt(photo.uploadedAt)}</dd>
+            <dt className="text-[#6B7280]">Status</dt><dd>{photo.state === "SUBMITTED" ? "Submitted" : "Uploaded (draft)"}</dd>
+          </dl>
+        )}
       </div>
     </section>
   );
