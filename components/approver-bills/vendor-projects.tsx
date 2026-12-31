@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Building2, Eye, Lock, RotateCcw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,7 @@ type Stage = "HEAD" | "CMD";
 const base = (stage: Stage) => (stage === "HEAD" ? "/operation-head/recce-bills" : "/cmd/recce-bills");
 const rs = (paise: number) => paise / 100;
 
-/** Payment state of a project's vendor money (Paid needs a vendor payment record; none exists yet, so it shows only once one does). */
+/** Payment state of a project's vendor money. Paid = Accounts replied PAID to the payment mails (2026-12-30). */
 type PayState = "LOCKED" | "PAYABLE" | "PAID";
 const payOf = (r: VendorProjectRow): PayState => (r.locked ? "LOCKED" : r.payable > 0 ? "PAYABLE" : r.paid > 0 ? "PAID" : "PAYABLE");
 const PAY: Record<PayState, { label: string; cls: string }> = {
@@ -38,6 +38,7 @@ export function VendorProjects({ stage, switcher }: { stage: Stage; switcher: Re
   const [sort, setSort] = useState<"latest" | "eligible" | "pending">("latest");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
+  const router = useRouter();
   const rows = useMemo(() => data ?? [], [data]);
   const clients = useMemo(() => [...new Set(rows.map((r) => r.client).filter(Boolean))].sort(), [rows]);
   const shown = useMemo(() => {
@@ -55,7 +56,7 @@ export function VendorProjects({ stage, switcher }: { stage: Stage; switcher: Re
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Recce Bills" icon={Building2} subtitle="Vendor recce money of every project with vendor shops. Read only: vendor payment is released only after the project is completed." />
+      <PageHeader title="Recce Bills" icon={Building2} subtitle="Vendor recce money of every project with vendor shops. Read only: a vendor's payment is released after every shop of that vendor is completed." />
       {switcher}
 
       <div role="tablist" aria-label="Vendor payment" className="flex flex-wrap gap-2">
@@ -81,7 +82,7 @@ export function VendorProjects({ stage, switcher }: { stage: Stage; switcher: Re
           {clients.map((c) => <option key={c} value={c}>{c}</option>)}
         </Select>
         <Select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort">
-          <option value="latest">Sort: Latest update</option>
+          <option value="latest">Sort: Latest approval / rejection</option>
           <option value="eligible">Sort: Eligible (high)</option>
           <option value="pending">Sort: Pending (high)</option>
         </Select>
@@ -95,23 +96,30 @@ export function VendorProjects({ stage, switcher }: { stage: Stage; switcher: Re
           : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1080px] text-sm">
+                <table className="w-full min-w-[1320px] text-sm">
                   <thead className="bg-[#eef3fb] text-left text-[11px] font-bold uppercase tracking-wide text-navy">
                     <tr>
-                      <th className="px-4 py-2.5">Project</th><th className="px-4 py-2.5">Client</th><th className="px-4 py-2.5">Vendors</th>
+                      <th className="px-4 py-2.5">S.No</th><th className="px-4 py-2.5">Project</th><th className="px-4 py-2.5">Client</th><th className="px-4 py-2.5">Vendors</th>
                       <th className="px-4 py-2.5 text-right">Shops</th><th className="px-4 py-2.5">Status</th>
                       <th className="px-4 py-2.5 text-right">Eligible</th><th className="px-4 py-2.5 text-right">Pending</th><th className="px-4 py-2.5 text-right">Paid</th><th className="px-4 py-2.5 text-right">Payable</th>
+                      <th className="px-4 py-2.5" title="Last approve / reject / revert of a vendor shop (Ops / CS)">Last updated</th>
                       <th className="px-4 py-2.5">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EEF0F3]">
-                    {pageRows.map((r) => {
+                    {pageRows.map((r, i) => {
                       const st = payOf(r);
+                      const href = `${base(stage)}/vendor/${r.projectId}`;
                       return (
-                        <tr key={r.projectId} className="align-top hover:bg-[#F8FAFC]">
-                          <td className="px-4 py-3"><b className="text-navy">{r.code || "-"}</b>{r.name && <span className="block text-xs text-[#6B7280]">{r.name}</span>}<span className="text-[11px] text-[#9CA3AF]">Updated {fmtAt(r.updatedAt)}</span></td>
+                        <tr key={r.projectId} onClick={() => router.push(href)} className="cursor-pointer align-top hover:bg-[#F8FAFC]">
+                          <td className="px-4 py-3 tabular-nums text-[#6B7280]">{(cur - 1) * limit + i + 1}</td>
+                          <td className="min-w-[15rem] px-4 py-3"><b className="text-navy">{r.code || "-"}</b>{r.name && <span className="block text-xs text-[#6B7280]">{r.name}</span>}</td>
                           <td className="px-4 py-3 text-[#374151]">{r.client || "-"}</td>
-                          <td className="px-4 py-3 text-[#374151]"><b>{r.vendors.length}</b><span className="block max-w-[14rem] text-xs text-[#6B7280]">{r.vendors.join(", ")}</span></td>
+                          <td className="min-w-[18rem] px-4 py-3 text-[#374151]">
+                            <span className="flex flex-wrap gap-1">
+                              {r.vendors.map((v) => <span key={v} className="whitespace-nowrap rounded-full border border-[#E9D5FF] bg-[#FAF5FF] px-2 py-0.5 text-[11px] font-semibold text-[#7E22CE]">{v}</span>)}
+                            </span>
+                          </td>
                           <td className="px-4 py-3 text-right tabular-nums">{r.shops}</td>
                           <td className="px-4 py-3">
                             <span className="flex max-w-[15rem] flex-wrap gap-1">
@@ -125,11 +133,12 @@ export function VendorProjects({ stage, switcher }: { stage: Stage; switcher: Re
                           <td className="px-4 py-3 text-right tabular-nums">{inr(rs(r.paid))}</td>
                           <td className="px-4 py-3 text-right">
                             <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold", PAY[st].cls)}>
-                              {st === "LOCKED" && <Lock className="size-3" aria-hidden />}{st === "LOCKED" ? `Locked · ${inr(rs(Math.max(0, r.totalEligible - r.paid)))}` : st === "PAYABLE" ? inr(rs(r.payable)) : "Paid"}
+                              {st === "LOCKED" && <Lock className="size-3" aria-hidden />}{st === "LOCKED" ? `Locked · ${inr(rs(Math.max(0, r.totalEligible - r.paid)))}` : st === "PAYABLE" ? `${inr(rs(r.payable))}${r.requested ? " · mail waiting" : ""}` : "Paid"}
                             </span>
                           </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs text-[#374151]">{r.updatedAt ? fmtAt(r.updatedAt) : <span className="text-[#9CA3AF]">No approval yet</span>}</td>
                           <td className="px-4 py-3">
-                            <Link href={`${base(stage)}/vendor/${r.projectId}`} className="inline-flex items-center gap-1.5 rounded-lg bg-[#102449] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1b356b]"><Eye className="size-3.5" aria-hidden />View</Link>
+                            <Link href={href} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1.5 rounded-lg bg-[#102449] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1b356b]"><Eye className="size-3.5" aria-hidden />View</Link>
                           </td>
                         </tr>
                       );
@@ -137,12 +146,12 @@ export function VendorProjects({ stage, switcher }: { stage: Stage; switcher: Re
                   </tbody>
                   <tfoot className="bg-[#F9FAFB] text-sm font-bold">
                     <tr>
-                      <td className="px-4 py-2.5" colSpan={5}>Total ({shown.length} projects)</td>
+                      <td className="px-4 py-2.5" colSpan={6}>Total ({shown.length} projects)</td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-[#047857]">{inr(rs(sum("totalEligible")))}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-[#B45309]">{inr(rs(sum("pending")))}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{inr(rs(sum("paid")))}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{inr(rs(sum("payable")))}</td>
-                      <td />
+                      <td colSpan={2} />
                     </tr>
                   </tfoot>
                 </table>

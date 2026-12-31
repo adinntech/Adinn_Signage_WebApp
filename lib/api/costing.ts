@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { StoredFile } from "./pipeline";
+import type { SuggestedMedia } from "./ratecards";
 
 export type Channel = "VENDOR" | "IN_HOUSE";
 export type PlanStatus = "DRAFT" | "APPROVAL_PENDING" | "APPROVED" | "REJECTED" | "CONFIRMED" | "ASSIGNED";
@@ -320,7 +321,7 @@ export interface ZohoNearby { zohoContactId: string; vendorNo?: string | null; n
 export const useReadiness = (pid: string) => useQuery({ queryKey: [...key(pid), "readiness"], queryFn: () => api<Verification>(`/projects/${pid}/cost/readiness`), enabled: !!pid, refetchInterval: 30_000 });
 export interface SuggestResult { schedule?: { start: string; end: string } | null; unlocated?: number; base?: { name: string; lat: number; lng: number; isDefault: boolean }; applied: boolean; verification?: Verification; groupBy: "area" | "district"; proposals: SuggestProposal[]; totals: { shops: number; areas: number; suggested: number; allInHouse: number; allVendor: number; inHouseShops: number; vendorShops: number; trips?: number; tripSaving?: number } }
 export type PlannerMode = "BOTH" | "VENDOR" | "IN_HOUSE";
-export interface PlanShop { id: string; name: string; location: string; district: string; planArea: string | null; lat: number | null; lng: number | null; pincode?: string; address?: string; /** 2026-12-20: shop Slot (1 = first list). */ slot?: number }
+export interface PlanShop { id: string; name: string; location: string; district: string; planArea: string | null; lat: number | null; lng: number | null; pincode?: string; address?: string; /** 2026-12-20: shop Slot (1 = first list). */ slot?: number; /** 2026-12-31: Suggested Media Types. */ suggestedMedia?: SuggestedMedia[] }
 export interface PlanHistoryRow { _id: string; action: string; reason?: string; at: string; user?: { name?: string; role?: string } | null; changes: { field: string; oldValue: unknown; newValue: unknown }[] }
 export const usePlanShops = (pid: string, enabled = true) => useQuery({ queryKey: [...key(pid), "shops"], queryFn: () => api<PlanShop[]>(`/projects/${pid}/cost/shops`), enabled: enabled && !!pid });
 

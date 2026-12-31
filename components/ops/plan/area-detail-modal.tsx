@@ -9,6 +9,7 @@ import type { PlanLeg, PlanShop } from "@/lib/api/costing";
 import { STATUS_LOOK, type PlanItem } from "@/lib/api/planApproval";
 import { inr } from "./leg-card";
 import { legShops } from "./inhouse-people";
+import { SuggestedMediaBadges } from "@/components/workflow/suggested-media";
 
 const itemStatus = (s: PlanItem["status"]) => STATUS_LOOK[s] ?? { tone: "neutral" as const, label: s };
 
@@ -26,11 +27,11 @@ function ShopTable({ list, loading }: { list: PlanShop[]; loading?: boolean }) {
   return (
     <div className="max-h-[55dvh] overflow-auto rounded-xl border border-border">
       <table className="w-full text-[13px]">
-        <thead className="sticky top-0 bg-[#eef3fb] text-left text-xs text-navy"><tr><th className="w-14 px-3 py-2">S.No</th><th className="px-3 py-2">Shop name</th><th className="px-3 py-2">Location</th></tr></thead>
+        <thead className="sticky top-0 z-10 bg-[#eef3fb] text-left text-xs text-navy"><tr><th className="w-14 px-3 py-2">S.No</th><th className="px-3 py-2">Shop name</th><th className="px-3 py-2">Location</th><th className="px-3 py-2">Suggested media</th></tr></thead>
         <tbody className="divide-y divide-border">
-          {loading ? <tr><td colSpan={3} className="px-3 py-4 text-muted-foreground">Loading shops…</td></tr>
-            : !list.length ? <tr><td colSpan={3} className="px-3 py-4 text-muted-foreground">No shops found for this area.</td></tr>
-            : list.map((s, i) => <tr key={s.id}><td className="px-3 py-2 tabular-nums text-muted-foreground">{i + 1}</td><td className="px-3 py-2 font-medium">{s.name}</td><td className="px-3 py-2 text-muted-foreground">{s.location || s.district || "-"}</td></tr>)}
+          {loading ? <tr><td colSpan={4} className="px-3 py-4 text-muted-foreground">Loading shops…</td></tr>
+            : !list.length ? <tr><td colSpan={4} className="px-3 py-4 text-muted-foreground">No shops found for this area.</td></tr>
+            : list.map((s, i) => <tr key={s.id}><td className="px-3 py-2 tabular-nums text-muted-foreground">{i + 1}</td><td className="px-3 py-2 font-medium">{s.name}</td><td className="px-3 py-2 text-muted-foreground">{s.location || s.district || "-"}</td><td className="px-3 py-2"><SuggestedMediaBadges items={s.suggestedMedia} /></td></tr>)}
         </tbody>
       </table>
     </div>

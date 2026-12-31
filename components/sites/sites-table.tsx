@@ -8,6 +8,7 @@ import type { ApprovalSite, ApprovalState } from "@/lib/api/pipeline";
 import { SITE_COLUMNS, type Site } from "@/lib/api/sites";
 import { cn } from "@/lib/utils";
 import { EditableCell } from "./editable-cell";
+import { SuggestedMediaBadges } from "@/components/workflow/suggested-media";
 import { cellWarning, displayValue, EDITABLE, editValue } from "./site-utils";
 
 const COL = Object.fromEntries(SITE_COLUMNS.map((c) => [c.key, c]));
@@ -120,7 +121,13 @@ const SiteRow = React.memo(function SiteRow(p: RowProps) {
       {p.verify && <td className={cn(td, bg)}><VerifyCell site={site} verify={p.verify} /></td>}
       {p.cols.map((k) => (
         <td key={k} className={cn(td, bg)}>
-          {cell(k)}
+          {k === "suggestedMedia" ? (
+            <button type="button" onClick={() => p.onOpen(site)} className="w-full px-1 py-0.5 text-left" title={p.canWrite ? "Edit suggested media types" : undefined}>
+              <SuggestedMediaBadges items={site.suggestedMedia} />
+            </button>
+          ) : (
+            cell(k)
+          )}
         </td>
       ))}
       <td className={cn("sticky right-0 z-10 px-1 py-1.5 text-center align-top", bg)} style={{ width: ACTION_W }}>
@@ -189,7 +196,8 @@ export function SitesTable({
   verify?: VerifyControls;
 }) {
   const cols = React.useMemo(
-    () => SITE_COLUMNS.map((c) => c.key).filter((k) => k !== "siteCode" && k !== "shopName" && visible.includes(k)),
+    // 2026-12-31: Suggested media is always shown (right after the shop), whatever columns were saved.
+    () => SITE_COLUMNS.map((c) => c.key).filter((k) => k !== "siteCode" && k !== "shopName" && (k === "suggestedMedia" || visible.includes(k))),
     [visible],
   );
   const editable = React.useMemo(() => ["shopName", ...cols.filter((k) => EDITABLE[k])], [cols]);

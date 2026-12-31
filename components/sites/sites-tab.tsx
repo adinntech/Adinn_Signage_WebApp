@@ -49,7 +49,10 @@ function loadColumns(): string[] {
     const raw = localStorage.getItem(COLUMNS_KEY);
     if (raw) {
       const arr = JSON.parse(raw) as unknown;
-      if (Array.isArray(arr)) return arr.filter((k): k is string => typeof k === "string" && ALL_KEYS.includes(k));
+      if (Array.isArray(arr)) {
+        const keys = arr.filter((k): k is string => typeof k === "string" && ALL_KEYS.includes(k));
+        return keys;
+      }
     }
   } catch {
     /* storage unavailable or corrupt: use defaults */
@@ -219,7 +222,7 @@ export function SitesTab({ project, readOnly, allowImport = true, verification =
   async function runExport(format: "xlsx" | "csv") {
     setExporting(true);
     try {
-      const columns = ["siteCode", "shopName", ...SITE_COLUMNS.map((c) => c.key).filter((k) => k !== "siteCode" && k !== "shopName" && visible.includes(k))];
+      const columns = ["siteCode", "shopName", ...SITE_COLUMNS.map((c) => c.key).filter((k) => k !== "siteCode" && k !== "shopName" && (k === "suggestedMedia" || visible.includes(k)))];
       await downloadSites(pid, {
         format,
         columns,

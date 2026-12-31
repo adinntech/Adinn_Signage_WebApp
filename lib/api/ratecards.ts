@@ -38,6 +38,25 @@ export interface RateItemParams {
   priced?: boolean;
 }
 
+/** 2026-12-31: a Suggested Media Types choice (master media rate row: media + side). */
+export interface MediaOption {
+  id: string;
+  mediaCode: string;
+  side: "SINGLE" | "DOUBLE";
+  name: string;
+  /** "GSB - Single Side" */
+  label: string;
+}
+/** Suggested media saved on a shop (handover row / project shop). */
+export interface SuggestedMedia {
+  rateItem?: string;
+  mediaCode?: string;
+  side?: "SINGLE" | "DOUBLE";
+  label?: string;
+}
+export const useMediaOptions = (enabled = true) =>
+  useQuery({ queryKey: ["rate-items", "media-options"], queryFn: () => api<MediaOption[]>("/rate-items/media-options"), staleTime: 5 * 60_000, enabled });
+
 export function useRateItems(params: RateItemParams, enabled = true) {
   return useQuery({
     queryKey: ["rate-items", params],

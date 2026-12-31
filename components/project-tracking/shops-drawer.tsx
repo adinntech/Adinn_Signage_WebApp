@@ -164,10 +164,10 @@ export function ShopsDrawer({ projectId, target, onClose }: { projectId: string;
                       onClick={() => setPicked(s.siteId)}
                       className={cn("flex h-9 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-left text-sm transition-colors", active ? "border-transparent text-white shadow-md" : "border-[#E5E7EB] bg-white text-[#111827] shadow-sm hover:bg-[#F9FAFB]")}
                       style={active ? { background: RED } : undefined}
-                      title={`${s.dealerName || s.shopName || s.siteCode} · #${s.siteCode} · ${STATUS[s.status].label}`}
+                      title={`${s.shopName || s.dealerName || s.siteCode} · #${s.siteCode} · ${STATUS[s.status].label}`}
                     >
                       <span className="size-2 rounded-full" style={{ background: active ? "#fff" : STATUS[s.status].color }} aria-hidden />
-                      <span className="max-w-44 truncate font-medium">{s.dealerName || s.shopName || s.siteCode}</span>
+                      <span className="max-w-44 truncate font-medium">{s.shopName || s.dealerName || s.siteCode}</span>
                       {s.boards?.total ? <span className={cn("text-xs tabular-nums", active ? "text-white/80" : "text-[#6B7280]")} title="Approved boards / total boards">{v === "client" ? s.boards.client : s.boards.team}/{s.boards.total}</span> : null}
                       {s.boards?.rework ? <span className={cn("rounded-full px-1.5 text-[10px] font-bold", active ? "bg-white/20 text-white" : "bg-[#FEF2F2] text-[#B91C1C]")}>{s.boards.rework} rework</span> : null}
                       {!!tally.get(s.siteId)?.resized && <span className={cn("rounded-full px-1.5 text-[10px] font-bold", active ? "bg-white/20 text-white" : "bg-[#FFF7ED] text-[#C2410C]")}>Resized</span>}

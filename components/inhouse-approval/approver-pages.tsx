@@ -40,7 +40,7 @@ export function ApproverQueuePage({ stage }: { stage: "HEAD" | "CMD" }) {
           <Link href={`${base}/approvals/mails`} aria-current={mails ? "page" : undefined} className={cn("inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-semibold", mails ? "border-royal bg-[#eef4ff] text-royal" : "border-border text-muted-foreground hover:text-navy")}>Mail history</Link>
         )}
       </nav>
-      {mails ? <InhouseMailHistory source="CMD_APPROVAL" /> : <ApprovalQueue tab={tab as QueueTab} detailHref={(id) => `${base}/projects/${id}`} />}
+      {mails ? <InhouseMailHistory source="CMD_APPROVAL" listing /> : <ApprovalQueue tab={tab as QueueTab} detailHref={(id) => `${base}/projects/${id}`} />}
     </div>
   );
 }

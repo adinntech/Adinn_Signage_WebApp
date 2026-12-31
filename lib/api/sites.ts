@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, apiBlob, apiPage, saveBlob, type Paged } from "@/lib/api";
 import { qs } from "./common";
 import type { SiteDataScenario } from "./projects";
+import type { SuggestedMedia } from "./ratecards";
 
 export const UNITS = ["ft", "in", "m", "cm", "mm"] as const;
 export type Unit = (typeof UNITS)[number];
@@ -100,6 +101,8 @@ export interface Site {
   remarks?: string;
   clientSiteCode?: string;
   extra?: Record<string, unknown>;
+  /** 2026-12-31: media types Client Servicing / Operations suggested for this shop. */
+  suggestedMedia?: SuggestedMedia[];
   status: string;
   importBatch?: string;
   sourceRow?: number;
@@ -128,6 +131,8 @@ export interface SiteFields {
   quantity?: number | string;
   unit?: Unit;
   scenario?: Scenario;
+  /** Edit only: master media rate row ids (omitted = unchanged). */
+  suggestedMedia?: string[];
 }
 
 export type MissingKey = "address" | "mobile" | "measurement" | "gst" | "district";
@@ -176,6 +181,7 @@ export interface SiteSaveResult {
 export const SITE_COLUMNS: { key: string; label: string; sortable?: boolean; align?: "right"; width: number }[] = [
   { key: "siteCode", label: "Site ID", sortable: true, width: 190 },
   { key: "shopName", label: "Shop", sortable: true, width: 200 },
+  { key: "suggestedMedia", label: "Suggested media", width: 220 },
   { key: "dealerName", label: "Dealer", sortable: true, width: 170 },
   { key: "clientSiteCode", label: "Client code", width: 120 },
   { key: "location", label: "Location", sortable: true, width: 150 },
@@ -347,6 +353,8 @@ export interface ImportRow {
   skipped: boolean;
   /** What was changed in the review step, oldest first. */
   edits?: { field: string; from: string; to: string; at: string }[];
+  /** 2026-12-31: Suggested Media Types of the matching Client Servicing shop row. */
+  suggestedMedia?: SuggestedMedia[];
 }
 export type RowState = "VALID" | "WARNING" | "ERROR" | "DUPLICATE" | "IMPORT";
 

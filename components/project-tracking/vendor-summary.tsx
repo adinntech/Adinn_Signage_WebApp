@@ -1,14 +1,18 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Ban, Building2, CheckCircle2, ChevronDown, ChevronRight, Clock3, History, ImageIcon, Lock, MinusCircle, Printer, ReceiptIndianRupee, RotateCcw, Search, Store, Users, Wallet } from "lucide-react";
+import { Ban, Building2, CheckCircle2, ChevronDown, ChevronRight, Clock3, History, ImageIcon, Lock, Mail, MinusCircle, Printer, ReceiptIndianRupee, RefreshCw, RotateCcw, Search, Send, Store, Users, Wallet } from "lucide-react";
 import { PhotoLightbox, type LightboxPhoto } from "@/components/preview/photo-lightbox";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/ui/states";
-import { ROLE_LABEL, useRefusalFileUrl, useVendorShopDetail, useVendorSummary, type VendorMoney, type VendorShop, type VendorShopDetail, type VendorShopHistory, type VendorShopStatus, type VendorSummary } from "@/lib/api/shopRefusal";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useToast } from "@/components/ui/toast";
+import { errorMessage } from "@/lib/api";
+import { ROLE_LABEL, useCheckVendorPaymentReplies, useRefusalFileUrl, useResendVendorPayment, useSendVendorPayment, useVendorShopDetail, useVendorSummary, type VendorMoney, type VendorPayment, type VendorShop, type VendorShopDetail, type VendorShopHistory, type VendorShopStatus, type VendorSummary } from "@/lib/api/shopRefusal";
 import { cn } from "@/lib/utils";
 import { RecceBillsPanel, Tile, inr } from "./recce-bills";
 import { fmtAt } from "./ui";
@@ -89,12 +93,13 @@ export function VendorSummaryPanel({ projectId }: { projectId: string }) {
   const t = one ?? d.totals;
   const shops = d.shops ?? [];
   const reverted = one ? d.revertedHistory.filter((h) => h.vendorId === one.vendorId) : d.revertedHistory;
+  const locked = one ? one.locked : d.paymentLocked;
   return (
     <div className="space-y-4">
-      <div className={cn("flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-sm", d.paymentLocked ? "border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]" : "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]")}>
-        {d.paymentLocked ? <Lock className="mt-0.5 size-4 shrink-0" aria-hidden /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden />}
+      <div className={cn("flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-sm", locked ? "border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]" : "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]")}>
+        {locked ? <Lock className="mt-0.5 size-4 shrink-0" aria-hidden /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden />}
         <p>
-          {d.paymentLocked ? (d.paymentNote ?? "Vendor payment is released only after the project is completed.") : "Project completed: the eligible vendor amount can be paid."}
+          {locked ? "Vendor payment is released only after every shop of the vendor is completed (approved recce or approved refusal)." : `${one ? "All shops of this vendor are completed" : "Vendors with every shop completed"}: the eligible amount can be released through the payment mail to Accounts.`}
           {" "}Refused shops are paid at 50% of the vendor rate only when CS or Recce Operations approved the visit proof.
         </p>
       </div>
@@ -106,8 +111,8 @@ export function VendorSummaryPanel({ projectId }: { projectId: string }) {
         <Tile icon={Clock3} color="#F59E0B" label="Pending Work Amount" amount={rs(t.pending)} sub={`${t.pendingShops} shop${t.pendingShops === 1 ? "" : "s"}${t.refusalPending ? ` · ${t.refusalPending} refusal to review` : ""}`} highlight={t.refusalPending > 0} />
         <Tile icon={MinusCircle} color="#6B7280" label="Refusal Deduction" amount={rs(t.refusalDeduction)} sub="Rate not paid on refused shops" />
         <Tile icon={ReceiptIndianRupee} color="#2563EB" label="Total Eligible Amount" amount={rs(t.totalEligible)} sub="Normal + approved refusal" />
-        <Tile icon={History} color="#6B7280" label="Previously Paid" amount={rs(t.paid)} sub={d.paidSource === "NO_LEDGER" ? "No vendor payment ledger yet" : undefined} />
-        <Tile icon={d.paymentLocked ? Lock : Wallet} color="#059669" label="Currently Payable" amount={rs(t.payable)} sub={d.paymentLocked ? "Locked until project completion" : "Eligible − previously paid"} />
+        <Tile icon={History} color="#6B7280" label="Previously Paid" amount={rs(t.paid)} sub="Accounts replied paid" />
+        <Tile icon={locked ? Lock : Wallet} color="#059669" label="Currently Payable" amount={rs(t.payable)} sub={locked ? "Locked until every shop is completed" : t.requested ? `${inr(rs(t.requested))} mail waiting for Accounts` : "Eligible − previously paid"} />
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -171,7 +176,7 @@ function VendorAccordion({ projectId, vendor: v, shops, d }: { projectId: string
         </span>
         <span className="text-right text-sm">
           <span className="block text-[11px] text-[#6B7280]">Payable</span>
-          {d.paymentLocked ? <span className="inline-flex items-center gap-1 font-semibold text-[#92400E]"><Lock className="size-3.5" aria-hidden />Locked</span> : <span className="font-bold tabular-nums">{inr(rs(v.payable))}</span>}
+          {v.locked ? <span className="inline-flex items-center gap-1 font-semibold text-[#92400E]"><Lock className="size-3.5" aria-hidden />Locked</span> : v.requested ? <span className="inline-flex items-center gap-1 font-semibold text-[#1D4ED8]"><Mail className="size-3.5" aria-hidden />Waiting</span> : v.payable === 0 && v.paid > 0 ? <span className="font-semibold text-[#047857]">Paid</span> : <span className="font-bold tabular-nums">{inr(rs(v.payable))}</span>}
         </span>
       </button>
       {open && <div className="border-t border-[#EEF0F3]"><VendorBody projectId={projectId} vendor={v} shops={shops} d={d} /></div>}
@@ -181,18 +186,29 @@ function VendorAccordion({ projectId, vendor: v, shops, d }: { projectId: string
 
 /** One vendor: Shops (filters, search, expandable rows) and Breakdown (how the payable is reached). */
 function VendorBody({ projectId, vendor: v, shops, d }: { projectId: string; vendor: VendorMoney; shops: VendorShop[]; d: VendorSummary }) {
-  const [tab, setTab] = useState<"shops" | "breakdown">("shops");
+  const [tab, setTab] = useState<"shops" | "breakdown" | "payments">("shops");
   const [filter, setFilter] = useState<Filter>("ALL");
+  const [releasing, setReleasing] = useState(false);
+  // Head / CMD get no paymentMail: they only read. Recce Operations release once every shop is completed and nothing is waiting.
+  const canRelease = !!d.paymentMail && !v.locked && v.payable > 0 && v.requested === 0;
   return (
     <div className="space-y-3 p-4">
-      <div role="tablist" aria-label={`${v.name} view`} className="inline-flex rounded-xl border border-[#E5E7EB] bg-white p-1">
-        {([["shops", `Shops (${shops.length})`], ["breakdown", "Amount breakdown"]] as const).map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold transition", tab === k ? "bg-[#102449] text-white" : "text-[#374151] hover:bg-[#F3F4F6]")}>
-            {label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="tablist" aria-label={`${v.name} view`} className="inline-flex rounded-xl border border-[#E5E7EB] bg-white p-1">
+          {([["shops", `Shops (${shops.length})`], ["breakdown", "Amount breakdown"], ["payments", `Payment mails (${v.requests.length})`]] as const).map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold transition", tab === k ? "bg-[#102449] text-white" : "text-[#374151] hover:bg-[#F3F4F6]")}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {v.requested > 0 ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1D4ED8]"><Mail className="size-3.5" aria-hidden />{inr(rs(v.requested))} mail waiting for Accounts</span>
+        ) : canRelease ? (
+          <Button size="sm" onClick={() => setReleasing(true)}><Send className="size-4" aria-hidden />Release payment · {inr(rs(v.payable))}</Button>
+        ) : null}
       </div>
-      {tab === "shops" ? <ShopsTable projectId={projectId} shops={shops} filter={filter} setFilter={setFilter} /> : <Breakdown projectId={projectId} v={v} shops={shops} d={d} />}
+      {tab === "shops" ? <ShopsTable projectId={projectId} shops={shops} filter={filter} setFilter={setFilter} /> : tab === "breakdown" ? <Breakdown projectId={projectId} v={v} shops={shops} d={d} /> : <PaymentMails v={v} canSend={!!d.paymentMail} />}
+      {releasing && d.paymentMail && <ReleasePayment projectId={projectId} v={v} d={d} onClose={(sent) => { setReleasing(false); if (sent) setTab("payments"); }} />}
     </div>
   );
 }
@@ -216,7 +232,7 @@ function Breakdown({ projectId, v, shops, d }: { projectId: string; v: VendorMon
     { label: "Less: Pending work", sub: `${v.pendingShops} shops, added when approved`, amount: v.pending, sign: "−", tone: "text-[#B45309]" },
     { label: "Less: Refusal deduction", sub: `${v.refusalShops} refused shops, 50% not paid`, amount: v.refusalDeduction, sign: "−", tone: "text-[#DC2626]" },
     { label: "Total eligible", sub: `Approved recce ${inr(rs(v.normalEligible))} + approved refusal ${inr(rs(v.refusalEligible))}`, amount: v.totalEligible, sign: "=", tone: "text-[#1D4ED8]", strong: true },
-    { label: "Less: Already paid", sub: d.paidSource === "NO_LEDGER" ? "No vendor payment recorded yet" : undefined, amount: v.paid, sign: "−", tone: "text-[#111827]" },
+    { label: "Less: Already paid", sub: "Payment mails Accounts replied paid", amount: v.paid, sign: "−", tone: "text-[#111827]" },
   ];
 
   const print = () => {
@@ -231,10 +247,10 @@ function Breakdown({ projectId, v, shops, d }: { projectId: string; v: VendorMon
     </style></head><body>
       <h1>Vendor Statement</h1><p><b>${esc(v.name)}</b>${v.code ? ` · ${esc(v.code)}` : ""}</p>
       <p>Project ${esc(d.project.code)} · ${esc(d.project.name)} · Printed ${esc(new Date().toLocaleString("en-IN"))}</p>
-      <p>Payment: ${d.paymentLocked ? "LOCKED until the project is completed" : "Open"}</p>
+      <p>Payment: ${v.locked ? "LOCKED until every shop of the vendor is completed" : "Open"}</p>
       <table><thead><tr><th>S.No</th><th>Shop</th><th>Status</th><th class="n">Rate</th><th class="n">%</th><th class="n">Eligible</th><th class="n">Deduction</th><th class="n">Pending</th></tr></thead>
       <tbody>${line}</tbody><tfoot><tr><td colspan="3">Total (${rows.length} shops)</td><td class="n">${money(rated)}</td><td></td><td class="n g">${money(total("eligible"))}</td><td class="n r">−${money(total("deduction"))}</td><td class="n a">${money(total("pending"))}</td></tr></tfoot></table>
-      <table class="sum"><tbody>${sum}<tr class="pay"><td>= Amount payable${d.paymentLocked ? " (locked)" : ""}</td><td class="n">${money(payable)}</td></tr></tbody></table>
+      <table class="sum"><tbody>${sum}<tr class="pay"><td>= Amount payable${v.locked ? " (locked)" : ""}</td><td class="n">${money(payable)}</td></tr></tbody></table>
       <p style="margin-top:10px">Check: eligible ${money(v.totalEligible)} + deduction ${money(v.refusalDeduction)} + pending ${money(v.pending)} = allocated ${money(v.allocated)}</p>
     </body></html>`;
     const w = window.open("", "_blank", "width=1000,height=800");
@@ -256,7 +272,7 @@ function Breakdown({ projectId, v, shops, d }: { projectId: string; v: VendorMon
           <p className="text-xs text-[#6B7280]">Project {d.project.code} · {d.project.name}</p>
         </div>
         <div className="flex items-center gap-2">
-          {d.paymentLocked && <span className="inline-flex items-center gap-1 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-xs font-semibold text-[#92400E]"><Lock className="size-3.5" aria-hidden />Payment locked</span>}
+          {v.locked && <span className="inline-flex items-center gap-1 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-xs font-semibold text-[#92400E]"><Lock className="size-3.5" aria-hidden />Payment locked</span>}
           <button type="button" onClick={print} className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-sm font-semibold text-[#374151] hover:bg-[#F3F4F6]" title="Opens the print view. Choose Save as PDF in the print dialog for a PDF.">
             <Printer className="size-4" aria-hidden />Print / PDF
           </button>
@@ -314,9 +330,9 @@ function Breakdown({ projectId, v, shops, d }: { projectId: string; v: VendorMon
             <span className="w-4 shrink-0 text-center font-bold text-[#047857]">=</span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-bold text-[#065F46]">Amount payable</span>
-              <span className="block text-xs text-[#047857]">{d.paymentLocked ? "Locked until the project is completed" : "Eligible − already paid"}</span>
+              <span className="block text-xs text-[#047857]">{v.locked ? "Locked until every shop of this vendor is completed" : "Eligible − already paid"}</span>
             </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-lg font-bold tabular-nums text-[#065F46]">{d.paymentLocked && <Lock className="size-4 text-[#92400E]" aria-hidden />}{money(payable)}</span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-lg font-bold tabular-nums text-[#065F46]">{v.locked && <Lock className="size-4 text-[#92400E]" aria-hidden />}{money(payable)}</span>
           </div>
         </div>
         <p className={cn("border-t border-[#EEF0F3] px-4 py-2 text-xs", balanced ? "text-[#047857]" : "text-[#B45309]")}>
@@ -573,6 +589,153 @@ function RefusalProof({ id, fileId, label }: { id: string; fileId: string; label
           <PhotoLightbox solid photos={[{ id: fileId, src: url, title: "Refusal visit proof", subtitle: label }]} index={big} onIndexChange={setBig} onClose={() => setBig(null)} />
         </>
       )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- 2026-12-30: vendor payment release mail (Recce Operations) */
+
+const PAY_BADGE: Record<string, { label: string; cls: string }> = {
+  WAITING: { label: "Waiting for Accounts", cls: "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]" },
+  PAID: { label: "Paid", cls: "bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]" },
+  REJECTED: { label: "Not paid (rejected)", cls: "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]" },
+  REVIEW: { label: "Check the reply", cls: "bg-[#FFF7ED] text-[#C2410C] border-[#FED7AA]" },
+  FAILED: { label: "Mail failed", cls: "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]" },
+  SENDING: { label: "Sending", cls: "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]" },
+};
+const payState = (p: VendorPayment) => (p.status !== "SENT" ? p.status : p.paymentStatus ?? "WAITING");
+
+/** Confirm and send the payment mail: every figure is the backend's; only Full / Partial and the partial amount are chosen here. */
+function ReleasePayment({ projectId, v, d, onClose }: { projectId: string; v: VendorMoney; d: VendorSummary; onClose: (sent: boolean) => void }) {
+  const toast = useToast();
+  const send = useSendVendorPayment();
+  const [kind, setKind] = useState<"FULL" | "PARTIAL">("FULL");
+  const [amount, setAmount] = useState("");
+  const paise = Math.round(Number(amount) * 100);
+  const partialError = kind !== "PARTIAL" ? null : !amount.trim() || !Number.isFinite(paise) || paise <= 0 ? "Enter the amount to release" : paise >= v.payable ? `Must be less than ${inr(rs(v.payable))}. Choose Full payment for the whole balance.` : null;
+  const now = kind === "FULL" ? v.payable : partialError ? 0 : paise;
+  const submit = () => {
+    if (partialError) return;
+    send.mutate(
+      { projectId, vendorId: v.vendorId, kind, ...(kind === "PARTIAL" ? { amountPaise: paise } : {}) },
+      { onSuccess: (r) => { toast(`Payment mail ${r.requestId} sent to Accounts: ${inr(rs(r.amountPaise))}`); onClose(true); }, onError: (e) => toast(errorMessage(e), "error") },
+    );
+  };
+  const fig = (label: string, p: number, tone = "text-[#111827]") => (
+    <div className="rounded-xl border border-[#EEF0F3] bg-[#F9FAFB] px-3 py-2">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">{label}</p>
+      <p className={cn("text-base font-bold tabular-nums", tone)}>{inr(rs(p))}</p>
+    </div>
+  );
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose(false)}
+      persistent
+      locked={send.isPending}
+      title="Release vendor payment"
+      description={`${v.name}${v.code ? ` · ${v.code}` : ""} · Project ${d.project.code}`}
+      className="max-w-2xl"
+      footer={
+        <>
+          <Button variant="outline" onClick={() => onClose(false)} disabled={send.isPending}>Cancel</Button>
+          <Button onClick={submit} loading={send.isPending} disabled={!!partialError}><Send className="size-4" aria-hidden />Send mail to Accounts</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="space-y-1 rounded-xl border border-[#EEF0F3] px-3 py-2 text-sm">
+          <p><span className="inline-block w-10 font-semibold text-[#6B7280]">To</span>{d.paymentMail?.to.join(", ") || <span className="text-[#B91C1C]">Not set (In-house Allowance › Mail recipients)</span>}</p>
+          {!!d.paymentMail?.cc.length && <p><span className="inline-block w-10 font-semibold text-[#6B7280]">Cc</span>{d.paymentMail.cc.join(", ")}</p>}
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {fig("Bill value", v.allocated)}
+          {fig("Approved value", v.totalEligible, "text-[#1D4ED8]")}
+          {fig("Already paid", v.paid)}
+          {fig("Balance", v.payable, "text-[#047857]")}
+        </div>
+        <p className="text-xs text-[#6B7280]">{v.shops} shops all completed · bill value = allocated, approved value = eligible ({v.refusalShops} refused shop{v.refusalShops === 1 ? "" : "s"} at 50%).</p>
+        <div role="radiogroup" aria-label="Payment type" className="grid gap-2 sm:grid-cols-2">
+          {([["FULL", "Full payment", `Whole balance ${inr(rs(v.payable))}`], ["PARTIAL", "Partial payment", "Release a part now, the rest later"]] as const).map(([k, label, sub]) => (
+            <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)} className={cn("rounded-xl border px-3 py-2.5 text-left transition", kind === k ? "border-[#102449] bg-[#EEF2FF] ring-1 ring-[#102449]" : "border-[#E5E7EB] hover:bg-[#F9FAFB]")}>
+              <span className="block text-sm font-bold text-[#111827]">{label}</span>
+              <span className="block text-xs text-[#6B7280]">{sub}</span>
+            </button>
+          ))}
+        </div>
+        {kind === "PARTIAL" && (
+          <div>
+            <label htmlFor="vp-amount" className="mb-1 block text-sm font-semibold text-[#374151]">Amount to release now (₹) <span className="text-[#DC2626]">*</span></label>
+            <Input id="vp-amount" type="number" inputMode="decimal" min={1} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`Less than ${rs(v.payable)}`} aria-invalid={!!partialError && !!amount} />
+            {partialError && amount && <p className="mt-1 text-xs text-[#B91C1C]">{partialError}</p>}
+          </div>
+        )}
+        <div className="flex items-center justify-between rounded-xl bg-[#ECFDF5] px-4 py-3">
+          <span className="text-sm font-bold text-[#065F46]">Release now</span>
+          <span className="text-lg font-bold tabular-nums text-[#065F46]">{inr(rs(now))}</span>
+        </div>
+        {kind === "PARTIAL" && !partialError && <p className="text-xs text-[#6B7280]">Balance after this payment: {inr(rs(v.payable - now))} (released with a later mail).</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/** The vendor's payment mails and Accounts' answers (Paid / Not paid). Head / CMD read only. */
+function PaymentMails({ v, canSend }: { v: VendorMoney; canSend: boolean }) {
+  const toast = useToast();
+  const check = useCheckVendorPaymentReplies();
+  const resend = useResendVendorPayment();
+  const waiting = v.requests.filter((p) => p.status === "SENT" && p.paymentStatus !== "PAID" && p.paymentStatus !== "REJECTED").map((p) => p.requestId);
+  if (!v.requests.length) return <EmptyState icon={Mail} title="No payment mail yet" description={v.locked ? "The payment can be released after every shop of this vendor is completed." : "Release payment sends the mail to Accounts. Their reply shows here as Paid or Not paid."} />;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-[#6B7280]">Accounts&apos; reply is read by the server every 2 minutes; this list refreshes every minute.</p>
+        {canSend && waiting.length > 0 && (
+          <Button size="sm" variant="outline" loading={check.isPending} onClick={() => check.mutate(waiting, { onSuccess: (r) => toast(`${r.checked} mail${r.checked === 1 ? "" : "s"} read · ${r.outcomes.saved ?? 0} reply saved`), onError: (e) => toast(errorMessage(e), "error") })}>
+            <RefreshCw className="size-4" aria-hidden />Check accounts reply
+          </Button>
+        )}
+      </div>
+      <div className="overflow-auto rounded-xl border border-[#EEF0F3]">
+        <table className="w-full min-w-[820px] text-sm">
+          <thead className="bg-[#F3F4F6] text-left text-xs font-semibold text-[#4B5563]">
+            <tr>{["Request ID", "Sent", "Type", "Amount", "Accounts status", "Reply"].map((h, i) => <th key={h} className={cn("px-3 py-2.5", i === 3 && "text-right")}>{h}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-[#F3F4F6]">
+            {v.requests.map((p) => {
+              const b = PAY_BADGE[payState(p)] ?? PAY_BADGE.WAITING!;
+              return (
+                <tr key={p.id} className="align-top">
+                  <td className="px-3 py-2.5"><span className="block font-semibold text-[#111827]">{p.requestId}</span><span className="text-xs text-[#6B7280]">To {p.to.join(", ") || "-"}</span></td>
+                  <td className="px-3 py-2.5 text-xs text-[#374151]">{fmtAt(p.sentAt ?? p.createdAt)}<span className="block text-[#6B7280]">{p.sentByName ?? ""}</span></td>
+                  <td className="px-3 py-2.5">{p.kind === "FULL" ? "Full" : "Partial"}</td>
+                  <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{inr(rs(p.amountPaise))}</td>
+                  <td className="px-3 py-2.5">
+                    <span className={cn("inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold", b.cls)}>{b.label}</span>
+                    {p.paidAt && <span className="mt-0.5 block text-xs text-[#6B7280]">{fmtAt(p.paidAt)}</span>}
+                    {p.status === "FAILED" && p.error && <span className="mt-0.5 block max-w-[16rem] text-xs text-[#B91C1C]">{p.error}</span>}
+                    {canSend && p.status === "FAILED" && (
+                      <Button size="sm" variant="outline" className="mt-1.5" loading={resend.isPending && resend.variables === p.id} onClick={() => resend.mutate(p.id, { onSuccess: () => toast(`${p.requestId} resent to Accounts`), onError: (e) => toast(errorMessage(e), "error") })}>
+                        <RotateCcw className="size-3.5" aria-hidden />Resend
+                      </Button>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5 text-xs">
+                    {p.reply ? (
+                      <>
+                        <span className="block font-semibold text-[#374151]">{p.reply.from} · {fmtAt(p.reply.receivedAt)}</span>
+                        <span className="block whitespace-pre-wrap text-[#374151]">{p.reply.snippet}</span>
+                        {p.paymentStatus === "REVIEW" && <span className="block text-[#C2410C]">{p.reply.reason}</span>}
+                      </>
+                    ) : <span className="text-[#6B7280]">No reply yet</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

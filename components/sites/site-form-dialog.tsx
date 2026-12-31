@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { SuggestedMediaBadges, SuggestedMediaPicker } from "@/components/workflow/suggested-media";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, errorMessage, fieldErrorsOf } from "@/lib/api";
 import {
@@ -140,6 +141,8 @@ export function SiteFormDialog({
   const [conflict, setConflict] = React.useState(false);
   const [warnings, setWarnings] = React.useState<SiteWarning[] | null>(null);
   const [created, setCreated] = React.useState<string | null>(null);
+  // 2026-12-31: Suggested Media Types (master media rate row ids): Operations can change / add to what Client Servicing suggested.
+  const [media, setMedia] = React.useState<string[]>(() => (site?.suggestedMedia ?? []).map((m) => m.rateItem).filter((x): x is string => !!x));
   const scenario = useWatch({ control, name: "scenario" });
   const busy = create.isPending || update.isPending;
 
@@ -148,7 +151,7 @@ export function SiteFormDialog({
       setConflict(false);
       try {
         if (site) {
-          const res = await update.mutateAsync({ id: site._id, patch: payload(v, true) });
+          const res = await update.mutateAsync({ id: site._id, patch: { ...payload(v, true), suggestedMedia: media } });
           toast(res.warnings.length ? `Saved. ${res.warnings[0]!.message}` : "Site updated");
           onClose();
         } else {
@@ -171,7 +174,11 @@ export function SiteFormDialog({
             mapped = true;
           }
         }
-        if (!mapped || !(err instanceof ApiError && err.status === 422)) setError("root", { message: errorMessage(err) });
+        if (!mapped || !(err instanceof ApiError && err.status === 422)) {
+          setError("root", { message: errorMessage(err) });
+          // The message sits at the top of the drawer: a toast too, so it is seen while saving from the bottom (e.g. Suggested Media Types).
+          toast(errorMessage(err), "error");
+        }
       }
     });
 
@@ -321,6 +328,12 @@ export function SiteFormDialog({
         <Field label="Remarks" htmlFor="sf-remarks" error={errors.remarks?.message}>
           <Textarea id="sf-remarks" disabled={readOnly} {...register("remarks")} />
         </Field>
+
+        {editing && (
+          <Field label="Suggested Media Types" htmlFor="sf-media" hint={readOnly ? undefined : "Optional. Media / side from the master rate card; the recce person sees them as suggestions (no board is created)."}>
+            {readOnly ? <SuggestedMediaBadges items={site?.suggestedMedia} /> : <SuggestedMediaPicker id="sf-media" value={media} onChange={setMedia} saved={site?.suggestedMedia} />}
+          </Field>
+        )}
 
         {extra.length > 0 && (
           <section aria-label="Extra columns from import">

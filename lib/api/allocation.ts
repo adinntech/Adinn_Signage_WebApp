@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiPage } from "@/lib/api";
 import { qs } from "./common";
+import type { SuggestedMedia } from "./ratecards";
 
 export type Channel = "VENDOR" | "IN_HOUSE";
 export interface LatLng { lat: number; lng: number }
@@ -29,6 +30,8 @@ export interface AllocShop {
   vendorName?: string | null;
   /** The in-house recce login holding this shop. */
   assigneeName?: string | null;
+  /** 2026-12-31: media types Client Servicing suggested for this shop. */
+  suggestedMedia?: SuggestedMedia[];
   address1?: string;
   address2?: string;
   address3?: string;
