@@ -13,6 +13,8 @@ const SCOPES: { scope: ExportScope; label: string; icon: typeof Users }[] = [
   { scope: "team", label: "Team approved (Operations / CS)", icon: Users },
   { scope: "client", label: "Client approved", icon: BadgeCheck },
 ];
+/** 2026-12-31: PPT only: client approved + cancelled boards, each slide with its tag. */
+const TAGGED: (typeof SCOPES)[number] = { scope: "decided", label: "Client approved / cancelled (with tags)", icon: BadgeCheck };
 
 /** Selected project's downloads: Excel estimate and PPT (Adinn / Lisha template), for team-approved boards or client-approved boards. */
 export function ExportBar({ projectId, code, client }: { projectId: string; code: string; client?: string | null }) {
@@ -20,6 +22,7 @@ export function ExportBar({ projectId, code, client }: { projectId: string; code
   // 2026-12-22: Approval view: Operations approved -> team files only, Client approved -> client files only, All -> both.
   const view = useApprovalView();
   const scopes = SCOPES.filter((s) => !view || view === "all" || s.scope === view);
+  const pptScopes = !view || view === "all" || view === "client" ? [...scopes, TAGGED] : scopes;
   const [busy, setBusy] = useState<TrackExport | null>(null);
   const run = async (kind: TrackExport, scope: ExportScope) => {
     if (busy) return;
@@ -58,8 +61,9 @@ export function ExportBar({ projectId, code, client }: { projectId: string; code
             {spin("ppt", Presentation)}Download PPT<ChevronDown className="size-3.5" aria-hidden />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-64">
-          {scopes.map(({ scope, label }, i) => (
+        {/* 2026-12-31: three sections now: a fixed height that scrolls, never taller than the room on screen. */}
+        <DropdownMenuContent align="end" className="max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height,20rem))] min-w-64 overflow-y-auto overscroll-contain">
+          {pptScopes.map(({ scope, label }, i) => (
             <div key={scope}>
               {i > 0 && <DropdownMenuSeparator />}
               <DropdownMenuLabel>{label}</DropdownMenuLabel>

@@ -160,7 +160,8 @@ export async function downloadUnitReport(projectId: string, projectCode: string,
 /** Recce Tracking export: PDF (every shop), Excel / PPT (fully approved shops). Downloads the file the server builds. */
 export type TrackExport = "pdf" | "excel" | "ppt-adinn" | "ppt-lisha";
 /** team = boards approved by Operations / Client Servicing; client = boards the client approved, at the client's size. */
-export type ExportScope = "team" | "client";
+/** decided (2026-12-31, PPT only): boards the client approved or cancelled, each tagged CLIENT APPROVED / CLIENT CANCELLED. */
+export type ExportScope = "team" | "client" | "decided";
 export async function downloadTrackingExport(projectId: string, kind: TrackExport, code: string, scope: ExportScope = "team", client?: string | null) {
   const path = kind.startsWith("ppt") ? `ppt${qs({ template: kind.slice(4), scope })}` : `${kind}${qs({ scope })}`;
   const { blob, fileName } = await apiBlob(`${B}/tracking/projects/${projectId}/export/${path}`);
