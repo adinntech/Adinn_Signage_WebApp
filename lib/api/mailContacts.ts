@@ -24,7 +24,8 @@ export const useContactSuggest = (q: string) =>
     queryKey: [...KEY, "suggest", q],
     queryFn: () => api<MailContact[]>(`/mail-contacts/suggest?q=${encodeURIComponent(q)}`),
     enabled: q.trim().length > 0,
-    staleTime: 60_000,
+    // Short, so Address Book adds / edits (even by another admin) show up within seconds.
+    staleTime: 10_000,
     placeholderData: keepPreviousData,
   });
 

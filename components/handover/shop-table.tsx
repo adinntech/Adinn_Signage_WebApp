@@ -3,7 +3,8 @@ import { showMobile } from "@/lib/input-format";
 
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, Columns3, FileSpreadsheet, FileText, History, ImagePlus, Loader2, Pencil, Plus, RotateCcw, Ruler, Store, Trash2, Upload, X } from "lucide-react";
+import { Camera, Columns3, FileSpreadsheet, FileText, History, ImagePlus, Loader2, Pencil, Plus, RotateCcw, Ruler, Search, Store, Trash2, Upload, X } from "lucide-react";
+import { useDebounced } from "@/hooks/use-debounced";
 import { FileRefPreview, type PreviewTarget } from "@/components/upload/file-ref-preview";
 import { ShopVersionsDialog } from "./shop-versions";
 import { SuggestedMediaBadges, SuggestedMediaPicker } from "@/components/workflow/suggested-media";
@@ -632,8 +633,11 @@ export function ShopTable({
   const [slot, setSlot] = useState<number | "">("");
   const slotUpload = useUploadShopSlot(orderId);
   const [slotFile, setSlotFile] = useState<File[]>([]);
-  const orderRows = useHandoverShops(orderId, { page, limit: 25, state, ...(slot ? { slot } : {}) }, !projectId && !!summary?.total, type);
-  const projectRows = useProjectHandoverShops(projectId ?? "", { page, limit: 25, state }, !!projectId && !!summary?.total);
+  // 2027-01-01: common search over every uploaded column (server side, so it covers all pages).
+  const [search, setSearch] = useState("");
+  const q = useDebounced(search.trim());
+  const orderRows = useHandoverShops(orderId, { page, limit: 25, state, ...(slot ? { slot } : {}), ...(q ? { q } : {}) }, !projectId && !!summary?.total, type);
+  const projectRows = useProjectHandoverShops(projectId ?? "", { page, limit: 25, state, ...(q ? { q } : {}) }, !!projectId && !!summary?.total);
   const rows = projectId ? projectRows : orderRows;
   const source: FileSource = projectId ? { projectId } : { orderId };
   const total = summary?.total ?? 0;
@@ -879,6 +883,36 @@ export function ShopTable({
         <ErrorState error={rows.error} onRetry={() => rows.refetch()} />
       ) : (
         <>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3 sm:px-6">
+            <p className="text-sm text-muted-foreground" role="status">
+              {q ? <>Showing <strong className="text-primary">{rows.data.meta.total}</strong> of {slot ? (slotList.find((x) => x.slot === slot)?.shops ?? total) : total} shops</> : <>{rows.data.meta.total} shops</>}
+            </p>
+            <div className="relative w-full sm:w-80">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input
+                aria-label="Search shop details"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search shop details..."
+                className="pl-9 pr-9"
+              />
+              {search && (
+                <button type="button" aria-label="Clear search" onClick={() => { setSearch(""); setPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+                  <X className="size-4" aria-hidden />
+                </button>
+              )}
+            </div>
+          </div>
+          {rows.data.data.length === 0 ? (
+            <div className="border-t border-border px-5 py-8 text-center sm:px-6">
+              <p className="text-sm font-medium text-foreground">No matching shops found</p>
+              {search && <button type="button" onClick={() => { setSearch(""); setPage(1); }} className="mt-1 text-sm text-brand hover:underline">Clear search</button>}
+            </div>
+          ) : (
+          <>
           <div className="max-h-[min(420px,60dvh)] overflow-auto overscroll-contain border-t border-border">
             <table className="w-max min-w-full text-left text-sm" style={cols ? undefined : { minWidth: 1100 }}>
               <thead className="sticky top-0 z-10 bg-muted text-xs font-semibold text-muted-foreground">
@@ -998,6 +1032,8 @@ export function ShopTable({
             </table>
           </div>
           <Pagination meta={rows.data.meta} onPage={setPage} />
+          </>
+          )}
         </>
       )}
 

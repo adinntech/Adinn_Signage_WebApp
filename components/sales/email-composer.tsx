@@ -9,7 +9,6 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { EmailTagInput } from "@/components/mail/email-tag-input";
-import { TagInput } from "@/components/ui/tag-input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
@@ -151,7 +150,8 @@ export function EmailComposer({
       {compact ? (
         // Request email (Gmail style): To with Cc / Bcc links on its right; each optional row opens on demand and can
         // be folded again (its addresses are kept and still sent; the link shows how many). Subject always last.
-        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface shadow-soft">
+        // No overflow-hidden: the address-book suggestions open below the To / Cc / Bcc box; the end rows keep the round corners.
+        <div className="divide-y divide-border rounded-xl border border-border bg-surface shadow-soft [&>div:first-child]:rounded-t-xl [&>div:last-child]:rounded-b-xl">
           {(["to", "cc", "bcc"] as const)
             .filter((k) => k === "to" || (k === "cc" ? showCc : allowBcc && showBcc))
             .map((k) => {
@@ -163,7 +163,7 @@ export function EmailComposer({
                     {k === "to" && <span className="ml-0.5 text-danger">*</span>}
                   </label>
                   <div className="min-w-0">
-                    <TagInput
+                    <EmailTagInput
                       id={id(k)}
                       name={`${idPrefix}-${k}-recipients`}
                       value={list}

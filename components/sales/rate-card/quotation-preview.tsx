@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, FileText, Minus, Plus, Printer } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, EyeOff, FileText, Minus, Plus, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
@@ -300,6 +300,7 @@ export function QuotationPreview({
   latest,
   dirty,
   fitWidth = false,
+  onHide,
 }: {
   orderId: string;
   /** Where the saved PDFs are read from (default: the order). */
@@ -312,6 +313,8 @@ export function QuotationPreview({
   latest: Revision | null;
   dirty: boolean;
   fitWidth?: boolean;
+  /** When given, a "Hide Preview" button shows in the header (the editor then takes the full width). */
+  onHide?: () => void;
 }) {
   const toast = useToast();
   const [page, setPage] = useState(0);
@@ -350,7 +353,14 @@ export function QuotationPreview({
             <p className="text-xs text-muted-foreground">Live preview of the ADINN rate card PDF</p>
           </div>
         </div>
-        <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-bold", dirty || !latest ? "bg-warning-soft text-warning" : "bg-success-soft text-success")}>{label}</span>
+        <div className="flex items-center gap-2">
+          <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-bold", dirty || !latest ? "bg-warning-soft text-warning" : "bg-success-soft text-success")}>{label}</span>
+          {onHide && (
+            <Button type="button" variant="ghost" size="sm" onClick={onHide} aria-label="Hide PDF preview">
+              <EyeOff className="size-4" aria-hidden /> Hide Preview
+            </Button>
+          )}
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-2">
         {!fitWidth && (

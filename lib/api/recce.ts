@@ -244,7 +244,7 @@ export async function downloadProjectShopPdf(projectId: string) {
   saveBlob(blob, fileName ?? "shop-list.pdf");
 }
 
-export function useProjectHandoverShops(projectId: string, params: { page: number; limit: number; state?: string }, enabled = true) {
+export function useProjectHandoverShops(projectId: string, params: { page: number; limit: number; state?: string; q?: string }, enabled = true) {
   return useQuery({
     queryKey: ["projects", projectId, "bd-handover", "shops", params],
     queryFn: () => apiPage<HandoverShop>(`/projects/${projectId}/bd-handover/shops${qs(params)}`),

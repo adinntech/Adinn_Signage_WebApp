@@ -27,6 +27,7 @@ export function TagInput({
   onDraftChange,
   name,
   options,
+  emptyText,
 }: {
   /** Form field name of the typing box (a neutral one keeps browsers from treating it as a saved-contact field). */
   name?: string;
@@ -41,6 +42,8 @@ export function TagInput({
   onDraftChange?: (draft: string) => void;
   /** Suggestions for the text typed so far. Already-added values are left out. */
   options?: TagOption[];
+  /** Shown in the list when text is typed but nothing matches (e.g. "No matching contacts"); Enter still adds the typed text. */
+  emptyText?: string;
 }) {
   const [draft, setDraftState] = React.useState("");
   const [focused, setFocused] = React.useState(false);
@@ -66,6 +69,7 @@ export function TagInput({
   };
   const shown = (options ?? []).filter((o) => !value.some((v) => v.toLowerCase() === o.value.toLowerCase())).slice(0, 8);
   const open = focused && !disabled && draft.trim() !== "" && shown.length > 0;
+  const showEmpty = !!emptyText && focused && !disabled && draft.trim() !== "" && shown.length === 0;
   const listId = `${id ?? "tags"}-options`;
   return (
     <div className="relative">
@@ -113,7 +117,11 @@ export function TagInput({
           disabled={disabled}
           placeholder={value.length ? "" : placeholder}
           onFocus={() => setFocused(true)}
-          onChange={(e) => (e.target.value.endsWith(",") ? add(e.target.value) : setDraft(e.target.value))}
+          onChange={(e) => {
+            setFocused(true); // typing again after Escape reopens the list
+            if (e.target.value.endsWith(",")) add(e.target.value);
+            else setDraft(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (open && e.key === "ArrowDown") {
               e.preventDefault();
@@ -121,7 +129,7 @@ export function TagInput({
             } else if (open && e.key === "ArrowUp") {
               e.preventDefault();
               setActive((a) => (a <= 0 ? shown.length - 1 : a - 1));
-            } else if (open && e.key === "Escape") {
+            } else if ((open || showEmpty) && e.key === "Escape") {
               e.preventDefault();
               setFocused(false);
             } else if (e.key === "Enter") {
@@ -165,6 +173,11 @@ export function TagInput({
             </li>
           ))}
         </ul>
+      )}
+      {showEmpty && (
+        <div role="status" className="absolute left-0 right-0 top-full z-50 mt-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-muted-foreground shadow-card">
+          {emptyText}
+        </div>
       )}
     </div>
   );

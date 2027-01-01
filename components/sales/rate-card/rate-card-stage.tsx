@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Controller, useFieldArray, useForm, useWatch, type FieldPath } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BarChart3, Building2, ClipboardList, Copy, Download, Eye, History, ListChecks, Lock, Mail, MailCheck, MapPin, Plus, Save, ScrollText, Send, SkipForward, Trash2, UserRound } from "lucide-react";
+import { BarChart3, Building2, ClipboardList, Copy, Download, Eye, EyeOff, History, ListChecks, Lock, Mail, MailCheck, MapPin, Plus, Save, ScrollText, Send, SkipForward, Trash2, UserRound } from "lucide-react";
 import { z } from "zod";
 import { normalizeMobile } from "@/components/clients/company-form";
 import { Button } from "@/components/ui/button";
@@ -161,6 +161,8 @@ function Editor({ data, orderId, withEmail, step }: { data: QuotationState; orde
   };
   const send = useSendEmail(orderId, "RATE_CARD");
   const [copyOpen, setCopyOpen] = useState(false);
+  // Show/Hide PDF preview: only the preview panel unmounts; the form state lives here, so edits are kept.
+  const [showPreview, setShowPreview] = useState(true);
   const [compareOpen, setCompareOpen] = useState(false);
   const [tab, setTab] = useState<BottomTab>("history");
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -358,10 +360,12 @@ function Editor({ data, orderId, withEmail, step }: { data: QuotationState; orde
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="xl:sticky xl:top-0 xl:h-[max(600px,calc(100dvh-17rem))]">
-          <QuotationPreview orderId={orderId} source={source} values={previewValues} quotationRef={data.quotationRef} clientName={step?.clientName ?? data.clientName} company={data.company} latest={data.latest} dirty={dirty} fitWidth={!!step} />
-        </div>
+      <div className={cn("grid gap-5", showPreview && "xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]")}>
+        {showPreview && (
+          <div className="xl:sticky xl:top-0 xl:h-[max(600px,calc(100dvh-17rem))]">
+            <QuotationPreview orderId={orderId} source={source} values={previewValues} quotationRef={data.quotationRef} clientName={step?.clientName ?? data.clientName} company={data.company} latest={data.latest} dirty={dirty} fitWidth={!!step} onHide={step ? undefined : () => setShowPreview(false)} />
+          </div>
+        )}
 
         <Card className="min-w-0 p-5 sm:p-6">
           <div className="mb-5 flex flex-wrap items-start justify-between gap-2">
@@ -369,6 +373,12 @@ function Editor({ data, orderId, withEmail, step }: { data: QuotationState; orde
               <h2 className="text-base font-semibold text-primary">Rate Card Editor</h2>
               <p className="text-xs text-muted-foreground">Update client details, signage items, pricing and terms. Changes reflect in the PDF preview.</p>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+            {!step && !showPreview && (
+              <Button type="button" variant="brand-outline" size="sm" onClick={() => setShowPreview(true)} aria-label="Show PDF preview">
+                <Eye className="size-4" aria-hidden /> Show Preview
+              </Button>
+            )}
             {!data.editable ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground" title={data.lockedReason ?? undefined}>
                 <Lock className="size-3.5" aria-hidden /> Locked
@@ -380,12 +390,17 @@ function Editor({ data, orderId, withEmail, step }: { data: QuotationState; orde
             ) : (
               <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">Not saved yet</span>
             )}
+            </div>
           </div>
 
           {step && (
             // Stays at the top of the drawer while the fields scroll (opaque, so fields pass under it, not through it).
             <div role="toolbar" aria-label="Rate card actions" className="sticky top-0 z-10 -mx-5 -mt-2 mb-5 flex flex-wrap gap-2 border-b border-border bg-surface px-5 py-3 sm:-mx-6 sm:px-6">
               {actions}
+              {/* One Show/Hide Preview toggle, kept top-right in this sticky toolbar while the editor scrolls. */}
+              <Button type="button" variant="brand-outline" size="sm" className="ml-auto" onClick={() => setShowPreview((s) => !s)} aria-pressed={!showPreview} aria-label={showPreview ? "Hide PDF preview" : "Show PDF preview"}>
+                {showPreview ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />} {showPreview ? "Hide Preview" : "Show Preview"}
+              </Button>
             </div>
           )}
           {data.lockedReason && <p className="-mt-2 mb-4 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{data.lockedReason}</p>}
