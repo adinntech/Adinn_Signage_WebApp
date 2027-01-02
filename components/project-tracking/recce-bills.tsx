@@ -13,7 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api";
 import { fetchBillFile, useApproveBill, useBillFileUrl, useMoveToHead, useRecceBills, useReleaseOverflow, useRejectBill, useUnverifyBill, useVerifyBills, type BillFile, type BillStatusFilter, type OverflowAccounts, type OverflowAccountsStatus, type OverflowPayout, type PendingRelease, type RecceBill, type RecceBillStatus } from "@/lib/api/recceBills";
-import { useBalanceReplyDraft, useReleaseBalance } from "@/lib/api/inhouseAllowance";
+import { useBalanceReplyDraft, useExcessReturns, useReleaseBalance } from "@/lib/api/inhouseAllowance";
+import { ExcessLockTag, ExcessReturnButton, ExcessReturnModal, excessPeople } from "./excess-return-mail";
 import { InhouseMailHistory } from "@/components/inhouse-allowance/mail-history";
 import { usePetrolClaims, type PetrolClaim } from "@/lib/api/petrolClaims";
 import { useRecceReturns } from "@/lib/api/recceReturns";
@@ -281,6 +282,37 @@ function ExcessModal({ projectId, userId, scope, onClose }: { projectId: string;
   );
 }
 
+/**
+ * 2027-01-01: Total / Verified / Not verified / Rejected of the bills in the list (same filters as the list), so the user sees at a
+ * glance how much is claimed and how much is still to verify. Verified = verified by Operations, with the Head / CMD, or settled.
+ */
+function BillTotals({ bills }: { bills: RecceBill[] }) {
+  const sum = (list: RecceBill[]) => ({ count: list.length, amount: list.reduce((n, b) => n + (b.amount ?? 0), 0) });
+  const rejected = bills.filter((b) => b.status === "REJECTED");
+  const notVerified = bills.filter((b) => b.status === "PENDING" && (b.stage ?? "OPS") === "OPS" && !b.verified);
+  const verified = bills.filter((b) => b.status !== "REJECTED" && !notVerified.includes(b));
+  const cells: { label: string; hint: string; v: { count: number; amount: number }; icon: LucideIcon; tone: string; bg: string }[] = [
+    { label: "Total bills", hint: "All bills in this list", v: sum(bills), icon: ReceiptIndianRupee, tone: "#102449", bg: "#EEF2FF" },
+    { label: "Verified", hint: "Verified, with Head / CMD or settled", v: sum(verified), icon: CheckCircle2, tone: "#047857", bg: "#ECFDF5" },
+    { label: "Not verified", hint: "Waiting for Operations to verify", v: sum(notVerified), icon: Clock3, tone: "#B45309", bg: "#FFFBEB" },
+    { label: "Rejected", hint: "Not counted in any amount", v: sum(rejected), icon: XCircle, tone: "#B42318", bg: "#FEF3F2" },
+  ];
+  return (
+    <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Bill totals">
+      {cells.map(({ label, hint, v, icon: Icon, tone, bg }) => (
+        <div key={label} className="flex items-center gap-3 rounded-xl border border-[#EEF0F3] bg-white px-3 py-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg" style={{ background: bg, color: tone }}><Icon className="size-4" aria-hidden /></span>
+          <span className="min-w-0">
+            <span className="block text-xs font-semibold text-[#4B5563]">{label} <span className="font-normal text-[#6B7280]">· {v.count} bill{v.count === 1 ? "" : "s"}</span></span>
+            <span className="block text-lg font-bold tabular-nums" style={{ color: tone }}>{inr(v.amount)}</span>
+            <span className="block truncate text-[11px] text-[#6B7280]">{hint}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const kindOf = (f: BillFile): "image" | "pdf" | "audio" | "other" => {
   const m = f.mimeType ?? "";
   if (m.startsWith("image/")) return "image";
@@ -377,7 +409,7 @@ export function BillHistory({ bill, onOpen }: { bill: RecceBill; onOpen: (f: Bil
   );
 }
 
-function BillCard({ bill, onApprove, onReject, onOpen, onUnverify, selectable, selected, onSelect }: { bill: RecceBill; onApprove: () => void; onReject: () => void; onOpen: (f: BillFile) => void; onUnverify?: () => void; /** 2026-12-29: a bill Operations can still verify can be picked for "Verify selected". */ selectable?: boolean; selected?: boolean; onSelect?: (v: boolean) => void }) {
+function BillCard({ bill, onApprove, onReject, onOpen, onUnverify, selectable, selected, onSelect, locked }: { /** 2027-01-01: in an excess return mail: no reject / undo verify. */ locked?: boolean; bill: RecceBill; onApprove: () => void; onReject: () => void; onOpen: (f: BillFile) => void; onUnverify?: () => void; /** 2026-12-29: a bill Operations can still verify can be picked for "Verify selected". */ selectable?: boolean; selected?: boolean; onSelect?: (v: boolean) => void }) {
   const [history, setHistory] = useState(false);
   return (
     <li className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
@@ -388,6 +420,7 @@ function BillCard({ bill, onApprove, onReject, onOpen, onUnverify, selectable, s
             <b className="text-[#111827]">{bill.billNo}</b>
             <BillStatus bill={bill} />
             {bill.currentVersion > 1 && <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 text-xs font-semibold text-[#374151]">V{bill.currentVersion}</span>}
+            {locked && <ExcessLockTag />}
           </div>
           <p className="text-sm text-[#4B5563]">
             {bill.user.name ?? "In-house staff"} · Submitted {fmtAt(bill.submittedAt)}
@@ -413,7 +446,7 @@ function BillCard({ bill, onApprove, onReject, onOpen, onUnverify, selectable, s
             {bill.claimedAmount != null && bill.claimedAmount > bill.amount && <s className="block text-sm tabular-nums text-[#9CA3AF]">{inr(bill.claimedAmount)}</s>}
             <span className="text-xl font-bold tabular-nums text-[#111827]">{inr(bill.amount)}</span>
           </p>
-          {bill.status === "PENDING" && (bill.stage ?? "OPS") === "OPS" && (
+          {bill.status === "PENDING" && (bill.stage ?? "OPS") === "OPS" && !locked && (
             <div className="flex gap-2">
               <Button size="sm" variant="outline" className="border-[#FDA29B] text-[#B42318] hover:bg-[#FEF3F2]" onClick={onReject}>
                 <XCircle className="size-4" aria-hidden />Reject
@@ -663,6 +696,10 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
   const [reason, setReason] = useState("");
   const [viewing, setViewing] = useState<{ billId: string; file: BillFile } | null>(null);
   const [excessOpen, setExcessOpen] = useState(false);
+  // 2027-01-01: excess return mail to Accounts (one person each), after the bills and the return are verified.
+  const excess = useExcessReturns(projectId);
+  const [returnMailOpen, setReturnMailOpen] = useState(false);
+  const lockedBills = new Set(excess.data?.lockedBillIds ?? []);
   // 2026-12-19: bills inside the released cash vs overflow bills; the pending release modal.
   const [releaseOpen, setReleaseOpen] = useState(false);
   const d = q.data;
@@ -775,6 +812,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
         ]}
       />
       {releaseOpen && d.releases && <ReleaseModal rows={d.releases} onClose={() => setReleaseOpen(false)} />}
+      {returnMailOpen && excess.data && <ExcessReturnModal data={excess.data} people={excessPeople(excess.data, userId)} onClose={() => setReturnMailOpen(false)} />}
       {excessOpen && <ExcessModal projectId={projectId} userId={userId} scope={money} onClose={() => setExcessOpen(false)} />}
 
       <div className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm">
@@ -834,8 +872,12 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
               </button>
             ))}
           </div>
+          {active === "returns" && (
+            <span className="ml-auto"><ExcessReturnButton count={excessPeople(excess.data, userId).length} onClick={() => setReturnMailOpen(true)} /></span>
+          )}
           {onBills && (
           <span className="ml-auto flex flex-wrap gap-2">
+            <ExcessReturnButton count={excessPeople(excess.data, userId).length} onClick={() => setReturnMailOpen(true)} />
             {!!d.releases?.length && (
               <Button size="sm" variant="outline" className="border-[#99F6E4] text-[#0F766E]" onClick={() => setReleaseOpen(true)}>
                 <Hourglass className="size-4" aria-hidden />Release pending amount ({d.releases.filter((r) => r.ready).length}/{d.releases.length} ready)
@@ -859,8 +901,9 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
           )}
         </div>
 
+        {active === "bills" && shownBills.length > 0 && <BillTotals bills={shownBills} />}
         {active === "payments" ? (
-          <InhouseMailHistory key={`pay-${userId}`} source="ALL" projectId={projectId} userId={userId || undefined} allowResend={["BALANCE_RELEASE"]} full />
+          <InhouseMailHistory key={`pay-${userId}`} source="ALL" projectId={projectId} userId={userId || undefined} allowResend={["BALANCE_RELEASE", "EXCESS_RETURN"]} full />
         ) : active === "petrol" ? (
           <PetrolClaimsPanel key={`pet-${userId}`} projectId={projectId} personId={userId} money={userId ? { cash: d.suspense?.outstanding ?? 0, pendingRelease: d.money?.pendingRelease ?? 0 } : undefined} />
         ) : active === "returns" ? (
@@ -882,6 +925,7 @@ export function RecceBillsPanel({ projectId }: { projectId: string }) {
                 selectable={toVerify.some((x) => x.id === b.id)}
                 selected={!!picked[b.id]}
                 onSelect={(v) => setPicked((p) => ({ ...p, [b.id]: v }))}
+                locked={lockedBills.has(b.id)}
               />
             ))}
           </ul>

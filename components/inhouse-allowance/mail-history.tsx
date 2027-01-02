@@ -21,7 +21,7 @@ const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigi
 const istDay = (s: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(s));
 const when = (s?: string | null) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) : "-");
 const PAGE = 10;
-const SOURCE_LABEL: Record<InhouseMailSource, string> = { CMD_APPROVAL: "CMD approval · 1st release", BALANCE_RELEASE: "Balance release", OVERFLOW_RELEASE: "Overflow release" };
+const SOURCE_LABEL: Record<InhouseMailSource, string> = { CMD_APPROVAL: "CMD approval · 1st release", BALANCE_RELEASE: "Balance release", OVERFLOW_RELEASE: "Overflow release", EXCESS_RETURN: "Excess return" };
 /** 2026-12-28: Accounts' answer on the mail (from their reply in the thread, or marked by hand). */
 const PAY: Record<PaymentStatus, { label: string; tone: Tone }> = {
   AWAITING: { label: "Awaiting accounts", tone: "neutral" }, PAID: { label: "Paid", tone: "success" }, REJECTED: { label: "Rejected", tone: "danger" },

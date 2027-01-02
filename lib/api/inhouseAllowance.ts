@@ -37,7 +37,7 @@ export function useSaveAllowanceRecipients() {
 }
 
 /** 2026-12-24 (CMD): the CMD approval / overflow release mails, sent or failed, with resend. */
-export type InhouseMailSource = "CMD_APPROVAL" | "OVERFLOW_RELEASE" | "BALANCE_RELEASE";
+export type InhouseMailSource = "CMD_APPROVAL" | "OVERFLOW_RELEASE" | "BALANCE_RELEASE" | "EXCESS_RETURN";
 /** 2026-12-28: Accounts' answer on a mail (read from their reply, or marked by hand). */
 export type PaymentStatus = "AWAITING" | "PAID" | "REJECTED" | "REVIEW" | "MIXED";
 export interface PaymentReply { status: string | null; from: string | null; receivedAt: string | null; snippet: string | null; reason: string | null; manual: boolean; at: string | null }
@@ -80,7 +80,27 @@ export function useResendInhouseMail() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api<{ sent: boolean }>(`/inhouse-mails/${encodeURIComponent(id)}/resend`, { method: "POST" }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["inhouse-mails"] }),
+    // 2027-01-01: an excess return mail resent changes the Recce Bills excess state too.
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["inhouse-mails"] }); qc.invalidateQueries({ queryKey: ["recce-bills", "excess"] }); },
+  });
+}
+
+/** 2027-01-01: excess return mail of one in-house person (Operations, Recce Bills). Backend figures only. */
+export interface ExcessPerson {
+  userId: string; name: string; employeeId: string | null; approved: number; released: number; bills: number; billCount: number; pendingBills: number;
+  returnAmount: number; returnedValue: number; returns: { id: string; returnNo: string; amount: number }[];
+  show: boolean; canSend: boolean; blocked: string | null; lastMail: { requestId: string; status: "SENT" | "FAILED"; sentAt: string | null; amount: number } | null;
+}
+export interface ExcessReturns { project: { id: string; code: string; name: string }; to: string[]; cc: string[]; bcc: string[]; subject: string; people: ExcessPerson[]; lockedBillIds: string[] }
+export const useExcessReturns = (projectId: string) =>
+  // Under "recce-bills": every bill / return action (verify, reject, undo, return approve) refreshes it too.
+  useQuery({ queryKey: ["recce-bills", "excess", projectId], queryFn: () => api<ExcessReturns>(`/excess-returns?projectId=${projectId}`), enabled: !!projectId });
+export function useSendExcessReturn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { projectId: string; userId: string }) => api<{ requestId: string; name: string; returnAmount: number }>("/excess-returns/send", { method: "POST", body: JSON.stringify(b) }),
+    // A failed send is saved for resend too, so refresh either way.
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["inhouse-mails"] }); qc.invalidateQueries({ queryKey: ["recce-bills"] }); },
   });
 }
 
