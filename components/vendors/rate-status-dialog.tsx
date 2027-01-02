@@ -147,7 +147,7 @@ export function RateStatusDialog({ name, contactId, approval: listed, onClose }:
         {replyRead && <p className="flex items-center gap-2 rounded-xl bg-[#e8eefb] px-3 py-2 text-xs text-navy" data-testid="newest-reply"><Info className="size-4 shrink-0 text-royal" aria-hidden />This decision was captured from a system-tracked email reply.</p>}
       </div>
     </Modal>
-    {analysing && <RateAnalysisDialog name={name} history={live.data} loading={live.isPending} onClose={() => setAnalysing(false)} />}
+    {analysing && <RateAnalysisDialog name={name} contactId={contactId} history={live.data} loading={live.isPending} onClose={() => setAnalysing(false)} />}
     </>
   );
 }

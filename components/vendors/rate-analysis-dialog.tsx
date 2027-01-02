@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownRight, ArrowUpRight, CalendarDays, Car, Layers, LineChart, Repeat, Send, Store, TrendingDown, TrendingUp, User, type LucideIcon } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, CalendarDays, Car, FileDown, Layers, LineChart, Repeat, Send, Store, TrendingDown, TrendingUp, User, type LucideIcon } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { analyse, chartPoints, stamp, niceTicks, type ChartPoint, type Period, type RateAnalysis, type RateField } from "@/lib/rate-analysis";
-import type { CostHistory } from "@/lib/api/vendors";
+import { useRateReport, type CostHistory } from "@/lib/api/vendors";
+import { useToast } from "@/components/ui/toast";
+import { errorMessage } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 const money = (n: number | null) => (n == null ? "–" : `₹${n}`);
@@ -148,14 +151,23 @@ function RequestList({ requests }: { requests: CostHistory["requests"] }) {
 }
 
 /** Rate History & Analysis of one vendor: when and how many times each amount rose or fell, by all time, year or month. */
-export function RateAnalysisDialog({ name, history, loading, onClose }: { name: string; history: CostHistory | undefined; loading: boolean; onClose: () => void }) {
+export function RateAnalysisDialog({ name, contactId, history, loading, onClose }: { name: string; contactId: string; history: CostHistory | undefined; loading: boolean; onClose: () => void }) {
+  const toast = useToast();
+  const { can } = useAuth();
+  const report = useRateReport();
+  const download = () => report.mutate({ contactId, name }, { onSuccess: () => toast("PDF downloaded"), onError: (e) => toast(errorMessage(e), "error") });
   const [field, setField] = useState<RateField>("ratePerShop");
   const [period, setPeriod] = useState<Period>("all");
   const a = analyse(history, field);
   const fieldLabel = FIELDS.find((f) => f.key === field)!.label;
   const s = a.summary;
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title="Rate History & Analysis" description={name} className="max-w-4xl" footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
+    <Modal open onOpenChange={(o) => !o && onClose()} title="Rate History & Analysis" description={name} className="max-w-4xl" footer={
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" onClick={onClose}>Close</Button>
+        {can("vendors:manage") && <Button loading={report.isPending} disabled={!history} onClick={download}><FileDown className="size-4" aria-hidden /> Download PDF</Button>}
+      </div>
+    }>
       {loading && !history ? <p className="py-10 text-center text-sm text-muted-foreground">Loading the rate history…</p> : (
         <div className="space-y-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">

@@ -457,3 +457,16 @@ export function useCreateVendorLogin(vendorId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: [...key, "logins", vendorId] }),
   });
 }
+
+/** The shops of one route, when the rate report is made from a project's plan. */
+export interface RateReportArea { id: string; areaName: string; siteIds: string[]; routeSiteIds?: string[]; origin?: { lat: number; lng: number; name?: string }; far?: boolean }
+
+/** Makes the vendor rate report PDF (the server keeps a copy in storage) and saves it to this computer. */
+export function useRateReport() {
+  return useMutation({
+    mutationFn: async ({ contactId, name, project }: { contactId: string; name: string; project?: RateReportArea }) => {
+      const r = await apiBlob(`/vendors/zoho-directory/${contactId}/rate-report`, { method: "POST", body: JSON.stringify(project ? { project } : {}) });
+      saveBlob(r.blob, r.fileName ?? `Rate_Report_${name.replace(/[^A-Za-z0-9]+/g, "_")}.pdf`);
+    },
+  });
+}

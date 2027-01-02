@@ -204,12 +204,13 @@ export async function apiPage<T>(path: string, init: RequestInit = {}): Promise<
   return { data, meta: env.meta ?? { page: 1, limit: data.length, total: data.length, totalPages: 1 } };
 }
 
-async function rawBlob(path: string): Promise<{ blob: Blob; fileName?: string }> {
-  const h = new Headers();
+async function rawBlob(path: string, init: RequestInit = {}): Promise<{ blob: Blob; fileName?: string }> {
+  const h = new Headers(init.headers);
+  if (typeof init.body === "string" && !h.has("Content-Type")) h.set("Content-Type", "application/json");
   if (accessToken) h.set("Authorization", `Bearer ${accessToken}`);
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { headers: h, credentials: "include" });
+    res = await fetch(`${API_URL}${path}`, { ...init, headers: h, credentials: "include" });
   } catch {
     throw new ApiError(0, "NETWORK_ERROR", "Unable to reach the server. Check your connection and try again.");
   }
@@ -223,8 +224,8 @@ async function rawBlob(path: string): Promise<{ blob: Blob; fileName?: string }>
 }
 
 /** Authenticated binary download (exports/templates); on 401 refreshes once and retries. */
-export function apiBlob(path: string): Promise<{ blob: Blob; fileName?: string }> {
-  return withRefresh(() => rawBlob(path));
+export function apiBlob(path: string, init?: RequestInit): Promise<{ blob: Blob; fileName?: string }> {
+  return withRefresh(() => rawBlob(path, init));
 }
 
 /** Save a blob to disk via a temporary link. */

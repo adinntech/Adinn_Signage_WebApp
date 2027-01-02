@@ -2,7 +2,7 @@
 import { showMobile } from "@/lib/input-format";
 
 import { useEffect, useState } from "react";
-import { BadgeIndianRupee, Check, ChevronDown, CloudDownload, MapPin, Pencil, Search, Trash2 } from "lucide-react";
+import { BadgeIndianRupee, Check, ChevronDown, CloudDownload, FileDown, MapPin, Pencil, Search, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { EmptyState, ErrorState, RowsSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { useDebounced } from "@/hooks/use-debounced";
 import { errorMessage } from "@/lib/api";
-import { downloadZohoVendors, useCostHistory, useSetZohoPrice, useZohoDirectory, useStartZohoCitySync, useZohoVendorCities, type ZohoVendorRow } from "@/lib/api/vendors";
+import { downloadZohoVendors, useCostHistory, useRateReport, useSetZohoPrice, useZohoDirectory, useStartZohoCitySync, useZohoVendorCities, type ZohoVendorRow } from "@/lib/api/vendors";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ExportMenu } from "./export-menu";
@@ -216,6 +216,8 @@ function WithCost({ canWrite, onView, onEdit, onRemove, onStatus, onBank }: { ca
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim());
   const [page, setPage] = useState(1);
+  const toast = useToast();
+  const report = useRateReport();
   const [limit, setLimit] = useState(10);
   const list = useZohoDirectory({ page, limit, q: dq || undefined, price: "set" });
   const rows = list.data?.data ?? [];
@@ -266,6 +268,7 @@ function WithCost({ canWrite, onView, onEdit, onRemove, onStatus, onBank }: { ca
                   <td className="px-4 py-3">
                     {canWrite && (
                       <div className="flex justify-end gap-1">
+                        <Button size="icon" variant="ghost" aria-label={`Download rate history PDF of ${v.name}`} title="Rate history PDF" loading={report.isPending && report.variables?.contactId === v.zohoContactId} onClick={(e) => { e.stopPropagation(); report.mutate({ contactId: v.zohoContactId, name: v.name }, { onSuccess: () => toast("PDF downloaded"), onError: (err) => toast(errorMessage(err), "error") }); }}>{report.isPending && report.variables?.contactId === v.zohoContactId ? null : <FileDown className="size-4" aria-hidden />}</Button>
                         <Button size="icon" variant="ghost" aria-label={`Edit cost of ${v.name}`} onClick={(e) => { e.stopPropagation(); onEdit(v); }}><Pencil className="size-4" aria-hidden /></Button>
                         <Button size="icon" variant="ghost" className="text-loss" aria-label={`Remove cost of ${v.name}`} onClick={(e) => { e.stopPropagation(); onRemove(v); }}><Trash2 className="size-4" aria-hidden /></Button>
                       </div>

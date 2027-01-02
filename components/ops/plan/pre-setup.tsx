@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LocateShops } from "@/components/allocation/locate-shops";
 import { AllocationMap } from "@/components/allocation/map-loader";
 import { useSetCoords, useSetOrigin } from "@/lib/api/allocation";
-import { ArrowRight, BedDouble, Lock, CalendarDays, CheckCircle2, ChevronDown, Clock, History, Info, Loader2, LocateFixed, MapPin, Pencil, Plus, Route, Save, Search, SlidersHorizontal, Sun, TriangleAlert, Users, type LucideIcon } from "lucide-react";
+import { ArrowRight, BedDouble, Lock, CalendarDays, CheckCircle2, ChevronDown, Clock, FileDown, History, Info, Loader2, LocateFixed, MapPin, Pencil, Plus, Route, Save, Search, SlidersHorizontal, Sun, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { BudgetStrip, HowItWorks, MapBusy, SkillPicker } from "./pre-setup-parts";
 import { PlanHistory, RouteChanges } from "./plan-history";
 import { VendorCostDialog, type CostVendor } from "@/components/vendors/vendor-cost-dialog";
@@ -23,7 +23,7 @@ import { errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { findPlace, useAddBase, useBases, useCost, usePlanHistory, usePlanShops, useReadiness, useRoadPath, useSetPlanVendorRate, useSuggestPlan, type Channel, type CostView, type PlanHistoryRow, type PlanLeg, type PlannerMode, type SuggestResult } from "@/lib/api/costing";
 import { useRates } from "@/lib/api/recce-cost";
-import { useActiveVendors, useVendorSkills, type Vendor } from "@/lib/api/vendors";
+import { useActiveVendors, useRateReport, useVendorSkills, type Vendor } from "@/lib/api/vendors";
 import { todayIst } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -225,7 +225,7 @@ function Glow({ on, children }: { on: boolean; children: React.ReactNode }) {
 }
 
 /** One way of doing the route as a tile to pick: who, the price, and a short badge. The picked tile is outlined. */
-function ChoiceTile({ title, sub, total, perShop, color, active, cheapest, badge, onPick, empty, onEditRate }: { title: string; sub?: string | undefined; total?: number; perShop?: number; color: string; active: boolean; cheapest?: boolean; badge?: string | undefined; onPick?: (() => void) | undefined; empty?: string; /** Changes the price per shop (vendor tile). */ onEditRate?: (() => void) | undefined }) {
+function ChoiceTile({ title, sub, total, perShop, color, active, cheapest, badge, onPick, empty, onEditRate, onExport, exporting }: { title: string; sub?: string | undefined; total?: number; perShop?: number; color: string; active: boolean; cheapest?: boolean; badge?: string | undefined; onPick?: (() => void) | undefined; empty?: string; /** Changes the price per shop (vendor tile). */ onEditRate?: (() => void) | undefined; /** Downloads the vendor's rate history PDF for this route (vendor tile). */ onExport?: (() => void) | undefined; exporting?: boolean | undefined }) {
   const body = empty ? <p className="mt-1 text-xs text-muted-foreground">{empty}</p> : (
     <>
       <span className="truncate text-xs text-muted-foreground" title={sub}>{sub}</span>
@@ -236,6 +236,12 @@ function ChoiceTile({ title, sub, total, perShop, color, active, cheapest, badge
           <button type="button" data-no-open onClick={(e) => { e.stopPropagation(); onEditRate(); }} aria-label={`Edit price per shop of ${title}`}
             className="inline-flex cursor-pointer items-center gap-1 self-center rounded-md border border-royal/30 px-1.5 py-0.5 text-[11px] font-semibold text-royal hover:bg-royal hover:text-white">
             <Pencil className="size-3" aria-hidden /> Edit rate
+          </button>
+        )}
+        {onExport && (
+          <button type="button" data-no-open disabled={exporting} onClick={(e) => { e.stopPropagation(); onExport(); }} aria-label={`Download rate history PDF of ${title}`} title="Cost history, approvals and this route with map links"
+            className="inline-flex cursor-pointer items-center gap-1 self-center rounded-md border border-royal/30 px-1.5 py-0.5 text-[11px] font-semibold text-royal hover:bg-royal hover:text-white disabled:cursor-wait disabled:opacity-60">
+            {exporting ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <FileDown className="size-3" aria-hidden />} PDF
           </button>
         )}
         {cheapest && <span className="ml-auto rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">Cheapest</span>}
@@ -487,9 +493,9 @@ function TripPanel({ c, start, canEdit, busy, onSeparate }: { c: AreaCard; start
   );
 }
 
-function Card({ c, start, color, hot, onHot, selected, onSelect, shopNames, shopList, focusId, placingId, onFocusShop, onMap, canEdit, vendors, onPreview, onStay, onFar, onSeparate, separated, stayBusy, edits, busy, onEditRate }: {
+function Card({ c, start, color, hot, onHot, selected, onSelect, shopNames, shopList, focusId, placingId, onFocusShop, onMap, canEdit, vendors, onPreview, onStay, onFar, onSeparate, separated, stayBusy, edits, busy, onEditRate, onExportPdf, exporting }: {
   c: AreaCard; start: string; color: string; hot: boolean; onHot: (on: boolean) => void; selected: boolean; onSelect: () => void; shopNames: string[]; shopList: { id: string; name: string; pinned: boolean }[]; focusId: string | null; placingId: string | null; onFocusShop: (id: string) => void; onMap: number; canEdit: boolean; vendors: Vendor[];
-  onPreview: (channel: Channel, vendorId?: string) => void; onStay: (on: boolean) => void; onFar: (on: boolean, reason?: string) => void; onSeparate: (on: boolean) => void; separated: boolean; stayBusy: boolean; edits: PlanHistoryRow[]; busy: boolean; onEditRate?: (() => void) | undefined;
+  onPreview: (channel: Channel, vendorId?: string) => void; onStay: (on: boolean) => void; onFar: (on: boolean, reason?: string) => void; onSeparate: (on: boolean) => void; separated: boolean; stayBusy: boolean; edits: PlanHistoryRow[]; busy: boolean; onEditRate?: (() => void) | undefined; onExportPdf?: (() => void) | undefined; exporting: boolean;
 }) {
   /** A pick is only held on this page; it is saved (and written to the planning history) when "Save & Allocate" is pressed. */
   const pick = (channel: Channel, vendorId?: string) => onPreview(channel, vendorId);
@@ -534,7 +540,7 @@ function Card({ c, start, color, hot, onHot, selected, onSelect, shopNames, shop
         )}
         <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2" role="radiogroup" aria-label="Who does this route">
           <ChoiceTile title="In-house team" sub={c.inHouse.note} total={c.inHouse.total} perShop={c.inHouse.perShop} color={IN_COLOR} active={c.channel === "IN_HOUSE"} cheapest={inCheaper && !!c.vendor} badge={c.channel === "IN_HOUSE" ? c.mark : undefined} onPick={canEdit && !busy ? () => pick("IN_HOUSE") : undefined} />
-          <ChoiceTile title={c.vendorName ?? "Vendor"} sub={c.vendor?.note} {...(c.vendor ? { total: c.vendor.total, perShop: c.vendor.perShop } : { empty: "No vendor with a cost in Vendor master for this route. Add costs in Vendors → Vendor master" })} color={VENDOR_COLOR} active={c.channel === "VENDOR"} cheapest={!!c.vendor && !inCheaper} badge={c.channel === "VENDOR" ? c.mark : undefined} onPick={canEdit && !busy && c.vendorId ? () => pick("VENDOR", c.vendorId!) : undefined} onEditRate={c.vendor && !busy ? onEditRate : undefined} />
+          <ChoiceTile title={c.vendorName ?? "Vendor"} sub={c.vendor?.note} {...(c.vendor ? { total: c.vendor.total, perShop: c.vendor.perShop } : { empty: "No vendor with a cost in Vendor master for this route. Add costs in Vendors → Vendor master" })} color={VENDOR_COLOR} active={c.channel === "VENDOR"} cheapest={!!c.vendor && !inCheaper} badge={c.channel === "VENDOR" ? c.mark : undefined} onPick={canEdit && !busy && c.vendorId ? () => pick("VENDOR", c.vendorId!) : undefined} onEditRate={c.vendor && !busy ? onEditRate : undefined} onExport={c.vendor && !busy ? onExportPdf : undefined} exporting={exporting} />
         </div>
         {c.channel === "VENDOR" && <FarPriceRow key={`${c.key}-${c.vendorId}`} c={c} canEdit={canEdit} busy={busy || stayBusy} onFar={onFar} />}
       </div>
@@ -626,6 +632,7 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot, onProceed 
   const { can } = useAuth();
   /** The route whose vendor price is being changed (the Vendor master cost popup). */
   const [rateFor, setRateFor] = useState<RateTarget | null>(null);
+  const report = useRateReport();
   const skillList = useVendorSkills();
   const qc = useQueryClient();
   const setOrigin = useSetOrigin(projectId);
@@ -996,6 +1003,18 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot, onProceed 
     if (!placing) return;
     setCoords.mutate({ id: placing, lat, lng }, { onSuccess: () => { toast("Shop placed on the map"); setFocusShop(placing); setPlacing(null); const keep = freeze(); refresh(); run(false, { picks: keep }); }, onError: (e) => toast(errorMessage(e), "error") });
   };
+  /** The PDF of a route's vendor: cost history up to the latest edit, approvals, and this route with its map links. */
+  const exportPdfOf = (c: AreaCard) => {
+    if (!can("vendors:manage") || !c.vendorId) return undefined;
+    const record = vendors.data?.find((v) => v._id === c.vendorId);
+    const contactId = c.vendorId.startsWith("zoho:") ? c.vendorId.slice(5) : record?.zohoContactId;
+    if (!contactId) return undefined;
+    return () => report.mutate(
+      { contactId, name: c.vendorName ?? "Vendor", project: { id: projectId, areaName: c.name, siteIds: c.shops, routeSiteIds: runIds.get(c.key) ?? c.shops, ...(origin ? { origin: { lat: origin.lat, lng: origin.lng, name: origin.name } } : {}), far: !!c.far?.on } },
+      { onSuccess: () => toast("PDF downloaded"), onError: (e) => toast(errorMessage(e), "error") },
+    );
+  };
+
   const onMapOf = (c: AreaCard) => c.shops.filter((id) => byId.get(id)?.lat != null).length;
   const unlocated = (shops.data ?? []).filter((s) => s.lat == null || s.lng == null).length;
   const setStart = (name: string, lat: number, lng: number) => setOrigin.mutate({ name, lat, lng }, { onSuccess: () => { toast(`Start point: ${name}`); setMoving(false); setPinned(null); setPlaceName(""); const keep = freeze(); refresh(); run(false, { picks: keep }); }, onError: (e) => toast(errorMessage(e), "error") });
@@ -1230,6 +1249,7 @@ export function PreSetup({ projectId, canEdit: canEditIn, actionSlot, onProceed 
                     shopList={(orderOf.get(c.key) ?? c.shops).flatMap((id) => { const s = byId.get(id); return s ? [{ id, name: s.name, pinned: s.lat != null && s.lng != null }] : []; })}
                     focusId={focusShop} placingId={placing} onFocusShop={onShopClick}
                     onEditRate={rateTargetOf(c) ? () => setRateFor(rateTargetOf(c)) : undefined}
+                    onExportPdf={exportPdfOf(c)} exporting={report.isPending && report.variables?.project?.areaName === c.name}
                     onPreview={(channel, vendorId) => { const next = { ...effective, [c.key]: channel === "IN_HOUSE" ? "IN_HOUSE" : vendorId! }; setPicks(next); run(false, { picks: next }); }}
                     separated={!!separate[c.key]} onSeparate={(on) => { const keep = freeze(); const next = { ...separate }; if (on) next[c.key] = true; else delete next[c.key]; setSeparate(next); run(false, { separate: next, picks: keep }); }}
                     onStay={(on) => { const keep = freeze(); const next = { ...stays, ...(on ? { [c.key]: true } : {}) }; if (!on) delete next[c.key]; setStays(next); run(false, { stays: next, picks: keep }); }} stayBusy={suggest.isPending}
